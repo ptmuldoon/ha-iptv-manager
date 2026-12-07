@@ -1,0 +1,41 @@
+name: Device report (it works / it doesn't)
+description: Tell us how IPTV Manager works on a device that hasn't been tested yet (Roku, Apple TV, Fire TV, Shield, Android TV Remote...).
+labels: [device-report]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Several devices are supported from their Home Assistant integration's documentation but haven't been tried on real hardware. A quick report, good or bad, helps everyone. **Don't paste playlist links or logins.**
+  - type: input
+    id: device
+    attributes:
+      label: Device and model
+      placeholder: "Roku Ultra 2024, Fire TV Stick 4K Max (2nd gen)..."
+    validations:
+      required: true
+  - type: dropdown
+    id: integration
+    attributes:
+      label: Home Assistant integration
+      options: [Android TV (ADB), Android TV Remote, Roku, Apple TV, Other]
+    validations:
+      required: true
+  - type: input
+    id: app
+    attributes:
+      label: IPTV app (if any)
+  - type: checkboxes
+    id: works
+    attributes:
+      label: What worked?
+      options:
+        - label: Tuning from the channel dropdown
+        - label: Tuning by number (card number pad or play_channel)
+        - label: Remote card keys (D-pad, back, home)
+        - label: App buttons
+        - label: Volume
+        - label: Voice
+  - type: textarea
+    id: notes
+    attributes:
+      label: What didn't work, or anything else

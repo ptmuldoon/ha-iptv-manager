@@ -1,0 +1,15 @@
+# Changelog
+
+## 0.5.0 (not released yet): first public beta
+
+Tested daily on an onn 4K Pro with the Android TV (ADB) integration. Other devices are supported but not yet tested on real hardware; see *Tested devices* in the README. Device reports are welcome.
+
+- **Playlists:** M3U links and Xtream Codes logins, refreshed every 1 to 168 hours, cached so channels keep working while the provider is down. Category filter per playlist.
+- **TVs:** each TV has its IPTV app, volume device, play method and the playlists it can use. A channel dropdown, channel group select, next/previous buttons and (with several playlists) a playlist select on the TV's device page.
+- **Devices:** Android TV / Google TV / Fire TV / NVIDIA Shield (Android TV ADB or Android TV Remote integration), Roku (Play on Roku), Apple TV (AirPlay; untested), Kodi, Chromecast, DLNA, VLC and other players that accept a stream link.
+- **Actions:** `play_channel`, `next_channel`, `previous_channel`, `search_channels`, `set_active_playlist`, `refresh_playlist`, `send_key`, `launch_app`.
+- **Remote card** with eight styles (onn 4K, onn 4K Pro, Fire TV, Google TV Streamer, NVIDIA Shield, Roku, Apple TV 4K, Classic grid), number pad, search, playlist picker and app buttons that hide apps the device doesn't have.
+- **Voice:** an `IPTVPlayChannel` intent for Assist and AI conversation agents, with sentences to copy for the built-in agent. Picks the TV in the room you name, or the room you're in.
+- **Repairs:** a warning with a *Fix* button when a provider refuses the login or the subscription has ended, and a warning a week before an Xtream subscription runs out. A *Subscription expires* sensor for Xtream playlists.
+- **Diagnostics download** for bug reports, with logins and playlist links removed.
+- **Media browser:** Media → IPTV → playlist → group → channel.

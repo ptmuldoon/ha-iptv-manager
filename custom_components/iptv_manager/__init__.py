@@ -50,6 +50,7 @@ from .const import (
     SUBENTRY_TV,
     TV_STATE_STORE,
 )
+from .issues import async_remove_stale_issues
 from .coordinator import IPTVConfigEntry, IPTVData, PlaylistCoordinator, store_key
 from .entity import tv_title
 from .services import async_setup_services
@@ -109,6 +110,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: IPTVConfigEntry) -> bool
     entry.async_on_unload(entry.add_update_listener(_async_reload))
 
     _async_remove_stale_devices(hass, entry, data)
+    async_remove_stale_issues(hass, set(data.playlists))
     for other in hass.config_entries.async_entries(DOMAIN):
         if other.data.get(CONF_ABSORBED) == entry.entry_id:
             hass.async_create_task(hass.config_entries.async_remove(other.entry_id))
@@ -130,6 +132,7 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
         if subentry.subentry_type == SUBENTRY_PLAYLIST:
             await Store(hass, STORAGE_VERSION, store_key(subentry.subentry_id)).async_remove()
     await Store(hass, STORAGE_VERSION, TV_STATE_STORE).async_remove()
+    async_remove_stale_issues(hass, None)
 
 
 async def _async_reload(hass: HomeAssistant, entry: IPTVConfigEntry) -> None:

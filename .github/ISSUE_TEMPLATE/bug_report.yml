@@ -1,0 +1,86 @@
+name: Bug report
+description: Something in IPTV Manager doesn't work as described.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! **Never paste your playlist link, Xtream username or password** here: they give anyone access to your subscription. The diagnostics download leaves them out.
+  - type: input
+    id: version
+    attributes:
+      label: IPTV Manager version
+      description: Settings → Devices & services → IPTV Manager (shown under the name), or the Marketplace page.
+      placeholder: "0.5.0"
+    validations:
+      required: true
+  - type: input
+    id: ha_version
+    attributes:
+      label: Home Assistant version
+      description: Settings → About.
+      placeholder: "2026.12.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: device
+    attributes:
+      label: TV device
+      options:
+        - onn 4K / onn 4K Pro
+        - Google TV Streamer / Chromecast with Google TV
+        - NVIDIA Shield
+        - Fire TV / Fire TV Stick
+        - Other Android TV / Google TV
+        - Roku
+        - Apple TV
+        - Kodi / Chromecast / other player
+        - Not about a device (setup, playlists, card, voice)
+    validations:
+      required: true
+  - type: dropdown
+    id: integration
+    attributes:
+      label: How the device is connected to Home Assistant
+      options:
+        - Android TV (ADB)
+        - Android TV Remote
+        - Roku
+        - Apple TV
+        - Other
+        - Not about a device
+    validations:
+      required: true
+  - type: input
+    id: app
+    attributes:
+      label: IPTV app on the device
+      placeholder: "TiviMate, TvLok, none (Roku / Apple TV)..."
+  - type: dropdown
+    id: source
+    attributes:
+      label: Playlist type
+      options:
+        - Xtream Codes login
+        - M3U link
+        - Both
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: Include the steps to make it happen, e.g. "picked ESPN from the channel dropdown, the TV opened TiviMate but stayed on the last channel".
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: |
+        Settings → Devices & services → IPTV Manager → ⋮ → **Download diagnostics**, then drag the file here. Logins and links are removed from it automatically.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log lines
+      description: |
+        Lines mentioning iptv_manager from Settings → System → Logs. For more detail, add `custom_components.iptv_manager: debug` under `logger:` → `logs:` in configuration.yaml and restart. Check for links or logins before pasting.
+      render: text

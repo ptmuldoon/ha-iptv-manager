@@ -16,7 +16,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
-from .api import IPTVError, fetch_m3u_text, fetch_xtream_channels
+from .api import InvalidAuth, IPTVError, fetch_m3u_text, fetch_xtream_channels, scrub
 from .const import (
     ALL_GROUPS,
     CONF_CHANNEL_FILTER,
@@ -38,6 +38,7 @@ from .const import (
     SOURCE_XTREAM,
     STORAGE_VERSION,
 )
+from .issues import PROBLEM_EXPIRED, PROBLEM_LOGIN, async_update_issues
 from .models import Channel, Playlist, find_channel, parse_m3u, visible_groups
 
 if TYPE_CHECKING:
@@ -98,6 +99,11 @@ class PlaylistCoordinator(DataUpdateCoordinator[Playlist]):
         )
         self._cached: Playlist | None = None
         self.last_refresh: datetime | None = None
+        # Xtream account details from the last login (api.account_summary), kept in the cache.
+        self.account: dict[str, Any] | None = None
+        # Why the last download failed: issues.PROBLEM_LOGIN / PROBLEM_EXPIRED, "connect", or None.
+        self.problem: str | None = None
+        self.last_error: str | None = None  # scrubbed reason, never contains the login
         self._visible_cache: tuple[int, list[str], list[Channel]] | None = None
 
     # ----------------------------------------------------------------- config
@@ -135,6 +141,7 @@ class PlaylistCoordinator(DataUpdateCoordinator[Playlist]):
             and dt_util.utcnow() - self.last_refresh < self.update_interval
         ):
             self.async_set_updated_data(cached)
+            async_update_issues(self.hass, self)  # e.g. the subscription expiry warning
             _LOGGER.debug("%s: using the cached playlist (%d channels)", self.title, len(cached.channels))
             return
         await self.async_refresh()
@@ -149,13 +156,15 @@ class PlaylistCoordinator(DataUpdateCoordinator[Playlist]):
         try:
             self._cached = Playlist([Channel.from_dict(c) for c in data["channels"]])
             self.last_refresh = dt_util.parse_datetime(data.get("fetched_at") or "")
+            if isinstance(data.get("account"), dict):
+                self.account = data["account"]
         except (KeyError, TypeError, ValueError) as err:
             _LOGGER.warning("Ignoring corrupt playlist cache of %s: %s", self.title, err)
 
     async def async_remove_cache(self) -> None:
         await self._store.async_remove()
 
-    async def _async_fetch(self) -> list[Channel]:
+    async def _async_fetch(self, account: dict[str, Any]) -> list[Channel]:
         session = async_get_clientsession(self.hass)
         data = self.settings
         user_agent = data.get(CONF_USER_AGENT)
@@ -167,17 +176,28 @@ class PlaylistCoordinator(DataUpdateCoordinator[Playlist]):
                 data[CONF_PASSWORD],
                 data.get(CONF_OUTPUT_FORMAT, DEFAULT_OUTPUT_FORMAT),
                 user_agent,
+                account,
             )
         text = await fetch_m3u_text(session, data[CONF_M3U_URL], user_agent)
         live_only = data.get(CONF_LIVE_ONLY, True)
         return await self.hass.async_add_executor_job(parse_m3u, text, live_only)
 
     async def _async_update_data(self) -> Playlist:
+        account: dict[str, Any] = {}
         try:
-            channels = await self._async_fetch()
+            channels = await self._async_fetch(account)
             if not channels:
                 raise IPTVError("Playlist contained no channels")
         except IPTVError as err:
+            if isinstance(err, InvalidAuth):
+                status = (err.status or "").lower()
+                self.problem = PROBLEM_LOGIN if status in ("", "active") else PROBLEM_EXPIRED
+                if err.status and self.account is not None:
+                    self.account = {**self.account, "status": err.status}
+            else:
+                self.problem = "connect"
+            self.last_error = scrub(str(err)) or type(err).__name__
+            async_update_issues(self.hass, self)
             fallback = self.data or self._cached
             if fallback is not None:
                 _LOGGER.warning(
@@ -191,10 +211,15 @@ class PlaylistCoordinator(DataUpdateCoordinator[Playlist]):
 
         self._cached = None
         self.last_refresh = dt_util.utcnow()
+        self.problem = self.last_error = None
+        if account:
+            self.account = account
+        async_update_issues(self.hass, self)
         await self._store.async_save(
             {
                 "fetched_at": self.last_refresh.isoformat(),
                 "channels": [ch.as_dict() for ch in channels],
+                "account": self.account,
             }
         )
         playlist = Playlist(channels)

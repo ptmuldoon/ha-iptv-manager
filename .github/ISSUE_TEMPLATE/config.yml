@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Feature idea or question
+    url: https://github.com/ptmuldoon/ha-iptv-manager/discussions
+    about: Ideas and questions go to Discussions.

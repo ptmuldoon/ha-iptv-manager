@@ -1,4 +1,4 @@
-"""Sensors: channel count and last refresh time."""
+"""Sensors: channel count, last refresh time and (Xtream) subscription expiry."""
 
 from __future__ import annotations
 
@@ -9,6 +9,9 @@ from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, Sen
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
+from homeassistant.util import dt as dt_util
+
+from .const import SOURCE_XTREAM
 from .coordinator import IPTVConfigEntry, PlaylistCoordinator
 from .entity import PlaylistEntity
 
@@ -20,10 +23,10 @@ async def async_setup_entry(
 ) -> None:
     """Set up the sensors of every playlist."""
     for playlist in entry.runtime_data.playlists.values():
-        async_add_entities(
-            [IPTVChannelCountSensor(playlist), IPTVLastRefreshSensor(playlist)],
-            config_subentry_id=playlist.playlist_id,
-        )
+        sensors: list[SensorEntity] = [IPTVChannelCountSensor(playlist), IPTVLastRefreshSensor(playlist)]
+        if playlist.source_type == SOURCE_XTREAM:
+            sensors.append(IPTVSubscriptionSensor(playlist))
+        async_add_entities(sensors, config_subentry_id=playlist.playlist_id)
 
 
 class IPTVChannelCountSensor(PlaylistEntity, SensorEntity):
@@ -66,3 +69,29 @@ class IPTVLastRefreshSensor(PlaylistEntity, SensorEntity):
     @property
     def native_value(self) -> datetime | None:
         return self.coordinator.last_refresh
+
+
+class IPTVSubscriptionSensor(PlaylistEntity, SensorEntity):
+    """When the Xtream subscription runs out (unknown when it never does)."""
+
+    _attr_name = "Subscription expires"
+    _attr_icon = "mdi:calendar-clock"
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+
+    def __init__(self, coordinator: PlaylistCoordinator) -> None:
+        super().__init__(coordinator, "subscription_expires")
+
+    @property
+    def native_value(self) -> datetime | None:
+        expires = (self.coordinator.account or {}).get("expires")
+        return dt_util.utc_from_timestamp(expires) if expires else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        account = self.coordinator.account or {}
+        return {
+            "status": account.get("status"),
+            "max_connections": account.get("max_connections"),
+            "active_connections": account.get("active_connections"),
+            "trial": account.get("trial"),
+        }

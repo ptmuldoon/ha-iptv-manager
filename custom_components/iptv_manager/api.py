@@ -33,6 +33,10 @@ class CannotConnect(IPTVError):
 class InvalidAuth(IPTVError):
     """Credentials rejected or account inactive."""
 
+    def __init__(self, message: str, status: str | None = None) -> None:
+        super().__init__(message)
+        self.status = status  # Xtream account status, e.g. "Expired", when that was the reason
+
 
 class InvalidPlaylist(IPTVError):
     """Response was not an M3U playlist."""
@@ -163,8 +167,27 @@ async def validate_xtream(
         raise InvalidAuth("Login rejected")
     status = user_info.get("status")
     if status and str(status).lower() != "active":
-        raise InvalidAuth(f"Account status is {status}")
+        raise InvalidAuth(f"Account status is {status}", status=str(status))
     return user_info
+
+
+def account_summary(user_info: dict[str, Any]) -> dict[str, Any]:
+    """The parts of an Xtream user_info that are safe to keep and show (no login)."""
+
+    def number(key: str) -> int | None:
+        try:
+            return int(str(user_info.get(key)))
+        except (TypeError, ValueError):
+            return None
+
+    expires = number("exp_date")
+    return {
+        "status": str(user_info.get("status") or "") or None,
+        "expires": expires if expires and expires > 0 else None,  # unix time; None = never
+        "max_connections": number("max_connections"),
+        "active_connections": number("active_cons"),
+        "trial": str(user_info.get("is_trial")) == "1",
+    }
 
 
 async def fetch_xtream_channels(
@@ -174,9 +197,15 @@ async def fetch_xtream_channels(
     password: str,
     extension: str,
     user_agent: str | None = None,
+    account: dict[str, Any] | None = None,
 ) -> list[Channel]:
-    """Download live categories and streams from an Xtream Codes server."""
-    await validate_xtream(session, server, username, password, user_agent)
+    """Download live categories and streams from an Xtream Codes server.
+
+    With `account` given, it's filled with account_summary() of the login reply.
+    """
+    user_info = await validate_xtream(session, server, username, password, user_agent)
+    if account is not None:
+        account.update(account_summary(user_info))
     categories, streams = await asyncio.gather(
         _xtream_get(session, server, username, password, "get_live_categories", user_agent=user_agent),
         _xtream_get(session, server, username, password, "get_live_streams", user_agent=user_agent),

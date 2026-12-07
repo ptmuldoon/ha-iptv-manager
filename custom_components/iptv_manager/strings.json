@@ -364,5 +364,71 @@
         "us_247": "US + 24/7 channels"
       }
     }
+  },
+  "issues": {
+    "login_refused": {
+      "title": "IPTV playlist {playlist}: login refused",
+      "fix_flow": {
+        "step": {
+          "login": {
+            "title": "New login for {playlist}",
+            "description": "Enter the Xtream username and password your provider gave you for **{playlist}**. Leave the password empty to keep the saved one. The login is checked before it's saved; IPTV Manager then downloads the playlist again.",
+            "data": {
+              "username": "Username",
+              "password": "Password"
+            }
+          },
+          "url": {
+            "title": "New playlist link for {playlist}",
+            "description": "Enter the new M3U link your provider gave you for **{playlist}**. It's checked before it's saved; IPTV Manager then downloads the playlist again.",
+            "data": {
+              "url": "Playlist link"
+            }
+          }
+        },
+        "error": {
+          "cannot_connect": "Could not reach the server or download the playlist ({reason}).",
+          "invalid_auth": "The provider rejected the login, or the account is not active ({reason}).",
+          "invalid_playlist": "That URL did not return an M3U playlist ({reason})."
+        },
+        "abort": {
+          "playlist_gone": "This playlist no longer exists."
+        }
+      }
+    },
+    "account_expired": {
+      "title": "IPTV playlist {playlist}: subscription has ended",
+      "fix_flow": {
+        "step": {
+          "login": {
+            "title": "New login for {playlist}",
+            "description": "Enter the Xtream username and password your provider gave you for **{playlist}**. Leave the password empty to keep the saved one. The login is checked before it's saved; IPTV Manager then downloads the playlist again.",
+            "data": {
+              "username": "Username",
+              "password": "Password"
+            }
+          },
+          "url": {
+            "title": "New playlist link for {playlist}",
+            "description": "Enter the new M3U link your provider gave you for **{playlist}**. It's checked before it's saved; IPTV Manager then downloads the playlist again.",
+            "data": {
+              "url": "Playlist link"
+            }
+          }
+        },
+        "error": {
+          "cannot_connect": "Could not reach the server or download the playlist ({reason}).",
+          "invalid_auth": "The provider rejected the login, or the account is not active ({reason}).",
+          "invalid_playlist": "That URL did not return an M3U playlist ({reason})."
+        },
+        "abort": {
+          "playlist_gone": "This playlist no longer exists."
+        }
+      }
+    },
+    "account_expiring": {
+      "title": "IPTV playlist {playlist}: subscription ends soon",
+      "description": "The provider says the subscription for **{playlist}** ends on {date}. Renew it with your provider to keep the channels working. If the renewal comes with a new login, enter it in the playlist's ✎ → Source / login on the IPTV Manager page."
+    }
   }
 }
