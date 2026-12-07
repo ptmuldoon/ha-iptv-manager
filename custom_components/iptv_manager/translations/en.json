@@ -110,10 +110,12 @@
         "description": "**{player}**: some streaming boxes can't change the volume, for example when the TV or soundbar is controlled by an IR remote. Pick the media player (TV or soundbar) that should get volume up, volume down and mute from the remote card and `iptv_manager.send_key`, or leave it empty to send them to the TV itself.",
         "data": {
           "volume_player": "Volume device",
-          "play_method": "How to change the channel"
+          "play_method": "How to change the channel",
+          "follow_app": "Follow channel changes made in the app"
         },
         "data_description": {
-          "play_method": "Auto: Android TV players use the IPTV app chosen before; Kodi, Chromecast, VLC and others get the stream link directly."
+          "play_method": "Auto: Android TV players use the IPTV app chosen before; Kodi, Chromecast, VLC and others get the stream link directly.",
+          "follow_app": "Every 15 seconds while the app is open, read which channel it plays (from the app's log over ADB), so the dropdown, programme info, watch time and the channel changed event also follow the remote and the app's guide."
         }
       },
       "tv_playlists": {
@@ -301,10 +303,12 @@
           "description": "**{player}**: some streaming boxes can't change the volume, for example when the TV or soundbar is controlled by an IR remote. Pick the media player (TV or soundbar) that should get volume up, volume down and mute from the remote card and `iptv_manager.send_key`, or leave it empty to send them to the TV itself.",
           "data": {
             "volume_player": "Volume device",
-            "play_method": "How to change the channel"
+            "play_method": "How to change the channel",
+            "follow_app": "Follow channel changes made in the app"
           },
           "data_description": {
-            "play_method": "Auto: Android TV players use the IPTV app chosen before; Kodi, Chromecast, VLC and others get the stream link directly."
+            "play_method": "Auto: Android TV players use the IPTV app chosen before; Kodi, Chromecast, VLC and others get the stream link directly.",
+            "follow_app": "Every 15 seconds while the app is open, read which channel it plays (from the app's log over ADB), so the dropdown, programme info, watch time and the channel changed event also follow the remote and the app's guide."
           }
         },
         "tv_playlists": {

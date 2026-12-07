@@ -68,6 +68,8 @@ def _tv(hass: HomeAssistant, tv: TV) -> dict[str, Any]:
         "active_playlist": tv.active.title if tv.active else None,
         "group": tv.group,
         "now_playing": f"{now.number} {now.name}" if now else None,
+        "follows_app": tv.follows_app,
+        "app_last_tune": tv.app_watch.last_seen,  # "<stream id> at <time>"
     }
 
 

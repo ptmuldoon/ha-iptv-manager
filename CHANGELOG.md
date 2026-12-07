@@ -15,6 +15,7 @@ Tested on an onn 4K Pro with the Android TV (ADB) integration. Other devices are
 - **What's on now** for Xtream playlists: current and next programme on the remote card and as attributes, plus a `get_programs` action.
 - **Watch time per TV**: *IPTV watch time today* (resets at midnight, kept across restarts) and *Time on current channel* sensors. Time counts while the TV is on, the channel is known and the IPTV app is in front.
 - **Per-user limits** (*Add limit*): block adult channels or chosen groups, allowed hours and a daily limit for chosen Home Assistant users and voice speakers, checked before every tune, with an `iptv_manager_channel_blocked` event.
-- **`iptv_manager_channel_changed` event** on every tune, with the TV, channel, playlist, source (card/action, dropdown, next/previous, voice) and Home Assistant user.
+- **`iptv_manager_channel_changed` event** on every tune, with the TV, channel, playlist, source (card/action, dropdown, next/previous, voice, app) and Home Assistant user.
+- **Follows channel changes made in the app** (Android TV ADB with TvLok, Xtream playlists): the TV's remote and the app's guide update the dropdown, now playing, programme info, watch time and the channel changed event (`source: app`). Read from the app's log every 15 seconds; links are removed on the device.
 - **Diagnostics download** for bug reports, with logins and playlist links removed.
 - **Media browser:** Media → IPTV → playlist → group → channel.

@@ -116,6 +116,7 @@ class PlaylistCoordinator(DataUpdateCoordinator[Playlist]):
         self.last_error: str | None = None  # scrubbed reason, never contains the login
         self._visible_cache: tuple[int, list[str], list[Channel]] | None = None
         self._by_name: tuple[int, dict[str, Channel]] | None = None
+        self._by_stream: tuple[int, dict[str, Channel]] | None = None
         # stream id -> (unix time the cached programmes go stale, programmes)
         self._epg: dict[str, tuple[float, list[dict[str, Any]]]] = {}
 
@@ -188,6 +189,18 @@ class PlaylistCoordinator(DataUpdateCoordinator[Playlist]):
                 names.setdefault(ch.name, ch)
             self._by_name = (id(self.data), names)
         return self._by_name[1].get(name)
+
+    def channel_by_stream_id(self, stream_id: str) -> Channel | None:
+        """The channel whose Xtream-style link has this stream id."""
+        if self.data is None:
+            return None
+        if self._by_stream is None or self._by_stream[0] != id(self.data):
+            ids: dict[str, Channel] = {}
+            for ch in self.data.channels:
+                if (sid := xtream_stream_id(ch.url)) is not None:
+                    ids.setdefault(sid, ch)
+            self._by_stream = (id(self.data), ids)
+        return self._by_stream[1].get(stream_id)
 
     def best_channel(self, query: str) -> Channel | None:
         """A number, or the best-ranked name match (as in search: "espn" -> "US: ESPN")."""

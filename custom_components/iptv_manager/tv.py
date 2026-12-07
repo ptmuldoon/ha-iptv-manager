@@ -23,6 +23,7 @@ from .const import (
     CONF_ANDROID_PACKAGE,
     CONF_APP_LAUNCH_DELAY,
     CONF_APP_NAMES,
+    CONF_FOLLOW_APP,
     CONF_IPTV_APP,
     CONF_PLAY_METHOD,
     CONF_PLAYER,
@@ -31,6 +32,7 @@ from .const import (
     DEFAULT_APP_LAUNCH_DELAY,
     EVENT_CHANNEL_CHANGED,
     SOURCE_ACTION,
+    SOURCE_APP,
     SOURCE_STEP,
     FAVORITES_GROUP,
     MAX_SELECT_OPTIONS,
@@ -38,6 +40,7 @@ from .const import (
     STORAGE_VERSION,
     TV_STATE_STORE,
 )
+from .app_watch import AppChannelWatcher, can_follow
 from .coordinator import IPTVData, PlaylistCoordinator, channel_label
 from .discovery import app_display_name, get_app
 from .models import Channel
@@ -93,6 +96,7 @@ class TV:
         self._watch_since: float | None = None
         self._channel_seconds = 0.0
         self._watch_unsubs: list[CALLBACK_TYPE] = []
+        self.app_watch = AppChannelWatcher(self)
 
     @callback
     def _cancel_programme_timer(self) -> None:
@@ -160,6 +164,7 @@ class TV:
         self._watch_unsubs.append(
             async_track_time_interval(self.hass, self._on_tick, timedelta(minutes=1))
         )
+        self._watch_unsubs.append(self.app_watch.async_start())
         self._account_watch_time()
 
     @property
@@ -297,6 +302,13 @@ class TV:
         return app_display_name(package, self.settings.get(CONF_APP_NAMES))
 
     @property
+    def follows_app(self) -> bool:
+        """Channel changes made in the IPTV app are followed (ADB + an app that logs them)."""
+        return bool(self.settings.get(CONF_FOLLOW_APP, True)) and can_follow(
+            self.hass, self.player, self.default_app
+        )
+
+    @property
     def volume_player(self) -> str | None:
         return self.settings.get(CONF_VOLUME_PLAYER) or None
 
@@ -416,6 +428,7 @@ class TV:
         await async_check(self, self._data.limits, channel, source, context)
         previous = self.now_playing
         package = self.default_app if app_package is None else app_package
+        self.app_watch.own_tune()
         await async_play_on_player(
             self.hass,
             self.player,
@@ -429,6 +442,18 @@ class TV:
         self.now_playing = channel
         self.async_update_listeners()
         await self._async_fire_changed(channel, previous, source, context)
+
+    async def async_app_changed(self, channel: Channel, playlist: PlaylistCoordinator) -> None:
+        """The IPTV app changed channel by itself (remote, its guide): follow it.
+
+        Limits can't refuse this one (it is already playing); its watch time counts.
+        """
+        previous = self.now_playing
+        if playlist is not self.active:
+            self.set_active(playlist)
+        self.now_playing = channel
+        self.async_update_listeners()
+        await self._async_fire_changed(channel, previous, SOURCE_APP, None)
 
     async def _async_fire_changed(
         self, channel: Channel, previous: Channel | None, source: str, context: Context | None
