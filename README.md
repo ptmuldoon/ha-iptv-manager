@@ -24,6 +24,8 @@ A custom integration that loads an IPTV channel list from an **M3U URL** or an *
 
 > **Remote card:** a dashboard remote with styles modelled on the onn, Fire TV, NVIDIA Shield, Roku and Apple TV remotes, a channel number pad, search and a playlist picker. Add the TV in IPTV Manager first, then edit a dashboard → **Add card** → **IPTV Remote** and pick the TV's media player. There's no resource to add. Details are in [Dashboard remote](#dashboard-remote).
 
+<p align="center"><img src="images/remote-styles.png" alt="The remote card's eight styles side by side: onn 4K, onn 4K Pro, Fire TV, Google TV Streamer, NVIDIA Shield, Roku, Apple TV 4K and Classic grid" width="100%"></p>
+
 ## Features
 
 - **Two source types**: M3U/M3U8 URL, or Xtream Codes (server + username + password, via `player_api.php`)
@@ -278,6 +280,8 @@ A package you type yourself is tuned by channel number.
 | `button.<tv>_next_channel` / `_previous_channel` | Channel up / down |
 
 ## Dashboard remote
+
+<p align="center"><img src="images/remote-styles.png" alt="The remote card's eight styles side by side: onn 4K, onn 4K Pro, Fire TV, Google TV Streamer, NVIDIA Shield, Roku, Apple TV 4K and Classic grid" width="100%"></p>
 
 The integration includes a remote-control card. It loads automatically, so you don't need to add a dashboard resource. After installing or updating, refresh your browser (or restart the Companion app).
 
