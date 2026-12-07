@@ -98,6 +98,36 @@ The setup and ✎ forms show the reason in brackets, and the Home Assistant log 
 - **no answer in time / Cannot connect to host**: the server is down, or not reachable from Home Assistant.
 
 
+### Connecting your TV device first
+
+A TV has to be a media player in Home Assistant before it can be added. For Android devices, use the **Android TV** integration (ADB) where you can: it can type channel numbers into your IPTV app, list the installed apps, and send every remote key including long presses.
+
+**Android TV / Google TV boxes** (onn 4K, NVIDIA Shield, Chromecast with Google TV, Sony, TCL and Hisense Google TVs):
+
+1. Give the device a fixed IP address (a DHCP reservation in your router).
+2. On the device, open *Settings → System → About* (the wording varies) and select **Build** 7 times to unlock *Developer options*.
+3. In *Developer options*, turn on **USB debugging** and, if offered, **Network debugging** / **ADB over network**.
+4. In Home Assistant, add the **Android TV** integration with the device's IP address (port 5555).
+5. Accept the **Allow debugging?** prompt that appears on the TV, ticking *Always allow from this computer*.
+
+The **Android TV Remote** integration also works and needs no developer mode (you pair with a code shown on the TV), but it can't list installed apps and some IPTV apps ignore the channel numbers it sends.
+
+**Fire TV / Fire TV Stick:** Fire OS is Android, so it works like the boxes above, with the same **Android TV** integration:
+
+1. Give the Fire TV a fixed IP address.
+2. Open *Settings → My Fire TV → About* and select the device name (e.g. *Fire TV Stick 4K*) 7 times until it says you're a developer.
+3. In *Settings → My Fire TV → Developer options*, turn on **ADB debugging**. Turn on **Apps from unknown sources** too if your IPTV app was sideloaded.
+4. Add the **Android TV** integration with the Fire TV's IP address and accept the **Allow USB debugging?** prompt on the TV (*Always allow*).
+5. Add it as a TV in IPTV Manager. The remote card's `firetv` style is picked automatically.
+
+Fire TV notes:
+
+- Fire TV sticks go into deep sleep, and the ADB connection can drop until the stick wakes up. If key presses stop working, wake the stick (or turn it on from its media player) and try again.
+- Some newer Fire TV models run Amazon's **Vega OS** instead of Fire OS. Vega OS isn't Android and has no ADB, so it can't be added this way. Check *Settings → My Fire TV → About*.
+- Fire TV versions of apps sometimes have their own package names (for example YouTube is `com.amazon.firetv.youtube`). The *IPTV app* step lists what's actually installed.
+
+**Roku** and **Apple TV** are added with their own Home Assistant integrations (Roku, Apple TV); see the *Roku* and *Apple TV* notes under *How the channel gets changed*.
+
 ### Adding a TV
 
 1. **Media player**: the players found in Home Assistant and how each would be controlled. Players that are already a TV aren't offered again.
