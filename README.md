@@ -28,7 +28,7 @@ A custom integration that loads an IPTV channel list from an **M3U URL** or an *
 >
 > Roku, Apple TV, Kodi, Chromecast and similar players don't need an IPTV app: they play the stream directly from the playlist you add here. The same goes for Android devices set to open channels in a video player such as VLC or MX Player (the `android_intent` method).
 
-> **How IPTV Manager talks to your devices:** it doesn't connect to them itself. It sends commands through the Home Assistant integration that controls each device (Android TV, Roku, Apple TV...), and reads only what that integration already reports, such as whether the TV is on and which app is open, plus the list of installed apps on ADB devices. It can't see what's playing inside your IPTV app. Apart from downloading your playlist and programme guide from your provider, nothing leaves your home.
+> **How IPTV Manager talks to your devices:** it doesn't connect to them itself. It sends commands through the Home Assistant integration that controls each device (Android TV, Roku, Apple TV...), and reads only what that integration already reports, such as whether the TV is on and which app is open, plus the list of installed apps on ADB devices. It can't see inside most IPTV apps; on Android TV (ADB) devices with TvLok it reads which channel the app is playing from the app's log, so changes made with the TV's remote are followed too (see [Following channel changes made in the app](#following-channel-changes-made-in-the-app)). Apart from downloading your playlist and programme guide from your provider, nothing leaves your home.
 
 > **Voice control (optional):** say "watch ESPN", "put on channel 205" or "switch to Sky Sports in the bedroom".
 > - **AI conversation agents** (with *Control Home Assistant* turned on) work with no setup.
@@ -55,6 +55,7 @@ A custom integration that loads an IPTV channel list from an **M3U URL** or an *
 - **Diagnostics download** for bug reports, with logins and playlist links removed
 - **Watch time per TV**: minutes on IPTV today and minutes on the current channel, for limits and reminders
 - **Per-user limits**: block adult channels or chosen groups, allow IPTV only at certain times, or set a daily limit, for chosen Home Assistant users (and voice speakers)
+- **Follows the app** (Android TV ADB with TvLok): channel changes made with the TV's remote or the app's guide update the dropdown, now playing, watch time and the channel changed event
 - **Channel changed event** (`iptv_manager_channel_changed`) with the TV, channel, playlist, how it was started and the Home Assistant user, for logs, notifications and limits
 - **Several providers**: a TV can use several playlists: one is *active* (picked with its IPTV playlist select, on the remote card or with `set_active_playlist`), and channel numbers always come from the active playlist, so a TV is never tuned with another provider's numbers. The TV's IPTV app never changes when you switch.
 - **Media browser**: *Media → IPTV → playlist → group → channel* plays on any player that accepts stream URLs
@@ -311,7 +312,7 @@ A package you type yourself is tuned by channel number.
 - `program_title`, `program_start`, `program_end`, `next_program_title`, `next_program_start`: what's on that channel now and next (Xtream playlists; empty when the provider has no guide for the channel). They update when the programme changes.
 - `favorites`: the TV's favorites in the active playlist, as `{name, number}`.
 
-**How watch time is counted:** time counts while the TV's media player is on, IPTV Manager knows the channel (it tuned it), and the TV's IPTV app is the app in front (on players that report the open app). Opening Netflix or turning the TV off pauses it. Channel changes made inside the IPTV app with the TV's remote aren't seen, so that time counts towards the last channel IPTV Manager tuned.
+**How watch time is counted:** time counts while the TV's media player is on, IPTV Manager knows the channel (it tuned it), and the TV's IPTV app is the app in front (on players that report the open app). Opening Netflix or turning the TV off pauses it. On TVs that [follow the app](#following-channel-changes-made-in-the-app), changes made with the TV's remote are counted on the right channel (and an unknown channel becomes known). Elsewhere they aren't seen, so that time counts towards the last channel IPTV Manager tuned.
 
 ```yaml
 # Turn the Family Room TV off after 3 hours of IPTV today
@@ -324,6 +325,17 @@ actions:
     target:
       entity_id: media_player.family_room_tv_adb
 ```
+
+### Following channel changes made in the app
+
+On **Android TV (ADB)** devices with **TvLok**, IPTV Manager also notices channel changes you make in the app itself: with the TV's remote, the app's guide or its number pad. While the app is open, it asks the device every 15 seconds which stream the app last tuned, and looks up that stream in the TV's playlists. The channel dropdown, the remote card's now playing and programme info, watch time and the channel changed event (`source: app`) then follow along.
+
+- It's on by default. Turn it off in the TV's settings (✎ → *Settings* → *Follow channel changes made in the app*). The option only shows on TVs where it works.
+- It needs an **Xtream** playlist (the stream id is in its links) and the playlist the app is playing in IPTV Manager.
+- A channel counts once it has played for about 10 seconds, so flicking through channels doesn't log every one you pass. The change shows up 10 to 25 seconds after you switch.
+- It reads the app's own Android log over ADB. The device filters the lines and removes the stream links (they contain your login) before anything is sent to Home Assistant.
+- Limits can't stop a channel picked in the app, because it's already playing by then. Its watch time still counts.
+- TvLok is the only app supported so far, because it's the only one checked. Other apps, Android TV Remote, Roku and Apple TV only know the channels IPTV Manager tuned.
 
 ### Favorites
 
@@ -499,12 +511,12 @@ Every time IPTV Manager tunes a TV, it fires the **`iptv_manager_channel_changed
 | `channel`, `number`, `group` | `US: ESPN`, `17132`, `USA \| Sports` | The channel tuned |
 | `playlist`, `playlist_id` | `My IPTV` | The TV's active playlist |
 | `previous_channel` | `US: CNN` | The channel before (empty if IPTV Manager didn't know) |
-| `source` | `action`, `dropdown`, `next_previous`, `voice` | How it was started. `action` is `play_channel`, which the remote card and scripts use |
+| `source` | `action`, `dropdown`, `next_previous`, `voice`, `app` | How it was started. `action` is `play_channel`, which the remote card and scripts use. `app` is a change made in the IPTV app itself (see [Following channel changes made in the app](#following-channel-changes-made-in-the-app)) |
 | `user_id`, `user_name` | `Pat` | The Home Assistant user who started it (empty for automations and the TV's own remote) |
 
 The event carries the caller's context, so the Logbook and automation traces show which user or automation it came from.
 
-Like the rest of IPTV Manager, it only sees channel changes it makes itself, not ones made with the TV's remote inside the IPTV app.
+On TVs that [follow the app](#following-channel-changes-made-in-the-app), changes made with the TV's remote or the app's guide fire it too, with `source: app` and no user. Elsewhere it only sees channel changes IPTV Manager makes itself.
 
 **Examples:**
 
@@ -620,7 +632,7 @@ entities:
 
 - Xtream stream URLs follow `http://server:port/live/<user>/<pass>/<stream_id>.<ts|m3u8>`. Choose **HLS** for Chromecast and browsers, and **MPEG-TS** for Kodi/VLC.
 - Very large playlists (50k+ entries) are parsed off the event loop. Only counts are stored in entity attributes, so the recorder database stays small.
-- The plugin only knows what it played itself. If you change channels with the TV remote, the dropdown, now playing and programme info won't follow.
+- Apart from [TvLok on ADB devices](#following-channel-changes-made-in-the-app), the plugin only knows what it played itself. If you change channels with the TV remote, the dropdown, now playing and programme info won't follow.
 - Programme info comes from the provider's Xtream guide (`get_short_epg`), asked for the channel playing only and cached until the programme ends. M3U playlists have no programme info yet.
 - Debug logging:
   ```yaml

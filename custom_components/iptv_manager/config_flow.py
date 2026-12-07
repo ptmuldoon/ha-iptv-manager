@@ -74,6 +74,7 @@ from .const import (
     CONF_CHANNEL_FILTER,
     CONF_HIDDEN_GROUPS,
     CONF_HIDE_ADULT,
+    CONF_FOLLOW_APP,
     CONF_IPTV_APP,
     CONF_KNOWN_GROUPS,
     CONF_LIVE_ONLY,
@@ -117,6 +118,7 @@ from .discovery import (
 )
 from .entity import player_name, tv_title
 from .models import is_adult_group, visible_groups
+from .app_watch import can_follow
 from .player import player_platform
 
 _LOGGER = logging.getLogger(__name__)
@@ -570,24 +572,29 @@ class _TVSteps:
             else:
                 self._tv.pop(CONF_VOLUME_PLAYER, None)
             self._tv[CONF_PLAY_METHOD] = user_input[CONF_PLAY_METHOD]
+            if CONF_FOLLOW_APP in user_input:
+                self._tv[CONF_FOLLOW_APP] = user_input[CONF_FOLLOW_APP]
             if len(self._available_playlists()) >= 2:
                 return await self.async_step_tv_playlists()
             return await self._async_tv_done()
 
-        schema = vol.Schema(
-            {
-                vol.Optional(
-                    CONF_VOLUME_PLAYER, description={"suggested_value": self._tv.get(CONF_VOLUME_PLAYER)}
-                ): EntitySelector(EntitySelectorConfig(domain="media_player")),
-                vol.Required(
-                    CONF_PLAY_METHOD, default=self._tv.get(CONF_PLAY_METHOD, METHOD_AUTO)
-                ): SelectSelector(
-                    SelectSelectorConfig(
-                        options=PLAY_METHODS, translation_key=CONF_PLAY_METHOD, mode=SelectSelectorMode.DROPDOWN
-                    )
-                ),
-            }
-        )
+        fields: dict[Any, Any] = {
+            vol.Optional(
+                CONF_VOLUME_PLAYER, description={"suggested_value": self._tv.get(CONF_VOLUME_PLAYER)}
+            ): EntitySelector(EntitySelectorConfig(domain="media_player")),
+            vol.Required(
+                CONF_PLAY_METHOD, default=self._tv.get(CONF_PLAY_METHOD, METHOD_AUTO)
+            ): SelectSelector(
+                SelectSelectorConfig(
+                    options=PLAY_METHODS, translation_key=CONF_PLAY_METHOD, mode=SelectSelectorMode.DROPDOWN
+                )
+            ),
+        }
+        package = self._tv.get(CONF_IPTV_APP) or self._tv.get(CONF_ANDROID_PACKAGE)
+        if can_follow(self.hass, self._tv[CONF_PLAYER], package):
+            # Only shown where it works: Android TV (ADB) with an app that logs its tunes.
+            fields[vol.Required(CONF_FOLLOW_APP, default=self._tv.get(CONF_FOLLOW_APP, True))] = bool
+        schema = vol.Schema(fields)
         return self.async_show_form(
             step_id="tv_options",
             data_schema=schema,

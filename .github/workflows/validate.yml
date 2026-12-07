@@ -36,3 +36,4 @@ jobs:
       - run: python dev/test_models.py
       - run: python dev/test_appletv.py
       - run: python dev/test_limits.py
+      - run: python dev/test_app_watch.py

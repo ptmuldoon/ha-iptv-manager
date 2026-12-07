@@ -21,6 +21,7 @@ HUB_TITLE = "IPTV Manager"
 CONF_PLAYER = "player"  # TV: its media player
 CONF_PLAYLISTS = "playlists"  # TV: playlist sub-entry ids it can use (missing = every playlist)
 CONF_VOLUME_PLAYER = "volume_player"  # TV: media player that takes the volume keys
+CONF_FOLLOW_APP = "follow_app"  # TV: follow channel changes made in the app (default on)
 CONF_LEGACY_IDS = "legacy_ids"  # hub: {pre-1.0 config entry id: playlist sub-entry id}
 CONF_ABSORBED = "absorbed_into"  # pre-1.0 entry merged into the hub; removed after setup
 
@@ -83,6 +84,7 @@ SOURCE_ACTION = "action"  # play_channel (remote card, scripts, automations)
 SOURCE_DROPDOWN = "dropdown"  # the TV's IPTV channel select
 SOURCE_STEP = "next_previous"  # next/previous buttons, actions, channel up/down keys
 SOURCE_VOICE = "voice"  # the IPTVPlayChannel intent
+SOURCE_APP = "app"  # changed inside the IPTV app (seen by app_watch.py)
 FAVORITES_GROUP = "★ Favorites"  # channel group of a TV's favorite channels
 MAX_SELECT_OPTIONS = 500  # keeps select entity attributes a sane size
 
