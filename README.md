@@ -11,6 +11,10 @@
 
 A custom integration that loads an IPTV channel list from an **M3U URL** or an **Xtream Codes login**, refreshes it every _X_ hours, and changes the channel on your media players and IPTV apps.
 
+> **Before you start: set up the same playlist in your IPTV app.** On Android TV, Google TV, Fire TV and NVIDIA Shield devices, IPTV Manager doesn't play the channels itself. It opens your IPTV app (TiviMate, TvLok, and so on) and types the channel number, as you would with the remote. So the IPTV app on each of those devices must already have **the same playlist or Xtream login** that you add to IPTV Manager, with its channel numbering set to follow the playlist (in TiviMate: *Settings → Playlists → Channel numbering → From playlist*). If the app uses a different provider, a different playlist or its own numbering, the numbers won't match and the wrong channel opens.
+>
+> Roku, Apple TV, Kodi, Chromecast and similar players don't need an IPTV app: they play the stream directly from the playlist you add here.
+
 ## Features
 
 - **Two source types**: M3U/M3U8 URL, or Xtream Codes (server + username + password, via `player_api.php`)

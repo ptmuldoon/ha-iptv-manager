@@ -1,0 +1,19 @@
+# Voice commands for IPTV Manager (Assist's built-in agent).
+# Copy this file to <config>/custom_sentences/en/iptv_manager.yaml, then restart
+# Home Assistant (or reload with the conversation.reload action).
+#
+# {channel} is a wildcard: any channel name or number in the TV's active playlist.
+# {area} picks the TV in that room; without it, the TV in the voice device's room is
+# used, or the only TV if there's one.
+language: "en"
+intents:
+  IPTVPlayChannel:
+    data:
+      - sentences:
+          - "(watch|put on|switch to|tune to|change to|go to) [channel] {channel} (in|on) [the] {area} [tv]"
+          - "(change|switch) [the] {area} [tv] [channel] to {channel}"
+          - "(watch|put on|switch to|tune to|change to|go to) [channel] {channel}"
+          - "(change|switch) [the] channel to {channel}"
+lists:
+  channel:
+    wildcard: true
