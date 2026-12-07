@@ -15,6 +15,13 @@ A custom integration that loads an IPTV channel list from an **M3U URL** or an *
 >
 > Roku, Apple TV, Kodi, Chromecast and similar players don't need an IPTV app: they play the stream directly from the playlist you add here. The same goes for Android devices set to open channels in a video player such as VLC or MX Player (the `android_intent` method).
 
+> **Voice control (optional):** say "watch ESPN", "put on channel 205" or "switch to Sky Sports in the bedroom".
+> - **AI conversation agents** (with *Control Home Assistant* turned on) work with no setup.
+> - **Home Assistant's built-in Assist** needs one file: copy [`examples/custom_sentences/en/iptv_manager.yaml`](https://github.com/ptmuldoon/ha-iptv-manager/blob/main/examples/custom_sentences/en/iptv_manager.yaml) to `custom_sentences/en/iptv_manager.yaml` in your Home Assistant config folder, then restart Home Assistant.
+> - To pick the right TV by voice, put each TV's media player (or its device) in the same **area** as the voice device in that room.
+>
+> Details are in [Voice (Assist)](#voice-assist).
+
 ## Features
 
 - **Two source types**: M3U/M3U8 URL, or Xtream Codes (server + username + password, via `player_api.php`)
@@ -25,6 +32,7 @@ A custom integration that loads an IPTV channel list from an **M3U URL** or an *
 - **Services**: `play_channel` (by number or fuzzy name), `next_channel`, `previous_channel`, `refresh_playlist`, `search_channels` (returns results)
 - **Several providers**: a TV can use several playlists: one is *active* (picked with its IPTV playlist select, on the remote card or with `set_active_playlist`), and channel numbers always come from the active playlist, so a TV is never tuned with another provider's numbers. The TV's IPTV app never changes when you switch.
 - **Media browser**: *Media → IPTV → playlist → group → channel* plays on any player that accepts stream URLs
+- **Voice**: an `IPTVPlayChannel` intent for Assist and AI conversation agents ("watch ESPN in the bedroom"), tuning the TV in the room you're in
 
 ## How the channel gets changed
 
