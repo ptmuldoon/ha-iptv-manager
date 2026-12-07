@@ -40,10 +40,18 @@ The plugin picks the method from the media player's integration. You can overrid
 
 **Marketplace (Home Assistant 2026.11 and newer):**
 
+[![Open your Home Assistant instance and open this repository in the Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=ptmuldoon&repository=ha-iptv-manager&category=integration)
+
+Select the button above to open IPTV Manager in your Home Assistant's Marketplace, then select **Install**. Or add it by hand:
+
 1. Go to *Settings → Marketplace* and select **Add from link** (top right).
 2. Enter `ptmuldoon/ha-iptv-manager`, type *Integration*, and select **Add**.
 3. Open **IPTV Manager**, select **Install**, and confirm the version.
 4. Set it up from the screen that opens, or later from *Settings → Devices & services → Add integration → IPTV Manager*.
+
+After installing, this button starts the setup:
+
+[![Open your Home Assistant instance and start setting up IPTV Manager.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=iptv_manager)
 
 Updates show up in the Marketplace when a new release is published. Restart Home Assistant after updating.
 
