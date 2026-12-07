@@ -3,31 +3,44 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>IPTV remote card preview</title>
+<!--
+  Preview of the remote card with a fake Home Assistant (sample data only).
+  Open it in a browser:
+    card_preview.html           every style with all options, plus a log of the actions it would call
+    card_preview.html?gallery   the eight device styles side by side, for the README screenshot
+                                (images/remote-styles.png)
+  The card script is loaded from ../custom_components/iptv_manager/frontend/ (repo layout).
+-->
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@mdi/font@7.4.47/css/materialdesignicons.min.css">
 <style>
-  body { margin: 0; padding: 12px; background: #111418; font-family: Roboto, system-ui, sans-serif;
+  body { margin: 0; padding: 16px; background: #111418; font-family: Roboto, system-ui, sans-serif;
     --primary-text-color: #e1e1e1; --secondary-text-color: #9b9b9b; --primary-color: #03a9f4; --text-primary-color: #fff;
     --card-background-color: #1c1c1c; --secondary-background-color: #282828; --divider-color: rgba(225,225,225,.12); }
   .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(520px, 100%), 1fr)); gap: 20px; }
   ha-card { display: block; background: var(--card-background-color); border-radius: 12px; border: 1px solid var(--divider-color); }
   #log { color: #8fd18f; font: 12px monospace; margin-top: 16px; white-space: pre; }
+  /* Gallery: one row, each remote with its style name underneath. */
+  body.gallery { display: inline-block; padding: 24px 28px; background: #16191d; }
+  body.gallery .grid { display: flex; gap: 18px; align-items: flex-start; }
+  body.gallery figure { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+  body.gallery figure iptv-remote-card { width: 236px; }
+  body.gallery figcaption { color: #cfd3d8; font-size: 14px; letter-spacing: .2px; text-align: center; }
+  body.gallery figcaption code { display: block; color: #7f8790; font-size: 12px; margin-top: 2px; }
+  body.gallery #log { display: none; }
 </style>
 <script>
-  // Minimal stand-ins for HA frontend elements.
+  // Minimal stand-ins for HA frontend elements. ha-icon draws the real Material Design icon.
+  const MDI_CSS = "https://cdn.jsdelivr.net/npm/@mdi/font@7.4.47/css/materialdesignicons.min.css";
   customElements.define("ha-icon", class extends HTMLElement {
     static get observedAttributes() { return ["icon"]; }
     connectedCallback() { this.render(); }
     attributeChangedCallback() { this.render(); }
     render() {
       const root = this.shadowRoot || this.attachShadow({ mode: "open" });
-      // Offline stand-in for MDI icons (Home Assistant renders the real ones).
       const name = (this.getAttribute("icon") || "").replace("mdi:", "");
-      const glyph = { power: "⏻", import: "⇥", microphone: "🎙", "cog-outline": "⚙", "arrow-left": "←",
-        "home-outline": "⌂", menu: "☰", "television-guide": "▦", "volume-off": "🔇", rewind: "⏪",
-        "play-pause": "⏯", "fast-forward": "⏩", "star-outline": "☆", plus: "+", minus: "−",
-        "chevron-up": "▲", "chevron-down": "▼", "chevron-left": "◀", "chevron-right": "▶",
-        "backspace-outline": "⌫", check: "✓", "television-classic": "📺" }[name] || "?";
-      root.innerHTML = `<style>:host{display:inline-flex;line-height:1;font-size:calc(var(--mdc-icon-size,24px)*.8)}</style>${glyph}`;
+      root.innerHTML = `<link rel="stylesheet" href="${MDI_CSS}">` +
+        `<style>:host{display:inline-flex;line-height:1}.mdi{font-size:var(--mdc-icon-size,24px)}</style>` +
+        `<span class="mdi mdi-${name}"></span>`;
     }
   });
   customElements.define("ha-card", class extends HTMLElement {});
@@ -38,39 +51,55 @@
 <div class="grid" id="grid"></div>
 <div id="log"></div>
 <script>
+  const gallery = new URLSearchParams(location.search).has("gallery");
+  if (gallery) document.body.classList.add("gallery");
   const log = (m) => (document.getElementById("log").textContent += m + "\n");
-  const hass = {
-    states: {
-      "media_player.onn_4k": { entity_id: "media_player.onn_4k", state: "playing", attributes: { friendly_name: "Living Room onn 4K", app_id: "ar.tvplayer.tv", app_name: "TiviMate" } },
-      "media_player.fire_stick": { entity_id: "media_player.fire_stick", state: "idle", attributes: { friendly_name: "Bedroom Fire TV" } },
-      "media_player.streamer": { entity_id: "media_player.streamer", state: "off", attributes: { friendly_name: "Den Streamer" } },
-      "select.iptv_living_room_onn_4k_channel": { entity_id: "select.iptv_living_room_onn_4k_channel", state: "105 Â· ESPN", attributes: {
-        media_player: "media_player.onn_4k", config_entry_id: "abc", iptv_app: "ar.tvplayer.tv", iptv_app_name: "TiviMate",
-        channel_name: "ESPN", channel_number: 105, channel_group: "US Sports", channel_logo: "https://upload.wikimedia.org/wikipedia/commons/2/2f/ESPN_wordmark.svg" } },
-    },
-    entities: { "media_player.fire_stick": { device_id: "d2" } },
-    devices: { d2: { manufacturer: "Amazon", model: "AFTKA" } },
-    callService: async (d, s, data) => log(`${d}.${s} ${JSON.stringify(data)}`),
-    callWS: async (msg) => { log(`ws ${msg.service} ${JSON.stringify(msg.service_data)}`); return { response: { channels: [
-      { number: 105, name: "ESPN", group: "US Sports", config_entry_id: "abc" },
-      { number: 106, name: "ESPN 2", group: "US Sports", config_entry_id: "abc" },
-      { number: 412, name: "ESPN Deportes", group: "Latino", config_entry_id: "abc" } ] } }; },
-  };
-  const configs = [
-    { entity: "media_player.onn_4k", style: "onn_pro", name: "onn 4K Pro" },
-    { entity: "media_player.onn_4k", style: "auto", name: "Living Room" },
-    { entity: "media_player.fire_stick", style: "auto", show_search: false },
-    { entity: "media_player.streamer", style: "streamer", show_numpad: false },
-    { entity: "media_player.onn_4k", style: "classic", name: "Classic grid" },
+
+  // One fake TV per style, each linked to an IPTV channel select like IPTV Manager makes.
+  const STYLES = [
+    ["onn", "onn 4K"], ["onn_pro", "onn 4K Pro"], ["firetv", "Fire TV"], ["streamer", "Google TV Streamer"],
+    ["shield", "NVIDIA Shield"], ["roku", "Roku"], ["appletv", "Apple TV 4K"], ["classic", "Classic grid"],
   ];
-  for (const cfg of configs) {
-    const card = document.createElement("iptv-remote-card");
-    card.setConfig(cfg);
-    card.hass = hass;
-    document.getElementById("grid").appendChild(card);
+  const states = {}, entities = {};
+  for (const [style] of STYLES) {
+    const player = `media_player.tv_${style}`;
+    states[player] = { entity_id: player, state: "playing", attributes: { friendly_name: "Living Room TV", app_id: "ar.tvplayer.tv", app_name: "TiviMate" } };
+    states[`select.tv_${style}_iptv_channel`] = { entity_id: `select.tv_${style}_iptv_channel`, state: "105 · ESPN", attributes: {
+      media_player: player, iptv_app: "ar.tvplayer.tv", iptv_app_name: "TiviMate",
+      playlist_id: "p1", playlist_name: "My IPTV", playlists: [{ id: "p1", name: "My IPTV" }, { id: "p2", name: "Backup IPTV" }],
+      channel_name: "ESPN", channel_number: 105, channel_group: "US Sports" } };
+    entities[player] = { entity_id: player, device_id: null };
   }
-  log("stub config ok: " + JSON.stringify(customElements.get("iptv-remote-card").getStubConfig(hass)));
+  const hass = {
+    states, entities, devices: {},
+    callService: async (d, s, data) => log(`${d}.${s} ${JSON.stringify(data)}`),
+    callWS: async (msg) => {
+      log(`ws ${JSON.stringify(msg)}`);
+      if (msg.type === "iptv_manager/installed_apps") return { packages: null };
+      return { response: { channels: [
+        { number: 105, name: "ESPN", group: "US Sports", playlist: "My IPTV", playlist_id: "p1" },
+        { number: 106, name: "ESPN 2", group: "US Sports", playlist: "My IPTV", playlist_id: "p1" },
+        { number: 412, name: "ESPN Deportes", group: "Latino", playlist: "My IPTV", playlist_id: "p1" } ] } };
+    },
+  };
+
+  const grid = document.getElementById("grid");
+  for (const [style, label] of STYLES) {
+    const card = document.createElement("iptv-remote-card");
+    card.setConfig(gallery
+      ? { entity: `media_player.tv_${style}`, style, show_now_playing: false, show_numpad: false, show_search: false, show_playlist_picker: false }
+      : { entity: `media_player.tv_${style}`, style, name: label });
+    card.hass = hass;
+    if (gallery) {
+      const fig = document.createElement("figure");
+      fig.appendChild(card);
+      fig.insertAdjacentHTML("beforeend", `<figcaption>${label}<code>style: ${style}</code></figcaption>`);
+      grid.appendChild(fig);
+    } else {
+      grid.appendChild(card);
+    }
+  }
+  if (!gallery) log("stub config ok: " + JSON.stringify(customElements.get("iptv-remote-card").getStubConfig(hass)));
 </script>
 </body>
 </html>
-
