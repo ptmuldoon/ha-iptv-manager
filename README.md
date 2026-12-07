@@ -110,7 +110,19 @@ A TV has to be a media player in Home Assistant before it can be added. For Andr
 4. In Home Assistant, add the **Android TV** integration with the device's IP address (port 5555).
 5. Accept the **Allow debugging?** prompt that appears on the TV, ticking *Always allow from this computer*.
 
-The **Android TV Remote** integration also works and needs no developer mode (you pair with a code shown on the TV), but it can't list installed apps and some IPTV apps ignore the channel numbers it sends.
+**Android TV Remote** (no developer mode). Use this when you can't or don't want to turn on ADB. It works on Google TV and most Android TV devices, the ones the Google TV phone app can control. It doesn't work on Fire TV.
+
+1. Give the device a fixed IP address.
+2. In Home Assistant, add the **Android TV Remote** integration. It's usually discovered on its own under *Settings → Devices & services*; otherwise add it with the device's IP address.
+3. Enter the pairing code that appears on the TV.
+4. Add it as a TV in IPTV Manager. For the *IPTV app* step, open your IPTV app on the TV first, then tick **Search again**: this integration can only see the app that's open, not the full list.
+
+Compared with ADB:
+
+- Channel numbers are sent with the integration's *channel* command, which sends the digits to the app that's open. Most IPTV apps accept them, but some ignore them. If yours does, use ADB, or set *How to change the channel* to `android_intent`: the stream then opens in Android's default video player instead of your IPTV app (this integration can't pick the app).
+- Keys go through the device's `remote.*` entity, and long presses work.
+- It can't list installed apps, so the remote card shows every app button.
+
 
 **Fire TV / Fire TV Stick:** Fire OS is Android, so it works like the boxes above, with the same **Android TV** integration:
 
