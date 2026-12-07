@@ -339,6 +339,74 @@
         "reconfigure_successful": "TV saved.",
         "active_playlist_saved": "Active playlist saved. Nothing else was changed."
       }
+    },
+    "limit": {
+      "initiate_flow": {
+        "user": "Add limit",
+        "reconfigure": "Edit limit"
+      },
+      "entry_type": "Limit",
+      "step": {
+        "user": {
+          "title": "Limit",
+          "description": "Rules checked before IPTV Manager changes the channel for the chosen users. They don't stop the TV's own remote: for that, also lock the IPTV app or the TV itself.",
+          "data": {
+            "name": "Name",
+            "users": "Home Assistant users",
+            "include_voice": "Also voice commands without a user",
+            "tvs": "TVs",
+            "block_adult": "Block adult channels",
+            "blocked_groups": "Blocked channel groups",
+            "allowed_from": "Allowed from",
+            "allowed_until": "Allowed until",
+            "daily_minutes": "Daily limit (minutes)"
+          },
+          "data_description": {
+            "name": "For example Kids or Bedtime.",
+            "users": "The limit applies when one of these users changes the channel: from the remote card, the channel dropdown, next/previous, actions they run, or voice on their phone.",
+            "include_voice": "Voice devices such as the Home Assistant Voice speaker don't know who is talking. Tick this so the limit also covers them (for everyone using them).",
+            "tvs": "Leave empty for every TV.",
+            "block_adult": "Categories such as 18+, XXX and Adult.",
+            "blocked_groups": "Channel groups (categories) these users can't tune. Pick from your playlists' groups, or type a name.",
+            "allowed_from": "IPTV only from this time. Leave both empty for any time; a range past midnight (22:00 until 06:00) works.",
+            "allowed_until": "IPTV only until this time.",
+            "daily_minutes": "No new channels once the TV's IPTV watch time today reaches this (it counts everyone's viewing on that TV)."
+          }
+        },
+        "reconfigure": {
+          "title": "Limit",
+          "description": "Rules checked before IPTV Manager changes the channel for the chosen users. They don't stop the TV's own remote: for that, also lock the IPTV app or the TV itself.",
+          "data": {
+            "name": "Name",
+            "users": "Home Assistant users",
+            "include_voice": "Also voice commands without a user",
+            "tvs": "TVs",
+            "block_adult": "Block adult channels",
+            "blocked_groups": "Blocked channel groups",
+            "allowed_from": "Allowed from",
+            "allowed_until": "Allowed until",
+            "daily_minutes": "Daily limit (minutes)"
+          },
+          "data_description": {
+            "name": "For example Kids or Bedtime.",
+            "users": "The limit applies when one of these users changes the channel: from the remote card, the channel dropdown, next/previous, actions they run, or voice on their phone.",
+            "include_voice": "Voice devices such as the Home Assistant Voice speaker don't know who is talking. Tick this so the limit also covers them (for everyone using them).",
+            "tvs": "Leave empty for every TV.",
+            "block_adult": "Categories such as 18+, XXX and Adult.",
+            "blocked_groups": "Channel groups (categories) these users can't tune. Pick from your playlists' groups, or type a name.",
+            "allowed_from": "IPTV only from this time. Leave both empty for any time; a range past midnight (22:00 until 06:00) works.",
+            "allowed_until": "IPTV only until this time.",
+            "daily_minutes": "No new channels once the TV's IPTV watch time today reaches this (it counts everyone's viewing on that TV)."
+          }
+        }
+      },
+      "error": {
+        "no_users": "Pick at least one user, or tick voice commands.",
+        "no_rules": "Set at least one rule: adult, groups, allowed times or a daily limit."
+      },
+      "abort": {
+        "reconfigure_successful": "Limit saved."
+      }
     }
   },
   "selector": {

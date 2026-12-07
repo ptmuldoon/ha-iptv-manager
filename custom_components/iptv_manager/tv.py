@@ -41,6 +41,7 @@ from .const import (
 from .coordinator import IPTVData, PlaylistCoordinator, channel_label
 from .discovery import app_display_name, get_app
 from .models import Channel
+from .limits import async_check, channel_blocked
 from .player import async_play_on_player
 
 _LOGGER = logging.getLogger(__name__)
@@ -412,6 +413,7 @@ class TV:
         Fires iptv_manager_channel_changed afterwards (with the caller's context, so the
         logbook and automations know which user or automation started it).
         """
+        await async_check(self, self._data.limits, channel, source, context)
         previous = self.now_playing
         package = self.default_app if app_package is None else app_package
         await async_play_on_player(
@@ -464,6 +466,14 @@ class TV:
             (i for i, ch in enumerate(pool) if current and ch.url == current.url),
             -1 if delta > 0 else 0,
         )
+        # Skip channels in groups a limit blocks for this user (e.g. adult in "All channels").
+        limits = self._data.limits
         channel = pool[(pos + delta) % len(pool)]
+        for step in range(1, len(pool) + 1):
+            candidate = pool[(pos + delta * step) % len(pool)]
+            if not channel_blocked(self, limits, candidate, SOURCE_STEP, context):
+                channel = candidate
+                break
+        # Time and daily limits (or nothing allowed at all) are refused here, with the reason.
         await self.async_play(channel, source=SOURCE_STEP, context=context)
         return channel

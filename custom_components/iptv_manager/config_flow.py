@@ -42,6 +42,7 @@ from homeassistant.helpers.selector import (
     TextSelector,
     TextSelectorConfig,
     TextSelectorType,
+    TimeSelector,
 )
 from homeassistant.helpers.storage import Store
 
@@ -55,6 +56,15 @@ from .api import (
     validate_xtream,
 )
 from .const import (
+    CONF_ALLOWED_FROM,
+    CONF_ALLOWED_UNTIL,
+    CONF_BLOCK_ADULT,
+    CONF_BLOCKED_GROUPS,
+    CONF_DAILY_MINUTES,
+    CONF_INCLUDE_VOICE,
+    CONF_TVS,
+    CONF_USERS,
+    SUBENTRY_LIMIT,
     APP_NONE,
     CONF_ANDROID_PACKAGE,
     CONF_APP_DISPLAY_NAME,
@@ -634,7 +644,11 @@ class IPTVConfigFlow(_PlaylistSteps, _TVSteps, ConfigFlow, domain=DOMAIN):
     def async_get_supported_subentry_types(
         cls, config_entry: ConfigEntry
     ) -> dict[str, type[ConfigSubentryFlow]]:
-        return {SUBENTRY_PLAYLIST: PlaylistSubentryFlow, SUBENTRY_TV: TVSubentryFlow}
+        return {
+            SUBENTRY_PLAYLIST: PlaylistSubentryFlow,
+            SUBENTRY_TV: TVSubentryFlow,
+            SUBENTRY_LIMIT: LimitSubentryFlow,
+        }
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Ask which kind of source the first playlist is."""
@@ -868,3 +882,82 @@ class TVSubentryFlow(_TVSteps, _SubentryBase):
         return self.async_show_form(
             step_id="active_playlist", data_schema=schema, description_placeholders={"tv": tv.name}
         )
+
+
+class LimitSubentryFlow(_SubentryBase):
+    """+ Add limit, and a limit's ✎: per-user rules checked before IPTV Manager tunes a TV."""
+
+    async def async_step_user(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        return await self._async_limit_form("user", user_input, {})
+
+    async def async_step_reconfigure(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        subentry = self._get_reconfigure_subentry()
+        return await self._async_limit_form(
+            "reconfigure", user_input, {CONF_NAME: subentry.title, **subentry.data}
+        )
+
+    async def _async_limit_form(
+        self, step_id: str, user_input: dict[str, Any] | None, current: dict[str, Any]
+    ) -> SubentryFlowResult:
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            data = {k: v for k, v in user_input.items() if v not in (None, "", [])}
+            title = str(data.pop(CONF_NAME, "") or "Limit").strip()
+            if not data.get(CONF_USERS) and not data.get(CONF_INCLUDE_VOICE):
+                errors["base"] = "no_users"
+            elif not any(
+                data.get(k)
+                for k in (CONF_BLOCK_ADULT, CONF_BLOCKED_GROUPS, CONF_ALLOWED_FROM, CONF_ALLOWED_UNTIL, CONF_DAILY_MINUTES)
+            ):
+                errors["base"] = "no_rules"
+            elif step_id == "reconfigure":
+                return self.async_update_and_abort(
+                    self._get_entry(), self._get_reconfigure_subentry(), title=title, data=data
+                )
+            else:
+                return self.async_create_entry(title=title, data=data)
+            current = {**current, **user_input}
+
+        users = [
+            SelectOptionDict(value=user.id, label=user.name or user.id)
+            for user in await self.hass.auth.async_get_users()
+            if user.is_active and not user.system_generated
+        ]
+        tvs = [SelectOptionDict(value=s.data[CONF_PLAYER], label=s.title) for s in self._subentries(SUBENTRY_TV)]
+        groups: set[str] = set()
+        if (runtime := self._runtime()) is not None:
+            for playlist in runtime.playlists.values():
+                groups.update(playlist.data.groups if playlist.data else [])
+        groups.update(current.get(CONF_BLOCKED_GROUPS) or [])
+
+        def default(key: str) -> dict[str, Any]:
+            value = current.get(key)
+            return {"default": value} if value not in (None, "") else {}
+
+        schema = vol.Schema(
+            {
+                vol.Required(CONF_NAME, **default(CONF_NAME)): str,
+                vol.Optional(CONF_USERS, default=current.get(CONF_USERS, [])): SelectSelector(
+                    SelectSelectorConfig(options=users, multiple=True, mode=SelectSelectorMode.LIST)
+                ),
+                vol.Optional(CONF_INCLUDE_VOICE, default=bool(current.get(CONF_INCLUDE_VOICE))): BooleanSelector(),
+                vol.Optional(CONF_TVS, default=current.get(CONF_TVS, [])): SelectSelector(
+                    SelectSelectorConfig(options=tvs, multiple=True, mode=SelectSelectorMode.LIST)
+                ),
+                vol.Optional(CONF_BLOCK_ADULT, default=bool(current.get(CONF_BLOCK_ADULT))): BooleanSelector(),
+                vol.Optional(CONF_BLOCKED_GROUPS, default=current.get(CONF_BLOCKED_GROUPS, [])): SelectSelector(
+                    SelectSelectorConfig(
+                        options=sorted(groups, key=str.casefold),
+                        multiple=True,
+                        custom_value=True,
+                        mode=SelectSelectorMode.DROPDOWN,
+                    )
+                ),
+                vol.Optional(CONF_ALLOWED_FROM, **default(CONF_ALLOWED_FROM)): TimeSelector(),
+                vol.Optional(CONF_ALLOWED_UNTIL, **default(CONF_ALLOWED_UNTIL)): TimeSelector(),
+                vol.Optional(CONF_DAILY_MINUTES, **default(CONF_DAILY_MINUTES)): NumberSelector(
+                    NumberSelectorConfig(min=0, max=1440, step=15, mode=NumberSelectorMode.BOX, unit_of_measurement="min")
+                ),
+            }
+        )
+        return self.async_show_form(step_id=step_id, data_schema=schema, errors=errors)

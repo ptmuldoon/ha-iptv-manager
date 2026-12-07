@@ -39,6 +39,7 @@ from .const import (
     STORAGE_VERSION,
 )
 from .issues import PROBLEM_EXPIRED, PROBLEM_LOGIN, async_update_issues
+from .limits import Limit
 from .models import (
     Channel,
     Playlist,
@@ -61,6 +62,7 @@ class IPTVData:
 
     playlists: dict[str, PlaylistCoordinator] = field(default_factory=dict)  # by sub-entry id
     tvs: dict[str, TV] = field(default_factory=dict)  # by media player entity_id
+    limits: list[Limit] = field(default_factory=list)  # per-user limits
 
     def playlist(self, wanted: str | None) -> PlaylistCoordinator | None:
         """A playlist by sub-entry id or name (case-insensitive)."""

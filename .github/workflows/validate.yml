@@ -35,3 +35,4 @@ jobs:
           python-version: "3.13"
       - run: python dev/test_models.py
       - run: python dev/test_appletv.py
+      - run: python dev/test_limits.py

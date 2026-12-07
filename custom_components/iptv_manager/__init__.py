@@ -48,10 +48,12 @@ from .const import (
     SOURCE_XTREAM,
     STORAGE_VERSION,
     SUBENTRY_PLAYLIST,
+    SUBENTRY_LIMIT,
     SUBENTRY_TV,
     TV_STATE_STORE,
 )
 from .issues import async_remove_stale_issues
+from .limits import Limit
 from .coordinator import IPTVConfigEntry, IPTVData, PlaylistCoordinator, store_key
 from .entity import tv_title
 from .services import async_setup_services
@@ -103,6 +105,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: IPTVConfigEntry) -> bool
         if subentry.subentry_type == SUBENTRY_PLAYLIST:
             data.playlists[subentry.subentry_id] = PlaylistCoordinator(hass, entry, subentry)
     await asyncio.gather(*(p.async_start() for p in data.playlists.values()))
+
+    for subentry in entry.subentries.values():
+        if subentry.subentry_type == SUBENTRY_LIMIT:
+            data.limits.append(Limit.from_data(subentry.title, subentry.data))
 
     states = TVStateStore(hass)
     await states.async_load()

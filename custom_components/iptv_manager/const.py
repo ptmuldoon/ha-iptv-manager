@@ -6,6 +6,17 @@ DOMAIN = "iptv_manager"
 ENTRY_VERSION = 2
 SUBENTRY_PLAYLIST = "playlist"
 SUBENTRY_TV = "tv"
+SUBENTRY_LIMIT = "limit"
+# Limit (per-user rules) settings
+CONF_USERS = "users"  # Home Assistant user ids the limit applies to
+CONF_INCLUDE_VOICE = "include_voice"  # also voice commands that come without a user
+CONF_TVS = "tvs"  # media players; empty = every TV
+CONF_BLOCK_ADULT = "block_adult"
+CONF_BLOCKED_GROUPS = "blocked_groups"
+CONF_ALLOWED_FROM = "allowed_from"  # "HH:MM:SS"
+CONF_ALLOWED_UNTIL = "allowed_until"
+CONF_DAILY_MINUTES = "daily_minutes"  # IPTV watch time on the TV today
+EVENT_CHANNEL_BLOCKED = "iptv_manager_channel_blocked"
 HUB_TITLE = "IPTV Manager"
 CONF_PLAYER = "player"  # TV: its media player
 CONF_PLAYLISTS = "playlists"  # TV: playlist sub-entry ids it can use (missing = every playlist)

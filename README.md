@@ -52,6 +52,7 @@ A custom integration that loads an IPTV channel list from an **M3U URL** or an *
 - **Subscription and login warnings** (Repairs): a *Fix* button when the provider refuses the login or the subscription has ended, and a warning a week before an Xtream subscription runs out. A *Subscription expires* sensor per Xtream playlist
 - **Diagnostics download** for bug reports, with logins and playlist links removed
 - **Watch time per TV**: minutes on IPTV today and minutes on the current channel, for limits and reminders
+- **Per-user limits**: block adult channels or chosen groups, allow IPTV only at certain times, or set a daily limit, for chosen Home Assistant users (and voice speakers)
 - **Channel changed event** (`iptv_manager_channel_changed`) with the TV, channel, playlist, how it was started and the Home Assistant user, for logs, notifications and limits
 - **Several providers**: a TV can use several playlists: one is *active* (picked with its IPTV playlist select, on the remote card or with `set_active_playlist`), and channel numbers always come from the active playlist, so a TV is never tuned with another provider's numbers. The TV's IPTV app never changes when you switch.
 - **Media browser**: *Media → IPTV → playlist → group → channel* plays on any player that accepts stream URLs
@@ -102,6 +103,7 @@ IPTV Manager has two parts, each with its own button on its page (*Settings → 
 
 - **Playlists** (**Add playlist**): where the channels come from: an M3U URL or an Xtream Codes login, how often it downloads, and which categories are shown.
 - **TVs** (**Add TV**): the media players you control. Each TV has its IPTV app, volume device and play method, and a list of the playlists it can use.
+- **Limits** (**Add limit**, optional): per-user rules such as blocked groups, allowed hours or a daily limit. See *Limits (per user)*.
 
 Add the integration once (*Add integration → IPTV Manager*). It asks for your first playlist, then offers to add a TV straight away.
 
@@ -329,6 +331,23 @@ Each TV has its own favorites, one list per playlist (channel names differ betwe
 - **Tune:** the favorite buttons under the now-playing box on the card, or pick from the channel dropdown with the *★ Favorites* group selected.
 - **Small dropdown:** on big playlists, selecting *★ Favorites* in the *Channel group* select makes the channel dropdown short and next/previous step through your favorites only.
 - A favorite that the provider removes or renames stops showing until a channel with that exact name is back.
+
+### Limits (per user)
+
+**+ Add limit** on the IPTV Manager page creates rules that are checked before IPTV Manager changes the channel. Each limit has:
+
+- **Users:** the Home Assistant users it applies to. Changes they start count: the remote card, the channel dropdown, next/previous, actions and scripts they run, and voice on their phone.
+- **Also voice commands without a user:** voice speakers (such as Home Assistant Voice) don't know who is talking. Tick this to cover them too, for everyone using them.
+- **TVs:** which TVs; empty means all.
+- **Rules**, any combination:
+  - *Block adult channels* (18+, XXX, Adult categories);
+  - *Blocked channel groups*, picked from your playlists' groups;
+  - *Allowed from / until*, e.g. 07:00 until 21:00, or past midnight;
+  - *Daily limit (minutes)*: no new channels once the TV's *IPTV watch time today* reaches it. That counts everyone's viewing on that TV.
+
+A refused change shows its reason ("ESPN can't be watched: IPTV is allowed from 07:00 until 21:00 (Kids)") on the card, in the dropdown, or as Assist's reply. Next/previous skip channels in blocked groups. Each refusal fires **`iptv_manager_channel_blocked`** (`tv`, `channel`, `group`, `limit`, `reason`, `source`, `user_name`...) so you can be notified.
+
+Limits only cover IPTV Manager. They don't stop the TV's own remote, the IPTV app's own channel list, or other apps. For a real lock, also use the IPTV app's parental PIN, or turn the TV off with an automation (for example when *IPTV watch time today* goes over the limit).
 
 ### Subscription and login warnings
 
