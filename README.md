@@ -31,7 +31,7 @@ A custom integration that loads an IPTV channel list from an **M3U URL** or an *
 > **Voice control (optional):** say "watch ESPN", "put on channel 205" or "switch to Sky Sports in the bedroom".
 > - **AI conversation agents** (with *Control Home Assistant* turned on) work with no setup.
 > - **Home Assistant's built-in Assist** needs one file: copy [`examples/custom_sentences/en/iptv_manager.yaml`](https://github.com/ptmuldoon/ha-iptv-manager/blob/main/examples/custom_sentences/en/iptv_manager.yaml) to `custom_sentences/en/iptv_manager.yaml` in your Home Assistant config folder, then restart Home Assistant.
-> - To pick the right TV by voice, put each TV's media player (or its device) in the same **area** as the voice device in that room.
+> - To pick the right TV by voice, put each TV's media player (or its device) in the same **area** as the voice device in that room. Voice speaker setup: see [Voice speakers](#voice-speakers-home-assistant-voice-preview-edition-and-others).
 >
 > Details are in [Voice (Assist)](#voice-assist).
 
@@ -549,6 +549,19 @@ How it works:
 - **Reply:** Assist says the channel it actually tuned ("Switching Family Room TV to US: ESPN HD"), so a wrong match is easy to spot.
 - **Your own sentences win:** custom sentences with a fixed list of channel names (for example "watch ESPN" mapped to an exact channel) are preferred over the wildcard. Keep those for channels where you want a specific feed, and let IPTV Manager catch the rest. Name your own lists something other than `iptv_channel` and `iptv_channel_number`.
 - Speech-to-text can mishear unusual channel names. If a name keeps going wrong, add it to your own sentence list, or say the channel number.
+
+### Voice speakers (Home Assistant Voice Preview Edition and others)
+
+1. **Install the sentence file** above, if you use Home Assistant's built-in agent.
+2. **Pick the assistant:** on the speaker's device page (*Settings → Devices & services → ESPHome → your speaker*), set **Assistant** to the voice assistant you use (*Settings → Voice assistants*).
+3. **Put the speaker in the TV's area:** give the speaker the same **area** as the TV's media player, for example *Family Room*. Then "watch ESPN" tunes the TV in that room without naming it. A speaker in a room with no TV needs the room said: "watch ESPN in the family room".
+4. **Try it:** "watch BBC News", "switch to channel 205". The speaker answers with the channel it tuned.
+
+**Which conversation agent?**
+
+- **Home Assistant (built-in agent):** recommended for TV control. It's quick, uses the sentence file, and needs no other setting.
+- **An AI agent** (OpenAI, Anthropic, Google, Ollama...): turn on **Control Home Assistant** in the agent's settings, or it can talk but can't tune the TV. In the voice assistant, keep **Prefer handling commands locally** on. The built-in agent then handles "watch ESPN" straight from the sentence file, and the AI only answers what the sentences don't match (for example "what's on ESPN right now?").
+- **Limits for voice speakers:** a speaker doesn't know who is talking, so a user's limit doesn't apply to it. Tick *Also voice commands without a user* in a limit to cover speakers (see *Limits (per user)*).
 
 ## Examples
 
