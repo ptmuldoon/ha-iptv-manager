@@ -367,6 +367,21 @@ data:
 
 To preview the card without Home Assistant, open `dev/card_preview.html` in a browser.
 
+## Voice (Assist)
+
+IPTV Manager adds an **`IPTVPlayChannel`** intent: "watch ESPN", "put on channel 205", "switch to Sky Sports in the bedroom".
+
+- **AI conversation agents** (OpenAI, Anthropic, Google and others with *Control Home Assistant* turned on) can use it straight away; there's nothing to set up.
+- **Home Assistant's built-in Assist agent** needs the sentences: copy [`examples/custom_sentences/en/iptv_manager.yaml`](https://github.com/ptmuldoon/ha-iptv-manager/blob/main/examples/custom_sentences/en/iptv_manager.yaml) into your config folder as `custom_sentences/en/iptv_manager.yaml`, then restart Home Assistant (or run the `conversation.reload` action).
+
+How it works:
+
+- **Channel:** any name in the TV's active playlist, found with the same ranking as the channel search ("espn" finds "US: ESPN HD" before "NCAAF 01: ESPN"), or a channel number. "The" and a trailing "channel" are dropped if needed ("the golf channel" finds "Golf").
+- **Which TV:** the one in the room you name ("in the bedroom"); otherwise the TV in the same area as the voice device you're talking to; otherwise the only TV. With several TVs and no room, Assist asks which one. A TV's room is its media player's area (or its device's area).
+- **Reply:** Assist says the channel it actually tuned ("Switching Family Room TV to US: ESPN HD"), so a wrong match is easy to spot.
+- **Your own sentences win:** custom sentences with a fixed list of channel names (for example "watch ESPN" mapped to an exact channel) are preferred over the wildcard. Keep those for channels where you want a specific feed, and let IPTV Manager catch the rest. Name your own lists something other than `iptv_channel` and `iptv_channel_number`.
+- Speech-to-text can mishear unusual channel names. If a name keeps going wrong, add it to your own sentence list, or say the channel number.
+
 ## Examples
 
 **Tune by name or number**
@@ -396,25 +411,7 @@ data:
   app: org.videolan.vlc   # or "none" to skip opening an app
 ```
 
-**Voice / Assist: "put on {channel}"**
-```yaml
-# configuration.yaml
-conversation:
-  intents:
-    PlayIPTVChannel:
-      - "(put on|watch|switch to) {channel}"
-
-intent_script:
-  PlayIPTVChannel:
-    action:
-      - action: iptv_manager.play_channel
-        data:
-          entity_id: media_player.living_room_shield
-          channel: "{{ channel }}"
-    speech:
-      text: "Switching to {{ channel }}"
-```
-(Add a wildcard `channel` slot under `lists:` in your custom sentences file.)
+**Voice / Assist:** built in; see *Voice (Assist)* above.
 
 **Search from a script**
 ```yaml

@@ -27,6 +27,7 @@ except ImportError:  # older versions
     import voluptuous as _schema
 
 from .const import CONF_ABSORBED, DOMAIN
+from .models import search_channels
 
 if TYPE_CHECKING:
     from .tv import TV
@@ -82,6 +83,29 @@ def _pick_tv(hass: HomeAssistant, tvs: list[TV], area_name: str | None, device_i
     raise intent.IntentHandleError(f"Which TV? Say the room, for example in the living room. TVs: {names}")
 
 
+def _find(playlist, query: str):
+    """The channel for a spoken name, also trying it without "the" and "channel"
+    ("the golf channel" -> "golf channel" -> "golf")."""
+    tries = [query]
+    words = query.split()
+    if words and words[0].casefold() == "the":
+        words = words[1:]
+        tries.append(" ".join(words))
+    if len(words) > 1 and words[-1].casefold() == "channel":
+        tries.append(" ".join(words[:-1]))
+    for text in tries:
+        if not text:
+            continue
+        if text.isdigit():
+            if (channel := playlist.find_channel(text)) is not None:
+                return channel
+            continue
+        # The search ranking prefers "US: ESPN HD" over "NCAAF 01: ESPN" for "espn".
+        if found := search_channels(playlist.channels_in_group(None), text, 1):
+            return found[0]
+    return None
+
+
 class PlayChannelIntent(intent.IntentHandler):
     """Tune an IPTV Manager TV to a channel by name or number."""
 
@@ -118,7 +142,7 @@ class PlayChannelIntent(intent.IntentHandler):
 
         if (playlist := tv.active) is None or playlist.data is None:
             raise intent.IntentHandleError(f"{tv.name} has no playlist loaded")
-        if (channel := playlist.find_channel(query)) is None:
+        if (channel := _find(playlist, query)) is None:
             raise intent.IntentHandleError(f"I couldn't find {query} in {playlist.title}")
         try:
             await tv.async_play(channel, playlist)
