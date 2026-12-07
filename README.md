@@ -55,7 +55,7 @@ A custom integration that loads an IPTV channel list from an **M3U URL** or an *
 - **Diagnostics download** for bug reports, with logins and playlist links removed
 - **Watch time per TV**: minutes on IPTV today and minutes on the current channel, for limits and reminders
 - **Per-user limits**: block adult channels or chosen groups, allow IPTV only at certain times, or set a daily limit, for chosen Home Assistant users (and voice speakers)
-- **Follows the app** (Android TV ADB with TvLok): channel changes made with the TV's remote or the app's guide update the dropdown, now playing, watch time and the channel changed event
+- **Follows the app** (reading the channel back: TvLok on Android TV ADB only; tuning works with every app): channel changes made with the TV's remote or the app's guide update the dropdown, now playing, watch time and the channel changed event
 - **Channel changed event** (`iptv_manager_channel_changed`) with the TV, channel, playlist, how it was started and the Home Assistant user, for logs, notifications and limits
 - **Several providers**: a TV can use several playlists: one is *active* (picked with its IPTV playlist select, on the remote card or with `set_active_playlist`), and channel numbers always come from the active playlist, so a TV is never tuned with another provider's numbers. The TV's IPTV app never changes when you switch.
 - **Media browser**: *Media → IPTV → playlist → group → channel* plays on any player that accepts stream URLs
@@ -328,14 +328,14 @@ actions:
 
 ### Following channel changes made in the app
 
-On **Android TV (ADB)** devices with **TvLok**, IPTV Manager also notices channel changes you make in the app itself: with the TV's remote, the app's guide or its number pad. While the app is open, it asks the device every 15 seconds which stream the app last tuned, and looks up that stream in the TV's playlists. The channel dropdown, the remote card's now playing and programme info, watch time and the channel changed event (`source: app`) then follow along.
+Changing channels works with TiviMate and the other IPTV apps (see [Known apps](#known-apps)). Reading the channel back from the app is different: only **TvLok** reports it, on **Android TV (ADB)** devices. There, IPTV Manager also notices channel changes you make in the app itself: with the TV's remote, the app's guide or its number pad. While the app is open, it asks the device every 15 seconds which stream the app last tuned, and looks up that stream in the TV's playlists. The channel dropdown, the remote card's now playing and programme info, watch time and the channel changed event (`source: app`) then follow along.
 
 - It's on by default. Turn it off in the TV's settings (✎ → *Settings* → *Follow channel changes made in the app*). The option only shows on TVs where it works.
 - It needs an **Xtream** playlist (the stream id is in its links) and the playlist the app is playing in IPTV Manager.
 - A channel counts once it has played for about 10 seconds, so flicking through channels doesn't log every one you pass. The change shows up 10 to 25 seconds after you switch.
 - It reads the app's own Android log over ADB. The device filters the lines and removes the stream links (they contain your login) before anything is sent to Home Assistant.
 - Limits can't stop a channel picked in the app, because it's already playing by then. Its watch time still counts.
-- TvLok is the only app supported so far, because it's the only one checked. Other apps, Android TV Remote, Roku and Apple TV only know the channels IPTV Manager tuned.
+- **Reading the channel back works with TvLok only.** IPTV Manager still changes channels in TiviMate and the other apps as usual, but it can't see changes made inside them: they don't report the channel they play in a way IPTV Manager can read (TiviMate was checked: it logs nothing about channel changes and shows the channel only in its few-second banner). With those apps, and on Android TV Remote, Roku and Apple TV, IPTV Manager knows the channels it tuned itself.
 
 ### Favorites
 
