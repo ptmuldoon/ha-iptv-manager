@@ -178,7 +178,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
         method, app = call.data.get(ATTR_METHOD), call.data.get(ATTR_APP)
         for entity_id, tv, pool, channel in plays:
             if tv is not None:
-                await tv.async_play(channel, pool, method, app)
+                await tv.async_play(channel, pool, method, app, context=call.context)
             else:
                 await async_play_on_player(
                     hass, entity_id, channel, method or METHOD_AUTO, get_app(app) if app else None
@@ -191,7 +191,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
             _check_playlist(tv, playlist)
             if playlist is not None:
                 tv.set_active(playlist)
-            await tv.async_step(delta)
+            await tv.async_step(delta, context=call.context)
 
     async def next_channel(call: ServiceCall) -> None:
         await step(call, +1)
@@ -234,7 +234,9 @@ def async_setup_services(hass: HomeAssistant) -> None:
             tv = tvs.get(entity_id)
             if key in ("CHANNEL_UP", "CHANNEL_DOWN") and not can_send_keys(hass, entity_id):
                 # Kodi, Cast, Roku...: no IPTV app to take the key, so step through the playlist.
-                await _tv(hass, entity_id).async_step(1 if key == "CHANNEL_UP" else -1)
+                await _tv(hass, entity_id).async_step(
+                    1 if key == "CHANNEL_UP" else -1, context=call.context
+                )
                 continue
             volume = tv.volume_player if tv is not None and key in VOLUME_KEYS else None
             await async_send_key(hass, entity_id, key, volume, hold=call.data[ATTR_HOLD])

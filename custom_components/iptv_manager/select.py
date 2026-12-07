@@ -9,7 +9,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
 
-from .const import ALL_GROUPS, FAVORITES_GROUP
+from .const import ALL_GROUPS, FAVORITES_GROUP, SOURCE_DROPDOWN
 from .coordinator import IPTVConfigEntry, PlaylistCoordinator, channel_label
 from .entity import TVEntity
 from .tv import TV
@@ -94,7 +94,9 @@ class TVChannelSelect(TVEntity, SelectEntity):
         }
 
     async def async_select_option(self, option: str) -> None:
-        await self.tv.async_play(self.tv.channel_options()[option])
+        await self.tv.async_play(
+            self.tv.channel_options()[option], source=SOURCE_DROPDOWN, context=self._context
+        )
 
 
 class TVGroupSelect(TVEntity, SelectEntity):

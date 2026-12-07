@@ -51,6 +51,7 @@ A custom integration that loads an IPTV channel list from an **M3U URL** or an *
 - **What's on now** (Xtream): the current and next programme of the channel playing, on the remote card and as attributes, from the provider's programme guide
 - **Subscription and login warnings** (Repairs): a *Fix* button when the provider refuses the login or the subscription has ended, and a warning a week before an Xtream subscription runs out. A *Subscription expires* sensor per Xtream playlist
 - **Diagnostics download** for bug reports, with logins and playlist links removed
+- **Channel changed event** (`iptv_manager_channel_changed`) with the TV, channel, playlist, how it was started and the Home Assistant user, for logs, notifications and limits
 - **Several providers**: a TV can use several playlists: one is *active* (picked with its IPTV playlist select, on the remote card or with `set_active_playlist`), and channel numbers always come from the active playlist, so a TV is never tuned with another provider's numbers. The TV's IPTV app never changes when you switch.
 - **Media browser**: *Media → IPTV → playlist → group → channel* plays on any player that accepts stream URLs
 - **Voice**: an `IPTVPlayChannel` intent for Assist and AI conversation agents ("watch ESPN in the bedroom"), tuning the TV in the room you're in
@@ -448,6 +449,55 @@ response_variable: guide
 ```
 
 To preview the card without Home Assistant, open `dev/card_preview.html` in a browser.
+
+## Event: channel changed
+
+Every time IPTV Manager tunes a TV, it fires the **`iptv_manager_channel_changed`** event. That covers the remote card, `play_channel`, the channel dropdown, next/previous, channel up/down and voice. Use it in automations for logs, notifications or limits.
+
+| Field | Example | Meaning |
+|---|---|---|
+| `entity_id` | `media_player.family_room_tv_adb` | The TV's media player |
+| `tv` | `Family Room TV` | The TV's name in IPTV Manager |
+| `channel`, `number`, `group` | `US: ESPN`, `17132`, `USA \| Sports` | The channel tuned |
+| `playlist`, `playlist_id` | `My IPTV` | The TV's active playlist |
+| `previous_channel` | `US: CNN` | The channel before (empty if IPTV Manager didn't know) |
+| `source` | `action`, `dropdown`, `next_previous`, `voice` | How it was started. `action` is `play_channel`, which the remote card and scripts use |
+| `user_id`, `user_name` | `Pat` | The Home Assistant user who started it (empty for automations and the TV's own remote) |
+
+The event carries the caller's context, so the Logbook and automation traces show which user or automation it came from.
+
+Like the rest of IPTV Manager, it only sees channel changes it makes itself, not ones made with the TV's remote inside the IPTV app.
+
+**Examples:**
+
+```yaml
+# Notify when someone tunes a channel in an adult or late-night group
+triggers:
+  - trigger: event
+    event_type: iptv_manager_channel_changed
+conditions:
+  - "{{ 'adult' in (trigger.event.data.group or '') | lower }}"
+actions:
+  - action: notify.mobile_app_your_phone
+    data:
+      message: >-
+        {{ trigger.event.data.user_name or 'Someone' }} put {{ trigger.event.data.channel }}
+        on {{ trigger.event.data.tv }}
+```
+
+```yaml
+# Write every channel change to the Logbook, with who started it
+triggers:
+  - trigger: event
+    event_type: iptv_manager_channel_changed
+actions:
+  - action: logbook.log
+    data:
+      name: "{{ trigger.event.data.tv }}"
+      message: >-
+        {{ trigger.event.data.number }} {{ trigger.event.data.channel }} via {{ trigger.event.data.source }}
+        {{ ('by ' ~ trigger.event.data.user_name) if trigger.event.data.user_name else '' }}
+```
 
 ## Voice (Assist)
 

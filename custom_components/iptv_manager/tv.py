@@ -7,7 +7,7 @@ import logging
 from typing import Any
 
 from homeassistant.config_entries import ConfigSubentry
-from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
+from homeassistant.core import CALLBACK_TYPE, Context, HomeAssistant, callback
 from homeassistant.helpers.event import async_track_point_in_utc_time
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
@@ -24,6 +24,9 @@ from .const import (
     CONF_PLAYLISTS,
     CONF_VOLUME_PLAYER,
     DEFAULT_APP_LAUNCH_DELAY,
+    EVENT_CHANNEL_CHANGED,
+    SOURCE_ACTION,
+    SOURCE_STEP,
     FAVORITES_GROUP,
     MAX_SELECT_OPTIONS,
     METHOD_AUTO,
@@ -306,8 +309,15 @@ class TV:
         playlist: PlaylistCoordinator | None = None,
         method: str | None = None,
         app_package: str | None = None,
+        source: str = SOURCE_ACTION,
+        context: Context | None = None,
     ) -> None:
-        """Tune the TV. A channel from another of its playlists makes that one active."""
+        """Tune the TV. A channel from another of its playlists makes that one active.
+
+        Fires iptv_manager_channel_changed afterwards (with the caller's context, so the
+        logbook and automations know which user or automation started it).
+        """
+        previous = self.now_playing
         package = self.default_app if app_package is None else app_package
         await async_play_on_player(
             self.hass,
@@ -321,8 +331,35 @@ class TV:
             self.set_active(playlist)
         self.now_playing = channel
         self.async_update_listeners()
+        await self._async_fire_changed(channel, previous, source, context)
 
-    async def async_step(self, delta: int) -> Channel | None:
+    async def _async_fire_changed(
+        self, channel: Channel, previous: Channel | None, source: str, context: Context | None
+    ) -> None:
+        user_id = context.user_id if context else None
+        user = await self.hass.auth.async_get_user(user_id) if user_id else None
+        active = self.active
+        self.hass.bus.async_fire(
+            EVENT_CHANNEL_CHANGED,
+            {
+                "entity_id": self.player,
+                "tv": self.name,
+                "channel": channel.name,
+                "number": channel.number,
+                "group": channel.group,
+                "playlist": active.title if active else None,
+                "playlist_id": active.playlist_id if active else None,
+                "previous_channel": previous.name if previous else None,
+                "source": source,
+                "user_id": user_id,
+                "user_name": user.name if user else None,
+            },
+            context=context,
+        )
+
+    async def async_step(
+        self, delta: int, context: Context | None = None
+    ) -> Channel | None:
         """Next (+1) or previous (-1) channel in the selected group."""
         pool = self.current_channels
         if not pool:
@@ -333,5 +370,5 @@ class TV:
             -1 if delta > 0 else 0,
         )
         channel = pool[(pos + delta) % len(pool)]
-        await self.async_play(channel)
+        await self.async_play(channel, source=SOURCE_STEP, context=context)
         return channel

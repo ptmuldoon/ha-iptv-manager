@@ -50,4 +50,4 @@ class TVStepButton(TVEntity, ButtonEntity):
         self._attr_icon = "mdi:skip-next" if delta > 0 else "mdi:skip-previous"
 
     async def async_press(self) -> None:
-        await self.tv.async_step(self._delta)
+        await self.tv.async_step(self._delta, context=self._context)

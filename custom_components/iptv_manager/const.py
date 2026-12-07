@@ -66,6 +66,12 @@ PLAY_METHODS = [METHOD_AUTO, METHOD_STREAM, METHOD_CHANNEL_NUMBER, METHOD_ANDROI
 VOLUME_KEYS = ("VOLUME_UP", "VOLUME_DOWN", "VOLUME_MUTE")
 
 ALL_GROUPS = "All channels"
+EVENT_CHANNEL_CHANGED = "iptv_manager_channel_changed"
+# How a channel change was started (the event's "source").
+SOURCE_ACTION = "action"  # play_channel (remote card, scripts, automations)
+SOURCE_DROPDOWN = "dropdown"  # the TV's IPTV channel select
+SOURCE_STEP = "next_previous"  # next/previous buttons, actions, channel up/down keys
+SOURCE_VOICE = "voice"  # the IPTVPlayChannel intent
 FAVORITES_GROUP = "★ Favorites"  # channel group of a TV's favorite channels
 MAX_SELECT_OPTIONS = 500  # keeps select entity attributes a sane size
 

@@ -26,7 +26,7 @@ try:  # Home Assistant 2026.11+ validates slots with probatio
 except ImportError:  # older versions
     import voluptuous as _schema
 
-from .const import CONF_ABSORBED, DOMAIN
+from .const import CONF_ABSORBED, DOMAIN, SOURCE_VOICE
 from .models import search_channels
 
 if TYPE_CHECKING:
@@ -145,7 +145,7 @@ class PlayChannelIntent(intent.IntentHandler):
         if (channel := _find(playlist, query)) is None:
             raise intent.IntentHandleError(f"I couldn't find {query} in {playlist.title}")
         try:
-            await tv.async_play(channel, playlist)
+            await tv.async_play(channel, playlist, source=SOURCE_VOICE, context=intent_obj.context)
         except HomeAssistantError as err:
             raise intent.IntentHandleError(f"Couldn't change {tv.name}: {err}") from err
 
