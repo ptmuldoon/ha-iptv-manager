@@ -22,6 +22,8 @@ A custom integration that loads an IPTV channel list from an **M3U URL** or an *
 >
 > Details are in [Voice (Assist)](#voice-assist).
 
+> **Remote card:** a dashboard remote with styles modelled on the onn, Fire TV, NVIDIA Shield, Roku and Apple TV remotes, a channel number pad, search and a playlist picker. Add the TV in IPTV Manager first, then edit a dashboard → **Add card** → **IPTV Remote** and pick the TV's media player. There's no resource to add. Details are in [Dashboard remote](#dashboard-remote).
+
 ## Features
 
 - **Two source types**: M3U/M3U8 URL, or Xtream Codes (server + username + password, via `player_api.php`)
@@ -279,7 +281,20 @@ A package you type yourself is tuned by channel number.
 
 The integration includes a remote-control card. It loads automatically, so you don't need to add a dashboard resource. After installing or updating, refresh your browser (or restart the Companion app).
 
-Edit a dashboard → **Add card** → search **IPTV Remote**. Or in YAML:
+**Setting up the card:**
+
+1. Add the TV in IPTV Manager first (*Add TV*). The card gets the channel list, IPTV app, volume device and playlists from that TV; on a media player that isn't a TV in IPTV Manager, only the remote keys work.
+2. Refresh the browser (or restart the Companion app) once after installing or updating IPTV Manager, so the card's code loads.
+3. Edit a dashboard → **Add card** → search **IPTV Remote**.
+4. Pick the TV's **media player** as the entity: the same player you chose in *Add TV* (for an ADB device, the `media_player` from the Android TV integration).
+5. Leave **Remote style** on `auto` to get the style that matches the device, or pick one.
+6. Turn off what you don't need: now playing, number pad, search, playlist picker.
+
+The card also works inside a pop-up (for example a Bubble Card pop-up): put it in the pop-up's stack like any other card.
+
+If the card shows *Custom element doesn't exist: iptv-remote-card*, refresh the browser with the cache cleared (Ctrl+F5, or clear the Companion app's cache under *Settings → Companion app → Troubleshooting*).
+
+Or in YAML:
 
 ```yaml
 type: custom:iptv-remote-card
@@ -290,7 +305,7 @@ show_now_playing: true  # the channel / open-app box; false hides it
 show_numpad: true  # channel number pad
 show_search: true  # channel search box
 show_playlist_picker: true  # playlist dropdown when the player is in several playlists
-hide_missing_apps: true     # hide app buttons for apps not installed on the device (ADB players)
+hide_missing_apps: true     # hide app buttons for apps not installed on the device (ADB, Roku, Apple TV)
 ```
 
 **Styles** (layout and colors modelled on each remote, without brand logos):
