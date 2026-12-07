@@ -110,6 +110,19 @@ A TV has to be a media player in Home Assistant before it can be added. For Andr
 4. In Home Assistant, add the **Android TV** integration with the device's IP address (port 5555).
 5. Accept the **Allow debugging?** prompt that appears on the TV, ticking *Always allow from this computer*.
 
+**NVIDIA Shield TV / Shield TV Pro:** an Android TV box, set up with ADB like the boxes above:
+
+1. Give the Shield a fixed IP address.
+2. Open *Settings → Device Preferences → About* and select **Build** 7 times until it says you're a developer.
+3. Open *Settings → Device Preferences → Developer options* and turn on **Network debugging**.
+4. Add the **Android TV** integration with the Shield's IP address and accept the **Allow network debugging?** prompt on the TV (*Always allow*).
+5. Add it as a TV in IPTV Manager. The remote card's `shield` style (with the Netflix button) is picked automatically.
+
+Shield notes:
+
+- The Shield usually stays reachable over ADB while it sleeps, so it can be woken and tuned from Home Assistant. If it stops responding, check *Settings → Device Preferences → Power* (sleep settings) and that Network debugging is still on.
+- The Shield can also use the **Android TV Remote** integration (below), but ADB gives the full feature set.
+
 **Android TV Remote** (no developer mode). Use this when you can't or don't want to turn on ADB. It works on Google TV and most Android TV devices, the ones the Google TV phone app can control. It doesn't work on Fire TV.
 
 1. Give the device a fixed IP address.
