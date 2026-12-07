@@ -41,7 +41,7 @@ play_channel:
       name: Playlist
       description: >-
         Name of the playlist to use (e.g. My IPTV). Leave empty to use each TV's active
-        playlist. (config_entry_id from before 1.0 still works for now.)
+        playlist. (An older config_entry_id still works for now.)
       example: "My IPTV"
       selector:
         text:
@@ -61,7 +61,7 @@ next_channel:
       name: Playlist
       description: >-
         Name of the playlist to use (e.g. My IPTV). Leave empty to use each TV's active
-        playlist. (config_entry_id from before 1.0 still works for now.)
+        playlist. (An older config_entry_id still works for now.)
       example: "My IPTV"
       selector:
         text:
@@ -81,7 +81,7 @@ previous_channel:
       name: Playlist
       description: >-
         Name of the playlist to use (e.g. My IPTV). Leave empty to use each TV's active
-        playlist. (config_entry_id from before 1.0 still works for now.)
+        playlist. (An older config_entry_id still works for now.)
       example: "My IPTV"
       selector:
         text:
@@ -94,7 +94,7 @@ refresh_playlist:
       name: Playlist
       description: >-
         Name of the playlist to use (e.g. My IPTV). Leave empty to use each TV's active
-        playlist. (config_entry_id from before 1.0 still works for now.)
+        playlist. (An older config_entry_id still works for now.)
       example: "My IPTV"
       selector:
         text:
@@ -132,7 +132,7 @@ send_key:
       name: Playlist
       description: >-
         Name of the playlist to use (e.g. My IPTV). Leave empty to use each TV's active
-        playlist. (config_entry_id from before 1.0 still works for now.)
+        playlist. (An older config_entry_id still works for now.)
       example: "My IPTV"
       selector:
         text:
@@ -157,7 +157,7 @@ launch_app:
       name: Playlist
       description: >-
         Name of the playlist to use (e.g. My IPTV). Leave empty to use each TV's active
-        playlist. (config_entry_id from before 1.0 still works for now.)
+        playlist. (An older config_entry_id still works for now.)
       example: "My IPTV"
       selector:
         text:
@@ -187,7 +187,7 @@ search_channels:
       name: Playlist
       description: >-
         Name of the playlist to use (e.g. My IPTV). Leave empty to use each TV's active
-        playlist. (config_entry_id from before 1.0 still works for now.)
+        playlist. (An older config_entry_id still works for now.)
       example: "My IPTV"
       selector:
         text:
@@ -211,7 +211,7 @@ set_active_playlist:
       name: Playlist
       description: >-
         The playlist's name (not case sensitive), e.g. My IPTV.
-        (config_entry_id from before 1.0 still works for now.)
+        (An older config_entry_id still works for now.)
       required: true
       example: "My IPTV"
       selector:

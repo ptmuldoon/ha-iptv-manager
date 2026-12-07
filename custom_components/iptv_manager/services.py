@@ -110,7 +110,7 @@ def _playlist(hass: HomeAssistant, call: ServiceCall) -> PlaylistCoordinator | N
     wanted = call.data.get(ATTR_PLAYLIST)
     if not wanted and (legacy := call.data.get(ATTR_CONFIG_ENTRY)):
         _LOGGER.warning(
-            "iptv_manager.%s: config_entry_id is deprecated since 1.0, use playlist "
+            "iptv_manager.%s: config_entry_id is deprecated, use playlist "
             "(the playlist's name) instead",
             call.service,
         )

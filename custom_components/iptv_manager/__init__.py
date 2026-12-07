@@ -178,7 +178,7 @@ async def _async_merge_old_entries(hass: HomeAssistant) -> None:
     if not old:
         return
     hub = old[0]
-    _LOGGER.info("Upgrading %d IPTV playlist entr%s to IPTV Manager 1.0", len(old), "ies" if len(old) > 1 else "y")
+    _LOGGER.info("Merging %d IPTV playlist entr%s into one IPTV Manager entry", len(old), "ies" if len(old) > 1 else "y")
     ents = er.async_get(hass)
 
     def find(unique_id: str) -> str | None:
@@ -305,7 +305,7 @@ async def _async_merge_old_entries(hass: HomeAssistant) -> None:
             e, data={CONF_ABSORBED: hub.entry_id}, options={}, version=ENTRY_VERSION
         )
     _LOGGER.info(
-        "IPTV Manager 1.0: %d playlist(s) and %d TV(s) set up from the old entries",
+        "IPTV Manager: %d playlist(s) and %d TV(s) set up from the old entries",
         len(playlist_of),
         len(tv_of),
     )

@@ -140,9 +140,9 @@ A playlist's ✎ → *M3U playlist URL* or *Xtream Codes login* changes its sour
   - your IPTV app uses the same provider, so channel numbers match;
   - channel **names** used in automations, scripts or voice commands, which differ between providers.
 
-### Upgrading from 0.x
+### Upgrading from an older setup
 
-The first start of 1.0 converts your setup automatically:
+Setups from before playlists and TVs were separated (one entry per playlist, TVs ticked inside each playlist) are converted automatically on the first start:
 
 - every playlist entry becomes a playlist, and the oldest entry becomes **IPTV Manager**;
 - every media player ticked in a playlist becomes a TV. Its IPTV app, launch delay and play method come from its oldest playlist; its volume device from the first playlist that had one; its playlists are the ones it was ticked in; its active playlist is kept;
