@@ -126,7 +126,22 @@ Fire TV notes:
 - Some newer Fire TV models run Amazon's **Vega OS** instead of Fire OS. Vega OS isn't Android and has no ADB, so it can't be added this way. Check *Settings → My Fire TV → About*.
 - Fire TV versions of apps sometimes have their own package names (for example YouTube is `com.amazon.firetv.youtube`). The *IPTV app* step lists what's actually installed.
 
-**Roku** and **Apple TV** are added with their own Home Assistant integrations (Roku, Apple TV); see the *Roku* and *Apple TV* notes under *How the channel gets changed*.
+**Roku** (Roku streaming sticks and boxes, and Roku TVs). Roku needs no developer mode:
+
+1. Give the Roku a fixed IP address.
+2. On the Roku, open *Settings → System → Advanced system settings → Control by mobile apps* and set **Network access** to **Default**. If key presses or app launches are refused, try **Permissive**. With access turned off, Home Assistant can't control it.
+3. In Home Assistant, add the **Roku** integration. It's usually discovered on its own under *Settings → Devices & services*; otherwise add it with the Roku's IP address.
+4. On a Roku TV, turn on *Settings → System → Power → Fast TV start* so it can be turned on from Home Assistant.
+5. Add it as a TV in IPTV Manager (there's no IPTV app step: Android IPTV apps don't run on Roku). The remote card's `roku` style is picked automatically.
+
+Roku notes:
+
+- Channels play in Roku's built-in player (*Play on Roku*), not in an IPTV app, and only HLS (`.m3u8`), MP4 and MKV links open. Xtream playlists are switched to HLS automatically; an M3U playlist needs `.m3u8` links. See the *Roku* note under *How the channel gets changed*.
+- Roku can't type channel numbers into anything, but the card's number pad, the channel dropdown, search and `play_channel` still tune by number or name, and channel up/down steps through the playlist.
+- App buttons need the app installed on the Roku; buttons for missing apps are hidden.
+- Roku support hasn't been tested on a real Roku yet. Reports are welcome.
+
+**Apple TV** is added with Home Assistant's **Apple TV** integration (pair it, including AirPlay). Support is untested; see the *Apple TV* note under *How the channel gets changed*.
 
 ### Adding a TV
 
