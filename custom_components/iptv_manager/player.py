@@ -56,6 +56,41 @@ ROKU_KEYS = {
     "CHANNEL_DOWN": "channel_down",
     "TV_INPUT": "input_tuner",
 }
+
+APPLE_TV = "apple_tv"
+# Android key names -> Apple TV remote commands (pyatv RemoteControl names, sent through
+# the Apple TV integration's remote.send_command). On the Siri Remote, Back is "menu" and
+# the TV button is "home". Apple TV has no digit, mute or search keys. POWER is handled
+# separately (wakeup / suspend). Not tested on hardware.
+APPLE_TV_KEYS = {
+    "DPAD_UP": "up",
+    "DPAD_DOWN": "down",
+    "DPAD_LEFT": "left",
+    "DPAD_RIGHT": "right",
+    "DPAD_CENTER": "select",
+    "ENTER": "select",
+    "BACK": "menu",
+    "HOME": "home",
+    "MENU": "top_menu",
+    "MEDIA_PLAY_PAUSE": "play_pause",
+    "MEDIA_PLAY": "play",
+    "MEDIA_PAUSE": "pause",
+    "MEDIA_STOP": "stop",
+    "MEDIA_NEXT": "next",
+    "MEDIA_PREVIOUS": "previous",
+    "MEDIA_FAST_FORWARD": "skip_forward",
+    "MEDIA_REWIND": "skip_backward",
+    "MEDIA_SKIP_BACKWARD": "skip_backward",
+    "VOLUME_UP": "volume_up",
+    "VOLUME_DOWN": "volume_down",
+    "CHANNEL_UP": "channel_up",
+    "CHANNEL_DOWN": "channel_down",
+    "SLEEP": "suspend",
+    "WAKEUP": "wakeup",
+}
+# Apple TV commands that take a long press (pyatv InputAction.Hold).
+APPLE_TV_HOLD = {"up", "down", "left", "right", "select", "menu", "home"}
+
 # Xtream live link ".../live/<user>/<pass>/<id>.ts": the same server also serves HLS.
 _XTREAM_TS = re.compile(r"(/live/[^/?#]+/[^/?#]+/[^/?#]+)\.ts(?=$|[?#])", re.IGNORECASE)
 _ROKU_FILE_FORMATS = (".mp4", ".mkv", ".m4v")
@@ -114,6 +149,10 @@ async def async_play_on_player(
 
     if method == METHOD_STREAM and platform == ROKU:
         await _play_on_roku(hass, entity_id, channel)
+        return
+
+    if method == METHOD_STREAM and platform == APPLE_TV:
+        await _play_on_apple_tv(hass, entity_id, channel)
         return
 
     if method == METHOD_STREAM:
@@ -180,6 +219,23 @@ async def _play_on_roku(hass: HomeAssistant, entity_id: str, channel: Channel) -
         },
         blocking=True,
     )
+
+
+async def _play_on_apple_tv(hass: HomeAssistant, entity_id: str, channel: Channel) -> None:
+    """Send the stream to the Apple TV over AirPlay (it plays in Apple's own player).
+
+    AirPlay opens HLS and MP4, not MPEG-TS, so Xtream links are switched to HLS the same
+    way as for Roku. Needs the Apple TV integration paired with AirPlay. Not tested on
+    hardware.
+    """
+    url = roku_stream_url(channel.url)
+    if url is None:
+        raise HomeAssistantError(
+            f"Apple TV can't play '{channel.name}': AirPlay opens HLS (.m3u8) and MP4 links, "
+            "and this playlist gives MPEG-TS. Xtream playlists are switched to HLS "
+            "automatically; for an M3U playlist, use one with .m3u8 links"
+        )
+    await _play_media(hass, entity_id, url, "video")
 
 
 def normalize_key(key: str) -> str:
@@ -281,6 +337,26 @@ async def async_send_key(
         )
         return
 
+    if platform == APPLE_TV:
+        if key == "POWER":
+            state = hass.states.get(entity_id)
+            command = "wakeup" if state is None or state.state in ("off", "standby") else "suspend"
+        elif (command := APPLE_TV_KEYS.get(key)) is None:
+            hint = (
+                " Apple TV can't type channel numbers: the card's number pad and"
+                " play_channel tune by number instead."
+                if key.isdigit()
+                else ""
+            )
+            raise ServiceValidationError(f"Apple TV has no {key} key.{hint}")
+        if (remote_id := paired_remote(hass, entity_id)) is None:
+            raise HomeAssistantError(f"No remote entity found next to {entity_id}")
+        data = {"entity_id": remote_id, "command": command}
+        if hold and command in APPLE_TV_HOLD:
+            data["hold_secs"] = LONG_PRESS_SECS
+        await hass.services.async_call("remote", "send_command", data, blocking=True)
+        return
+
     if hold:
         raise ServiceValidationError(f"{entity_id} can't receive a long press")
 
@@ -322,13 +398,15 @@ async def _async_volume_key(hass: HomeAssistant, volume_entity: str, key: str) -
 
 
 async def async_launch_app(hass: HomeAssistant, entity_id: str, package: str) -> None:
-    """Open an app on an Android player (no-op if it is already in front) or a Roku.
+    """Open an app on an Android player (no-op if it is already in front), a Roku or an Apple TV.
 
-    On a Roku, the app is a Roku app name, a numeric Roku app id, or an Android
-    package whose app has the same name on Roku (YouTube, Netflix, ...).
+    On a Roku or Apple TV, the app is an app name as the device lists it (a numeric app
+    id also works on Roku), or an Android package whose app has the same name there
+    (YouTube, Netflix, ...).
     """
     platform = player_platform(hass, entity_id)
-    if platform == ROKU:
+    if platform in (ROKU, APPLE_TV):
+        # Both list their apps by name in source_list and open them with select_source.
         await hass.services.async_call(
             "media_player",
             "select_source",
@@ -342,7 +420,7 @@ async def async_launch_app(hass: HomeAssistant, entity_id: str, package: str) ->
 
 
 def roku_app_source(hass: HomeAssistant, entity_id: str, app: str) -> str:
-    """The source to select on a Roku for an app name, Roku app id or Android package."""
+    """The source to select on a Roku / Apple TV for an app name, Roku app id or Android package."""
     if app.isdigit():
         return app
     state = hass.states.get(entity_id)

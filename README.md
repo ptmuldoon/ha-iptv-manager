@@ -28,11 +28,13 @@ The plugin picks the method from the media player's integration. You can overrid
 
 | Method | Used for (auto) | What happens |
 |---|---|---|
-| `stream` | Kodi, Chromecast, VLC, DLNA, Roku, browser players, anything else | `media_player.play_media` with the stream URL. Cast/DLNA get the proper MIME type. Roku opens it in its built-in player (see *Roku* below). |
+| `stream` | Kodi, Chromecast, VLC, DLNA, Roku, Apple TV, browser players, anything else | `media_player.play_media` with the stream URL. Cast/DLNA get the proper MIME type. Roku opens it in its built-in player, Apple TV over AirPlay (see *Roku* and *Apple TV* below). |
 | `channel_number` | Android TV players when the default app is an IPTV app (TiviMate, etc.). Also Android TV Remote with no app set. | Opens the app if needed, then types the channel number, like using a remote's number pad. On ADB devices it sends `KEYCODE_x` key events. |
 | `android_intent` | Android TV players when the default app is a video player (VLC, MX Player). Also ADB with no app set. | `am start -a VIEW -d <url>` opens the stream, targeted at the default app on ADB devices. Android TV Remote can't target an app, so Android chooses which app opens it. |
 
 > **Roku:** channels play in Roku's built-in player (*Play on Roku*), which opens HLS (`.m3u8`), MP4 and MKV links but not MPEG-TS (`.ts`). For Xtream playlists the plugin asks the server for the HLS version of each channel automatically, on Roku players only. An M3U playlist needs `.m3u8` links. Roku can't type channel numbers, so tune by name (dropdowns, search, `play_channel`) or with channel up/down, which step through the playlist.
+
+> **Apple TV (untested):** support is written from Home Assistant's Apple TV integration and hasn't been tried on a real Apple TV yet. Reports are welcome. IPTV apps on tvOS can't be controlled from outside, so channels are sent to the Apple TV over **AirPlay** and play in Apple's own player, not in an IPTV app. Pair the Apple TV integration including AirPlay. Like Roku, AirPlay needs HLS (`.m3u8`) or MP4: Xtream playlists are switched to HLS automatically, and an M3U playlist needs `.m3u8` links. The card's number pad and `play_channel` still tune by number or name; channel up/down steps through the playlist.
 
 > **Channel numbers for `channel_number` mode:** the plugin uses `tvg-chno` from the M3U, or `num` from Xtream, and falls back to playlist position. Set your IPTV app to the same numbering (in TiviMate: *Settings → Playlists → Channel numbering → "From playlist"*).
 
@@ -254,6 +256,7 @@ big_button:            # default: open your default IPTV app
 - **Android TV Remote**: through its `remote.*` entity (`remote.send_command`)
 - **Android TV / Fire TV (ADB)**: as key events over ADB
 - **Roku** (Roku integration): keys go to the Roku's `remote.*` entity (`up`, `select`, `back`, `home`, `replay`, `info`, `search`, `volume_up`, ...). Roku has no long press (a hold is a normal press), no number keys and no settings key. Channel up/down steps through the playlist. App buttons open Roku apps by name or numeric Roku app id (`app: "Netflix"` or `app: "12"`); the Android packages of YouTube, Netflix, Prime Video, Disney+, Paramount+, Plex, Emby, Hulu, Max, Peacock and Spotify are matched to the same apps on Roku. The IPTV-app button is hidden, since Android IPTV apps don't run on Roku.
+- **Apple TV** (Apple TV integration, *untested*): keys go to the Apple TV's `remote.*` entity (`up`, `select`, `menu` for Back, `home` for the TV button, `play_pause`, `skip_forward`, `volume_up`, ...). Power wakes or sleeps it. Long press works on the D-pad, select, Back and TV. There are no number keys and no mute (set a volume device on the TV for mute). App buttons open Apple TV apps by name (`app: "Netflix"`); the same Android packages as for Roku are matched to the Apple TV apps of the same name, and buttons for apps the Apple TV doesn't have are hidden.
 - **Other players**: volume, mute, play/pause and power use standard media player actions. Channel up/down steps through the playlist.
 - **Volume device set on the TV**: volume up, volume down and mute go to that media player instead (`media_player.volume_up` / `volume_down` / `volume_mute`), from the card and from `iptv_manager.send_key`.
 
@@ -272,7 +275,7 @@ apps:
   - name: IPTV               # no app → opens the playlist's default IPTV app
 ```
 
-**Apps that aren't installed are hidden.** On players connected with the Android TV (ADB) integration, the card asks the device which apps it has (cached for 6 hours) and hides the buttons for missing ones, both a style's default apps and your own `apps:` list. The IPTV app button always stays. When the list can't be read (device asleep, ADB off, other player types), every button is shown. Turn it off with `hide_missing_apps: false`. Leave `apps:` out to get each style's default buttons.
+**Apps that aren't installed are hidden.** On players connected with the Android TV (ADB) integration, the card asks the device which apps it has (cached for 6 hours); Roku and Apple TV report their apps themselves. The card hides the buttons for missing ones, both a style's default apps and your own `apps:` list. The IPTV app button always stays. When the list can't be read (device asleep, ADB off, other player types), every button is shown. Turn it off with `hide_missing_apps: false`. Leave `apps:` out to get each style's default buttons.
 
 **Services the card uses** (you can call them from automations and scripts too):
 ```yaml
@@ -376,6 +379,7 @@ entities:
 Run these from the repository root (the `dev` folder isn't installed into Home Assistant):
 ```
 python dev/test_models.py                                              # playlist parser tests, plain Python
+python dev/test_appletv.py                                             # Apple TV routing, Home Assistant stubbed out
 python dev/ascii_js.py custom_components/iptv_manager/frontend/iptv-remote-card.js   # keep the card ASCII-only
 python dev/make_icon.py custom_components/iptv_manager/brand           # redraw the brand images
 ```

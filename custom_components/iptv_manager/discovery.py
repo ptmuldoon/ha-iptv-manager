@@ -26,6 +26,7 @@ STREAM_PLATFORMS = {
     "squeezebox": "Squeezebox",
     "mpd": "MPD",
     "roku": "Roku",
+    "apple_tv": "Apple TV (AirPlay)",
 }
 PLATFORM_LABELS = {
     "androidtv": "Android TV / Fire TV (ADB)",
@@ -88,8 +89,8 @@ def app_display_name(package: str, custom_names: dict[str, str] | None = None) -
     return pretty_app_name(package)
 
 
-# Android packages -> the names the same apps have on Roku, so one app button works
-# on both. Roku names are matched case-insensitively, and "Plex" also matches
+# Android packages -> the names the same apps have on Roku and Apple TV, so one app
+# button works on all of them. Names are matched case-insensitively, and "Plex" also matches
 # "Plex - Free Movies & TV" (but "YouTube" never matches "YouTube TV").
 ROKU_APP_NAMES: dict[str, list[str]] = {
     "com.google.android.youtube.tv": ["YouTube"],
@@ -273,17 +274,18 @@ _INSTALLED_RETRY = 5 * 60       # after a failure, ask the device again after 5 
 async def async_installed_packages(hass: HomeAssistant, entity_id: str) -> list[str] | None:
     """Every package on an ADB player (system apps included), cached; None if unknown.
 
-    Roku players report their app names, plus the Android packages those apps match.
+    Roku and Apple TV players report their app names, plus the Android packages those
+    apps match.
 
     None means "can't tell" (not an ADB player, device asleep, ADB off), so callers
     should treat every app as possibly installed.
     """
     entry = er.async_get(hass).async_get(entity_id)
-    if entry is not None and entry.platform == "roku":
-        # The Roku integration already lists the installed apps (by name).
+    if entry is not None and entry.platform in ("roku", "apple_tv"):
+        # The Roku and Apple TV integrations already list the installed apps (by name).
         state = hass.states.get(entity_id)
         if state is None or state.state in ("unavailable", "unknown"):
-            return None  # an unreachable Roku still shows its last app list
+            return None  # an unreachable device still shows its last app list
         sources = list(state.attributes.get("source_list") or [])
         return roku_installed(sources) if len(sources) > 1 else None
     if entry is None or entry.platform != "androidtv":
