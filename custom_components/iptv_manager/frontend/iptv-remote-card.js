@@ -459,6 +459,17 @@ button { font: inherit; -webkit-tap-highlight-color: transparent; touch-action: 
 .now .ph { width: 48px; height: 36px; display: grid; place-items: center; color: var(--secondary-text-color); }
 .now .t { font-weight: 500; color: var(--primary-text-color); line-height: 1.2; }
 .now .s { font-size: .82rem; color: var(--secondary-text-color); }
+.now .info { flex: 1; min-width: 0; }
+.now .p { font-size: .85rem; color: var(--primary-text-color); opacity: .9; margin: 2px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.now .p .nx { display: block; font-size: .78rem; color: var(--secondary-text-color); overflow: hidden; text-overflow: ellipsis; }
+.now .fav { flex: none; background: none; border: 0; padding: 6px; border-radius: 50%; color: var(--secondary-text-color); cursor: pointer; }
+.now .fav.on { color: #f5b301; }
+.favs { display: flex; flex-wrap: wrap; gap: 6px; }
+.favs:empty { display: none; }
+.favs button { border: 1px solid var(--divider-color); background: var(--card-background-color); color: var(--primary-text-color);
+  border-radius: 16px; padding: 5px 11px; font-size: .85rem; cursor: pointer; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.favs button .num { color: var(--secondary-text-color); margin-right: 5px; font-variant-numeric: tabular-nums; }
+.favs button.pressed { filter: brightness(.9); transform: scale(.97); }
 .entry { height: 40px; border-radius: 10px; display: grid; place-items: center; font-size: 1.4rem; font-variant-numeric: tabular-nums;
   letter-spacing: .15em; background: var(--secondary-background-color); color: var(--primary-text-color); }
 .entry.empty { font-size: .9rem; letter-spacing: normal; color: var(--secondary-text-color); }
@@ -487,7 +498,7 @@ class IPTVRemoteCard extends HTMLElement {
     if (config.style && config.style !== "auto" && !SKINS[config.style]) {
       throw new Error(`Unknown style '${config.style}'. Use auto, ${Object.keys(SKINS).join(", ")}`);
     }
-    this._config = { show_now_playing: true, show_numpad: true, show_search: true, show_playlist_picker: true, ...config };
+    this._config = { show_now_playing: true, show_favorites: true, show_numpad: true, show_search: true, show_playlist_picker: true, ...config };
     this._rendered = false;
     if (this._hass) this._render();
   }
@@ -542,12 +553,13 @@ class IPTVRemoteCard extends HTMLElement {
         { name: "name", selector: { text: {} } },
         { name: "show_numpad", selector: { boolean: {} } },
         { name: "show_now_playing", selector: { boolean: {} } },
+        { name: "show_favorites", selector: { boolean: {} } },
         { name: "show_search", selector: { boolean: {} } },
         { name: "show_playlist_picker", selector: { boolean: {} } },
         { name: "hide_missing_apps", selector: { boolean: {} } },
       ],
       computeLabel: (s) =>
-        ({ entity: "Media player", style: "Remote style", name: "Title", show_now_playing: "Show now playing", show_numpad: "Show channel number pad", show_search: "Show channel search", show_playlist_picker: "Show playlist picker (players in several playlists)", hide_missing_apps: "Hide app buttons for apps that aren't installed (ADB players)" }[s.name]),
+        ({ entity: "Media player", style: "Remote style", name: "Title", show_now_playing: "Show now playing", show_favorites: "Show favorite channels", show_numpad: "Show channel number pad", show_search: "Show channel search", show_playlist_picker: "Show playlist picker (players in several playlists)", hide_missing_apps: "Hide app buttons for apps that aren't installed (ADB, Roku, Apple TV)" }[s.name]),
     };
   }
 
@@ -734,6 +746,7 @@ class IPTVRemoteCard extends HTMLElement {
            <button data-digit="go" class="go" aria-label="Tune"><ha-icon icon="mdi:check"></ha-icon></button></div>`
       : "";
     const now = this._config.show_now_playing ? `<div class="now"></div>` : "";
+    const favs = this._config.show_favorites ? `<div class="favs"></div>` : "";
     const search = this._config.show_search
       ? `<div class="search"><input type="search" placeholder="Search channels\u2026" aria-label="Search channels"><div class="results"></div></div>`
       : "";
@@ -751,7 +764,7 @@ class IPTVRemoteCard extends HTMLElement {
           ${title ? `<div class="title">${esc(title)}</div>` : ""}
           ${picker}
           <div class="${skin.grid ? "classic" : `remote ${skinName} ${skin.vars["--glow"] ? "lit" : ""}`}" style="${vars}" aria-label="${skin.label} remote">${body}</div>
-          ${now || pad || search ? `<div class="panel">${now}${pad}${search}</div>` : ""}
+          ${now || favs || pad || search ? `<div class="panel">${now}${favs}${pad}${search}</div>` : ""}
         </div>
       </ha-card>`;
 
@@ -780,6 +793,7 @@ class IPTVRemoteCard extends HTMLElement {
     }
     this._rendered = true;
     this._lastNow = undefined;
+    this._lastFavs = undefined;
     this._updateNowPlaying();
   }
 
@@ -812,19 +826,34 @@ class IPTVRemoteCard extends HTMLElement {
 
   /* -------------------------------------------------- now playing panel */
   _updateNowPlaying() {
+    this._updateFavorites();
     const box = this.shadowRoot?.querySelector(".now");
     if (!box) return;
     const sel = this._linkedSelect();
     const player = this._hass.states[this._config.entity];
     const a = sel?.attributes || {};
-    const key = JSON.stringify([a.channel_name, a.channel_number, a.channel_logo, player?.state, player?.attributes.app_name]);
+    const key = JSON.stringify([a.channel_name, a.channel_number, a.channel_logo, a.channel_favorite, a.program_title, a.program_end,
+      a.next_program_title, player?.state, player?.attributes.app_name]);
     if (key === this._lastNow) return;
     this._lastNow = key;
     const playerName = player?.attributes.friendly_name || this._config.entity;
     if (a.channel_name) {
+      const time = (iso) => (iso ? new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "");
+      const until = time(a.program_end);
+      const prog = a.program_title
+        ? `<div class="p" title="${esc(a.program_title)}">${esc(a.program_title)}${until ? ` \u00b7 until ${esc(until)}` : ""}${
+            a.next_program_title ? `<span class="nx">Next: ${esc(a.next_program_title)}${a.next_program_start ? ` \u00b7 ${esc(time(a.next_program_start))}` : ""}</span>` : ""}</div>`
+        : "";
+      const fav = sel
+        ? `<button class="fav ${a.channel_favorite ? "on" : ""}" title="${a.channel_favorite ? "Remove from favorites" : "Add to favorites"}" aria-label="${a.channel_favorite ? "Remove from favorites" : "Add to favorites"}" aria-pressed="${a.channel_favorite ? "true" : "false"}"><ha-icon icon="${a.channel_favorite ? "mdi:star" : "mdi:star-outline"}"></ha-icon></button>`
+        : "";
       box.innerHTML = `${a.channel_logo ? `<img src="${esc(a.channel_logo)}" alt="" referrerpolicy="no-referrer">` : `<div class="ph"><ha-icon icon="mdi:television-classic"></ha-icon></div>`}
-        <div><div class="t">${esc(a.channel_number)} \u00b7 ${esc(a.channel_name)}</div><div class="s">${esc(a.channel_group || "")} \u00b7 ${esc(playerName)}</div></div>`;
+        <div class="info"><div class="t">${esc(a.channel_number)} \u00b7 ${esc(a.channel_name)}</div>${prog}<div class="s">${esc(a.channel_group || "")} \u00b7 ${esc(playerName)}</div></div>${fav}`;
       box.querySelector("img")?.addEventListener("error", (e) => e.target.remove());
+      box.querySelector(".fav")?.addEventListener("click", () => {
+        this._haptic();
+        this._call(a.channel_favorite ? "remove_favorite" : "add_favorite", this._playlistData({}));
+      });
     } else {
       // Show "TvLok" rather than "com.tvlok.app" when the open app is the default IPTV app.
       const appId = player?.attributes.app_id;
@@ -834,6 +863,22 @@ class IPTVRemoteCard extends HTMLElement {
       box.innerHTML = `<div class="ph"><ha-icon icon="mdi:television-classic"></ha-icon></div>
         <div><div class="t">${esc(playerName)}</div><div class="s">${player ? esc(player.state) : "not found"}${app ? ` \u00b7 ${esc(app)}` : ""}</div></div>`;
     }
+  }
+
+  /* --------------------------------------------------------- favorites */
+  _updateFavorites() {
+    const row = this.shadowRoot?.querySelector(".favs");
+    if (!row) return;
+    const a = this._linkedSelect()?.attributes || {};
+    const list = Array.isArray(a.favorites) ? a.favorites : [];
+    const key = JSON.stringify([a.playlist_id, list]);
+    if (key === this._lastFavs) return;
+    this._lastFavs = key;
+    row.innerHTML = list
+      .map((f, i) => `<button data-fav="${i}" title="Watch ${esc(f.name)}"><span class="num">${esc(f.number)}</span>${esc(f.name)}</button>`)
+      .join("");
+    row.querySelectorAll("[data-fav]").forEach((el) => this._bind(el, () =>
+      this._call("play_channel", this._playlistData({ channel: list[Number(el.dataset.fav)].name }))));
   }
 
   /* ------------------------------------------------------------ numpad */

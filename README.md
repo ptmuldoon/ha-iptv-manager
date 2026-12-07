@@ -46,7 +46,11 @@ A custom integration that loads an IPTV channel list from an **M3U URL** or an *
 - **Offline cache**: the last good playlist is saved to `.storage`, so channels work after a restart even if the provider is down. A failed refresh keeps the old list.
 - **Playlists and TVs set up separately**: add each provider once, add each TV once, then pick which playlists each TV can use
 - **Per TV**: an *IPTV channel* dropdown, a *Channel group* select, *Next / Previous channel* buttons and, with several playlists, an *IPTV playlist* select, all on the TV's own device page
-- **Services**: `play_channel` (by number or fuzzy name), `next_channel`, `previous_channel`, `refresh_playlist`, `search_channels` (returns results)
+- **Services**: `play_channel` (by number or fuzzy name), `next_channel`, `previous_channel`, `refresh_playlist`, `search_channels` and `get_programs` (return results), `add_favorite` / `remove_favorite`
+- **Favorites per TV**: star the channel playing on the remote card (or use `add_favorite`), tune favorites with one tap, and pick the *★ Favorites* channel group so the channel dropdown and next/previous only use your favorites
+- **What's on now** (Xtream): the current and next programme of the channel playing, on the remote card and as attributes, from the provider's programme guide
+- **Subscription and login warnings** (Repairs): a *Fix* button when the provider refuses the login or the subscription has ended, and a warning a week before an Xtream subscription runs out. A *Subscription expires* sensor per Xtream playlist
+- **Diagnostics download** for bug reports, with logins and playlist links removed
 - **Several providers**: a TV can use several playlists: one is *active* (picked with its IPTV playlist select, on the remote card or with `set_active_playlist`), and channel numbers always come from the active playlist, so a TV is never tuned with another provider's numbers. The TV's IPTV app never changes when you switch.
 - **Media browser**: *Media → IPTV → playlist → group → channel* plays on any player that accepts stream URLs
 - **Voice**: an `IPTVPlayChannel` intent for Assist and AI conversation agents ("watch ESPN in the bedroom"), tuning the TV in the room you're in
@@ -281,16 +285,39 @@ A package you type yourself is tuned by channel number.
 |---|---|
 | `sensor.<playlist>_channels` | Channel count (attributes: group count, channels and groups shown by the channel filter, source, whether the last refresh worked) |
 | `sensor.<playlist>_last_refresh` | When the playlist was last downloaded |
+| `sensor.<playlist>_subscription_expires` | Xtream only: when the subscription ends (unknown if it never does). Attributes: `status`, `max_connections`, `active_connections`, `trial`. Filled in at the first download after installing. |
 | `button.<playlist>_refresh_playlist` | Download the playlist now |
 
 **Per TV** (on the TV's own device):
 
 | Entity | Purpose |
 |---|---|
-| `select.<tv>_iptv_channel` | Pick a channel from the active playlist to tune the TV. Shows at most 500 channels, so pick a group first on big playlists. Its attributes (`media_player`, `iptv_app`, `playlist_id`, `playlist_name`, `playlists`, `channel_*`) feed the remote card. |
-| `select.<tv>_channel_group` | Group of the active playlist for the channel dropdown and next/previous |
+| `select.<tv>_iptv_channel` | Pick a channel from the active playlist to tune the TV. Shows at most 500 channels, so pick a group first on big playlists. Its attributes (`media_player`, `iptv_app`, `playlist_id`, `playlist_name`, `playlists`, `channel_*`, `favorites`, `program_*`) feed the remote card. |
+| `select.<tv>_channel_group` | Group of the active playlist for the channel dropdown and next/previous. *★ Favorites* limits both to the TV's favorites. |
 | `select.<tv>_iptv_playlist` | Active playlist (only with two or more playlists) |
 | `button.<tv>_next_channel` / `_previous_channel` | Channel up / down |
+
+**IPTV channel attributes worth knowing** (for automations and templates):
+
+- `channel_name`, `channel_number`, `channel_group`, `channel_logo`, `channel_favorite`: the channel IPTV Manager last tuned on this TV.
+- `program_title`, `program_start`, `program_end`, `next_program_title`, `next_program_start`: what's on that channel now and next (Xtream playlists; empty when the provider has no guide for the channel). They update when the programme changes.
+- `favorites`: the TV's favorites in the active playlist, as `{name, number}`.
+
+### Favorites
+
+Each TV has its own favorites, one list per playlist (channel names differ between providers). They're saved by channel name, so they survive the provider renumbering channels.
+
+- **Add or remove:** the ☆ star in the remote card's now-playing box (for the channel playing), or the `iptv_manager.add_favorite` / `remove_favorite` actions (with a channel name or number, or nothing for the channel playing).
+- **Tune:** the favorite buttons under the now-playing box on the card, or pick from the channel dropdown with the *★ Favorites* group selected.
+- **Small dropdown:** on big playlists, selecting *★ Favorites* in the *Channel group* select makes the channel dropdown short and next/previous step through your favorites only.
+- A favorite that the provider removes or renames stops showing until a channel with that exact name is back.
+
+### Subscription and login warnings
+
+IPTV Manager raises a **Repairs** issue (*Settings → System → Repairs*):
+
+- **Login refused** or **subscription has ended**: the playlist keeps its last channel list, and the issue's **Fix** button asks for the new login (Xtream) or playlist link (M3U), checks it, saves it and downloads the playlist again.
+- **Subscription ends soon** (Xtream): a warning 7 days before the end date the provider reports. It goes away by itself once the renewed date shows up at the next download.
 
 ## Dashboard remote
 
@@ -318,7 +345,8 @@ type: custom:iptv-remote-card
 entity: media_player.living_room_onn_4k
 style: auto        # auto | onn | onn_pro | firetv | streamer | appletv | shield | roku | classic
 name: Living Room  # optional title
-show_now_playing: true  # the channel / open-app box; false hides it
+show_now_playing: true  # the channel / open-app box (with what's on now and a favorite star); false hides it
+show_favorites: true    # buttons for the TV's favorite channels
 show_numpad: true  # channel number pad
 show_search: true  # channel search box
 show_playlist_picker: true  # playlist dropdown when the player is in several playlists
@@ -333,7 +361,7 @@ hide_missing_apps: true     # hide app buttons for apps not installed on the dev
 | `onn_pro` (onn 4K Pro, backlit remote) | Power, star, voice, settings, D-pad, back/home/guide, a large blue button where the remote's *Free TV* button is, VOL and CH rockers, mute, YouTube / Netflix / Disney+ / Paramount+. The keys glow like the backlit remote. |
 | `firetv` (Fire TV Stick) | Voice, power, D-pad, back/home/menu, rewind/play/fast-forward, VOL and CH rockers, mute, guide, settings, app buttons |
 | `streamer` (Google TV Streamer) | Light "porcelain" remote: D-pad, back/home, assistant, mute, VOL and CH rockers, favorite (star), app buttons, input, power |
-| `appletv` (Apple TV 4K) | Silver Siri Remote: power top right, black clickpad (no OK label), Back (‹) and TV keys, Play/Pause above Mute beside a tall volume pill, app buttons. Picked by `auto` for players whose device mentions Apple. The look only: keys and apps still go to Android TV players (an Apple TV player isn't supported yet) |
+| `appletv` (Apple TV 4K) | Silver Siri Remote: power top right, black clickpad (no OK label), Back (‹) and TV keys, Play/Pause above Mute beside a tall volume pill, app buttons. Picked by `auto` for players whose device mentions Apple. Keys and apps work on Apple TV players too (untested; see *Apple TV* above) |
 | `shield` (NVIDIA SHIELD TV / Pro) | Black backlit 2019 SHIELD remote: power and settings (≡), navigation ring, back/home, fast-forward / play-pause / rewind beside voice and volume keys, an oval Netflix key, then IPTV and YouTube pills. Picked by `auto` for NVIDIA / SHIELD devices. The SHIELD runs Android TV, so every key works over ADB |
 | `roku` (Roku) | Roku Voice Remote: power, back/home, purple D-pad and OK, instant replay / voice / options (✱), rewind / play-pause / fast-forward, volume and mute, app pills. Picked by `auto` for Roku devices and Roku TVs. Every key works on Roku players too (see below) |
 | `classic` (not a device) | A full-width grid of rounded, icon-only buttons in your dashboard's colours, matching Bubble Card buttons: back/up/home, left/OK/right, VOL+/VOL- stacked, down/mute stacked, CH (page) up/down stacked, rewind/play/fast-forward, then app buttons with icons. Never picked by `auto`. |
@@ -403,6 +431,20 @@ action: iptv_manager.launch_app
 data:
   entity_id: media_player.living_room_onn_4k
   app: ar.tvplayer.tv   # leave out to open the default IPTV app
+---
+action: iptv_manager.add_favorite      # or remove_favorite
+data:
+  entity_id: media_player.living_room_onn_4k
+  channel: ESPN   # leave out for the channel playing now
+```
+
+**What's on** (Xtream playlists):
+```yaml
+action: iptv_manager.get_programs
+data:
+  channel: ESPN
+response_variable: guide
+# guide.programs = [{title, start, end}, ...] (now, then next)
 ```
 
 To preview the card without Home Assistant, open `dev/card_preview.html` in a browser.
@@ -477,7 +519,8 @@ entities:
 
 - Xtream stream URLs follow `http://server:port/live/<user>/<pass>/<stream_id>.<ts|m3u8>`. Choose **HLS** for Chromecast and browsers, and **MPEG-TS** for Kodi/VLC.
 - Very large playlists (50k+ entries) are parsed off the event loop. Only counts are stored in entity attributes, so the recorder database stays small.
-- The plugin only knows what it played itself. If you change channels with the TV remote, the dropdown won't follow.
+- The plugin only knows what it played itself. If you change channels with the TV remote, the dropdown, now playing and programme info won't follow.
+- Programme info comes from the provider's Xtream guide (`get_short_epg`), asked for the channel playing only and cached until the programme ends. M3U playlists have no programme info yet.
 - Debug logging:
   ```yaml
   logger:

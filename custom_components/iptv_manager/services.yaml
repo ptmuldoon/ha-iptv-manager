@@ -216,3 +216,76 @@ set_active_playlist:
       example: "My IPTV"
       selector:
         text:
+
+add_favorite:
+  name: Add favorite
+  description: >-
+    Add a channel to a TV's favorites (one list per playlist). Without a channel,
+    the channel playing now is added. Pick the TV's "Favorites" channel group to
+    have the channel dropdown and next/previous use only the favorites.
+  fields:
+    entity_id:
+      name: Media player
+      required: true
+      selector:
+        entity:
+          domain: media_player
+          multiple: true
+    channel:
+      name: Channel
+      description: Channel name or number. Leave empty for the channel playing now.
+      example: "ESPN"
+      selector:
+        text:
+    playlist:
+      name: Playlist
+      description: Name of the playlist the favorite belongs to. Leave empty for the TV's active playlist.
+      example: "My IPTV"
+      selector:
+        text:
+
+remove_favorite:
+  name: Remove favorite
+  description: >-
+    Remove a channel from a TV's favorites. Without a channel, the channel playing
+    now is removed.
+  fields:
+    entity_id:
+      name: Media player
+      required: true
+      selector:
+        entity:
+          domain: media_player
+          multiple: true
+    channel:
+      name: Channel
+      description: Channel name or number. Leave empty for the channel playing now.
+      example: "ESPN"
+      selector:
+        text:
+    playlist:
+      name: Playlist
+      description: Name of the playlist the favorite belongs to. Leave empty for the TV's active playlist.
+      example: "My IPTV"
+      selector:
+        text:
+
+get_programs:
+  name: Get programs
+  description: >-
+    What's on a channel now and next, from the provider's program guide (Xtream
+    playlists). Returns the programs as a response, for scripts and automations.
+  fields:
+    channel:
+      name: Channel
+      description: Channel name or number.
+      required: true
+      example: "ESPN"
+      selector:
+        text:
+    playlist:
+      name: Playlist
+      description: Name of the playlist to look in. Leave empty to search every playlist.
+      example: "My IPTV"
+      selector:
+        text:

@@ -231,6 +231,15 @@ def build_xtream_channels(
     return channels
 
 
+_XTREAM_ID_RE = re.compile(r"/live/[^/?#]+/[^/?#]+/(\d+)(?:\.\w+)?(?:$|[?#])")
+
+
+def xtream_stream_id(url: str) -> str | None:
+    """The stream id in an Xtream live link (.../live/<user>/<pass>/<id>.ts), if it is one."""
+    match = _XTREAM_ID_RE.search(url)
+    return match.group(1) if match else None
+
+
 def find_channel(channels: list[Channel], query: str) -> Channel | None:
     """Find the best channel match for a name or number."""
     query = query.strip()

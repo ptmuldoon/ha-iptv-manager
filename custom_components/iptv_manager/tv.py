@@ -8,7 +8,9 @@ from typing import Any
 
 from homeassistant.config_entries import ConfigSubentry
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
+from homeassistant.helpers.event import async_track_point_in_utc_time
 from homeassistant.helpers.storage import Store
+from homeassistant.util import dt as dt_util
 
 from .const import (
     ALL_GROUPS,
@@ -22,6 +24,7 @@ from .const import (
     CONF_PLAYLISTS,
     CONF_VOLUME_PLAYER,
     DEFAULT_APP_LAUNCH_DELAY,
+    FAVORITES_GROUP,
     MAX_SELECT_OPTIONS,
     METHOD_AUTO,
     STORAGE_VERSION,
@@ -36,16 +39,19 @@ _LOGGER = logging.getLogger(__name__)
 
 
 class TVStateStore:
-    """Active playlist and channel group of every TV, kept across restarts."""
+    """Active playlist, channel group and favorites of every TV, kept across restarts.
+
+    Per player: {"active": playlist id, "group": name, "favorites": {playlist id: [names]}}.
+    """
 
     def __init__(self, hass: HomeAssistant) -> None:
-        self._store: Store[dict[str, dict[str, str]]] = Store(hass, STORAGE_VERSION, TV_STATE_STORE)
-        self.state: dict[str, dict[str, str]] = {}
+        self._store: Store[dict[str, dict[str, Any]]] = Store(hass, STORAGE_VERSION, TV_STATE_STORE)
+        self.state: dict[str, dict[str, Any]] = {}
 
     async def async_load(self) -> None:
         self.state = dict(await self._store.async_load() or {})
 
-    def get(self, player: str) -> dict[str, str]:
+    def get(self, player: str) -> dict[str, Any]:
         return self.state.setdefault(player, {})
 
     @callback
@@ -67,9 +73,99 @@ class TV:
         self.subentry = subentry
         self._data = data
         self._states = states
-        self.now_playing: Channel | None = None
+        self._now_playing: Channel | None = None
+        # Current and next programmes of the channel playing ([{"title", "start", "end"}]).
+        self.programmes: list[dict[str, Any]] = []
+        self._programme_timer: CALLBACK_TYPE | None = None
         self._listeners: list[Callable[[], None]] = []
-        self._options_cache: tuple[int, str, dict[str, Channel]] | None = None
+        self._options_cache: tuple[Any, ...] | None = None
+
+    @callback
+    def async_shutdown(self) -> None:
+        """Stop the programme timer (on unload)."""
+        if self._programme_timer:
+            self._programme_timer()
+            self._programme_timer = None
+
+    # ------------------------------------------------------------ now playing
+    @property
+    def now_playing(self) -> Channel | None:
+        """The channel IPTV Manager last tuned (or recognised) on this TV."""
+        return self._now_playing
+
+    @now_playing.setter
+    def now_playing(self, channel: Channel | None) -> None:
+        if channel is self._now_playing:
+            return
+        self._now_playing = channel
+        self.programmes = []
+        self.async_shutdown()
+        if channel is not None and self.active is not None and self.active.has_epg:
+            self.hass.async_create_task(self._async_load_programmes(channel))
+
+    async def _async_load_programmes(self, channel: Channel) -> None:
+        active = self.active
+        if active is None:
+            return
+        programmes = await active.async_programmes(channel)
+        if channel is not self._now_playing:
+            return  # the channel changed meanwhile
+        self.programmes = programmes[:2]
+        self.async_update_listeners()
+        self.async_shutdown()
+        ends = programmes[0]["end"] if programmes else dt_util.utcnow().timestamp() + 1800
+
+        @callback
+        def _reload(_now: Any) -> None:
+            self._programme_timer = None
+            if channel is self._now_playing:
+                self.hass.async_create_task(self._async_load_programmes(channel))
+
+        self._programme_timer = async_track_point_in_utc_time(
+            self.hass, _reload, dt_util.utc_from_timestamp(ends + 5)
+        )
+
+    # -------------------------------------------------------------- favorites
+    def favorite_names(self, playlist: PlaylistCoordinator | None = None) -> list[str]:
+        """Names of the favorite channels in a playlist (default: the active one)."""
+        playlist = playlist or self.active
+        if playlist is None:
+            return []
+        return list(self._states.get(self.player).get("favorites", {}).get(playlist.playlist_id, []))
+
+    def favorite_channels(self) -> list[Channel]:
+        """Favorites of the active playlist that it still has, in the saved order."""
+        active = self.active
+        if active is None:
+            return []
+        found = (active.channel_by_name(name) for name in self.favorite_names(active))
+        return [ch for ch in found if ch is not None]
+
+    @callback
+    def set_favorite(
+        self, channel: Channel, favorite: bool, playlist: PlaylistCoordinator | None = None
+    ) -> bool:
+        """Add or remove a favorite (by channel name); True if the list changed."""
+        playlist = playlist or self.active
+        if playlist is None:
+            return False
+        names = self.favorite_names(playlist)
+        if favorite == (channel.name in names):
+            return False
+        if favorite:
+            names.append(channel.name)
+        else:
+            names.remove(channel.name)
+        state = self._states.get(self.player)
+        favorites = dict(state.get("favorites", {}))
+        if names:
+            favorites[playlist.playlist_id] = names
+        else:
+            favorites.pop(playlist.playlist_id, None)
+        state["favorites"] = favorites
+        self._states.save()
+        self.async_update_listeners()
+        return True
 
     # ----------------------------------------------------------------- config
     @property
@@ -126,6 +222,8 @@ class TV:
         """Selected channel group (a visible group of the active playlist, or All)."""
         group = self._states.get(self.player).get("group") or ALL_GROUPS
         active = self.active
+        if group == FAVORITES_GROUP and active is not None:
+            return group
         if group != ALL_GROUPS and (active is None or group not in active.visible_groups):
             return ALL_GROUPS
         return group
@@ -172,16 +270,24 @@ class TV:
     # ---------------------------------------------------------------- queries
     @property
     def current_channels(self) -> list[Channel]:
-        """Channels of the active playlist in the selected group."""
+        """Channels of the active playlist in the selected group (or the favorites)."""
         active = self.active
-        return active.channels_in_group(self.group) if active else []
+        if active is None:
+            return []
+        if self.group == FAVORITES_GROUP:
+            return self.favorite_channels()
+        return active.channels_in_group(self.group)
 
     def channel_options(self) -> dict[str, Channel]:
         """Label -> channel for the channel select (current group, capped)."""
         active = self.active
-        key = (id(active.data) if active else 0, f"{active.playlist_id if active else ''}/{self.group}")
-        if self._options_cache and self._options_cache[:2] == key:
-            return self._options_cache[2]
+        key = (
+            id(active.data) if active else 0,
+            f"{active.playlist_id if active else ''}/{self.group}",
+            tuple(self.favorite_names()) if self.group == FAVORITES_GROUP else (),
+        )
+        if self._options_cache and self._options_cache[:3] == key:
+            return self._options_cache[3]
         options: dict[str, Channel] = {}
         for ch in self.current_channels[:MAX_SELECT_OPTIONS]:
             label = channel_label(ch)

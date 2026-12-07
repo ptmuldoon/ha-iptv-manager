@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import base64
+import binascii
 import json
 import logging
 import re
@@ -112,6 +114,7 @@ async def _xtream_get(
     action: str | None = None,
     timeout: aiohttp.ClientTimeout = FETCH_TIMEOUT,
     user_agent: str | None = None,
+    extra: dict[str, str] | None = None,
 ) -> Any:
     """Call player_api.php and return its JSON.
 
@@ -122,6 +125,8 @@ async def _xtream_get(
     params = {"username": username, "password": password}
     if action:
         params["action"] = action
+    if extra:
+        params.update(extra)
     try:
         async with session.get(
             f"{server}/player_api.php",
@@ -220,3 +225,49 @@ async def fetch_xtream_channels(
         password,
         extension,
     )
+
+
+def _decode_epg_text(value: Any) -> str:
+    """EPG titles come base64-encoded from most panels, plain from a few."""
+    text = str(value or "").strip()
+    if not text:
+        return ""
+    try:
+        decoded = base64.b64decode(text, validate=True).decode("utf-8")
+    except (binascii.Error, UnicodeDecodeError, ValueError):
+        return text
+    return decoded.strip() or text
+
+
+async def fetch_xtream_epg(
+    session: aiohttp.ClientSession,
+    server: str,
+    username: str,
+    password: str,
+    stream_id: str,
+    user_agent: str | None = None,
+    limit: int = 3,
+) -> list[dict[str, Any]]:
+    """The current and next programmes of one live channel (get_short_epg).
+
+    Returns [{"title", "start", "end"}] with unix times, sorted by start.
+    """
+    data = await _xtream_get(
+        session, server, username, password, "get_short_epg",
+        timeout=VALIDATE_TIMEOUT, user_agent=user_agent,
+        extra={"stream_id": stream_id, "limit": str(limit)},
+    )
+    listings = data.get("epg_listings") if isinstance(data, dict) else None
+    programmes = []
+    for item in listings if isinstance(listings, list) else []:
+        if not isinstance(item, dict):
+            continue
+        try:
+            start = int(item.get("start_timestamp") or 0)
+            end = int(item.get("stop_timestamp") or 0)
+        except (TypeError, ValueError):
+            continue
+        title = _decode_epg_text(item.get("title"))
+        if title and start and end > start:
+            programmes.append({"title": title, "start": start, "end": end})
+    return sorted(programmes, key=lambda p: p["start"])

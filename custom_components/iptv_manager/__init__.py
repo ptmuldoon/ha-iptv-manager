@@ -6,6 +6,7 @@ One config entry ("IPTV Manager") holds playlists and TVs as config sub-entries.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 from pathlib import Path
 from types import MappingProxyType
@@ -82,8 +83,12 @@ async def _async_register_card(hass: HomeAssistant) -> None:
     await hass.http.async_register_static_paths(
         [StaticPathConfig(CARD_URL, str(card), cache_headers=False)]
     )
-    # The version query makes browsers fetch the new file after an update.
-    add_extra_js_url(hass, f"{CARD_URL}?v={CARD_VERSION}")
+    # The version query makes browsers fetch the new file after an update; the content
+    # hash covers edits made without a version bump.
+    digest = await hass.async_add_executor_job(
+        lambda: hashlib.sha256(card.read_bytes()).hexdigest()[:8]
+    )
+    add_extra_js_url(hass, f"{CARD_URL}?v={CARD_VERSION}-{digest}")
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: IPTVConfigEntry) -> bool:
@@ -121,6 +126,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: IPTVConfigEntry) -> boo
     """Unload."""
     if entry.data.get(CONF_ABSORBED):
         return True
+    for tv in entry.runtime_data.tvs.values():
+        tv.async_shutdown()
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
 
 

@@ -7,8 +7,9 @@ from typing import Any
 from homeassistant.components.select import SelectEntity
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.util import dt as dt_util
 
-from .const import ALL_GROUPS
+from .const import ALL_GROUPS, FAVORITES_GROUP
 from .coordinator import IPTVConfigEntry, PlaylistCoordinator, channel_label
 from .entity import TVEntity
 from .tv import TV
@@ -27,10 +28,29 @@ async def async_setup_entry(
         async_add_entities(entities, config_subentry_id=tv.subentry_id)
 
 
+def _programme_attributes(programmes: list[dict[str, Any]]) -> dict[str, Any]:
+    """Now / next programme as attributes (empty values when unknown)."""
+
+    def when(ts: int | None) -> str | None:
+        return dt_util.utc_from_timestamp(ts).isoformat() if ts else None
+
+    now = programmes[0] if programmes else {}
+    nxt = programmes[1] if len(programmes) > 1 else {}
+    return {
+        "program_title": now.get("title"),
+        "program_start": when(now.get("start")),
+        "program_end": when(now.get("end")),
+        "next_program_title": nxt.get("title"),
+        "next_program_start": when(nxt.get("start")),
+    }
+
+
 class TVChannelSelect(TVEntity, SelectEntity):
     """Choosing an option tunes the TV to that channel (from its active playlist)."""
 
     _attr_icon = "mdi:television-play"
+    # The card reads these live; the database doesn't need a copy of each change.
+    _unrecorded_attributes = frozenset({"favorites", "playlists"})
 
     def __init__(self, tv: TV) -> None:
         super().__init__(tv, "channel", "IPTV channel")
@@ -65,6 +85,12 @@ class TVChannelSelect(TVEntity, SelectEntity):
             "channel_number": channel.number if channel else None,
             "channel_group": channel.group if channel else None,
             "channel_logo": channel.logo if channel else None,
+            "channel_favorite": bool(channel and channel.name in tv.favorite_names()),
+            # Favorites of the active playlist, for the card's favorite buttons (names only).
+            "favorites": [
+                {"name": ch.name, "number": ch.number} for ch in tv.favorite_channels()
+            ],
+            **_programme_attributes(tv.programmes),
         }
 
     async def async_select_option(self, option: str) -> None:
@@ -82,7 +108,7 @@ class TVGroupSelect(TVEntity, SelectEntity):
     @property
     def options(self) -> list[str]:
         active = self.tv.active
-        return [ALL_GROUPS, *(active.visible_groups if active else [])]
+        return [ALL_GROUPS, FAVORITES_GROUP, *(active.visible_groups if active else [])]
 
     @property
     def current_option(self) -> str:

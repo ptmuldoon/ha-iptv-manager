@@ -66,6 +66,7 @@ PLAY_METHODS = [METHOD_AUTO, METHOD_STREAM, METHOD_CHANNEL_NUMBER, METHOD_ANDROI
 VOLUME_KEYS = ("VOLUME_UP", "VOLUME_DOWN", "VOLUME_MUTE")
 
 ALL_GROUPS = "All channels"
+FAVORITES_GROUP = "★ Favorites"  # channel group of a TV's favorite channels
 MAX_SELECT_OPTIONS = 500  # keeps select entity attributes a sane size
 
 STORAGE_VERSION = 1

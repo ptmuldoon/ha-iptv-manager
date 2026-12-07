@@ -16,7 +16,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
-from .api import InvalidAuth, IPTVError, fetch_m3u_text, fetch_xtream_channels, scrub
+from .api import InvalidAuth, IPTVError, fetch_m3u_text, fetch_xtream_channels, fetch_xtream_epg, scrub
 from .const import (
     ALL_GROUPS,
     CONF_CHANNEL_FILTER,
@@ -39,7 +39,15 @@ from .const import (
     STORAGE_VERSION,
 )
 from .issues import PROBLEM_EXPIRED, PROBLEM_LOGIN, async_update_issues
-from .models import Channel, Playlist, find_channel, parse_m3u, visible_groups
+from .models import (
+    Channel,
+    Playlist,
+    find_channel,
+    parse_m3u,
+    search_channels,
+    visible_groups,
+    xtream_stream_id,
+)
 
 if TYPE_CHECKING:
     from .tv import TV
@@ -105,6 +113,9 @@ class PlaylistCoordinator(DataUpdateCoordinator[Playlist]):
         self.problem: str | None = None
         self.last_error: str | None = None  # scrubbed reason, never contains the login
         self._visible_cache: tuple[int, list[str], list[Channel]] | None = None
+        self._by_name: tuple[int, dict[str, Channel]] | None = None
+        # stream id -> (unix time the cached programmes go stale, programmes)
+        self._epg: dict[str, tuple[float, list[dict[str, Any]]]] = {}
 
     # ----------------------------------------------------------------- config
     @property
@@ -163,6 +174,60 @@ class PlaylistCoordinator(DataUpdateCoordinator[Playlist]):
 
     async def async_remove_cache(self) -> None:
         await self._store.async_remove()
+
+    # ------------------------------------------------------------- lookups
+    def channel_by_name(self, name: str) -> Channel | None:
+        """The channel with exactly this name (the first one if names repeat)."""
+        if self.data is None:
+            return None
+        if self._by_name is None or self._by_name[0] != id(self.data):
+            names: dict[str, Channel] = {}
+            for ch in self.data.channels:
+                names.setdefault(ch.name, ch)
+            self._by_name = (id(self.data), names)
+        return self._by_name[1].get(name)
+
+    def best_channel(self, query: str) -> Channel | None:
+        """A number, or the best-ranked name match (as in search: "espn" -> "US: ESPN")."""
+        query = query.strip()
+        if query.isdigit():
+            return self.find_channel(query)
+        found = search_channels(self.channels_in_group(None), query, 1)
+        return found[0] if found else self.find_channel(query)
+
+    @property
+    def has_epg(self) -> bool:
+        """Programme info is available (Xtream playlists)."""
+        return self.source_type == SOURCE_XTREAM
+
+    async def async_programmes(self, channel: Channel) -> list[dict[str, Any]]:
+        """Current and next programmes of a channel ([] when unknown). Cached until the
+        current programme ends; errors are logged without the link."""
+        if not self.has_epg or (stream_id := xtream_stream_id(channel.url)) is None:
+            return []
+        now = dt_util.utcnow().timestamp()
+        cached = self._epg.get(stream_id)
+        if cached is not None and now < cached[0]:
+            return [p for p in cached[1] if p["end"] > now]
+        data = self.settings
+        try:
+            programmes = await fetch_xtream_epg(
+                async_get_clientsession(self.hass),
+                data[CONF_SERVER],
+                data[CONF_USERNAME],
+                data[CONF_PASSWORD],
+                stream_id,
+                data.get(CONF_USER_AGENT),
+            )
+        except IPTVError as err:
+            _LOGGER.debug("%s: no programme info for %s (%s)", self.title, channel.name, scrub(str(err)))
+            programmes = []
+        current = [p for p in programmes if p["end"] > now]
+        # Ask again when the current programme ends, or in 30 minutes if there's none.
+        self._epg[stream_id] = (current[0]["end"] if current else now + 1800, current)
+        if len(self._epg) > 200:
+            self._epg = dict(list(self._epg.items())[-100:])
+        return current
 
     async def _async_fetch(self, account: dict[str, Any]) -> list[Channel]:
         session = async_get_clientsession(self.hass)

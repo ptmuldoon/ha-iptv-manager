@@ -17,6 +17,7 @@ from homeassistant.core import (
 )
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
+from homeassistant.util import dt as dt_util
 
 from .const import (
     CONF_ABSORBED,
@@ -86,6 +87,14 @@ ACTIVE_SCHEMA = vol.All(
     vol.Schema({vol.Required(ATTR_ENTITY_ID): cv.entity_ids, **_PLAYLIST_FIELDS}),
     cv.has_at_least_one_key(ATTR_PLAYLIST, ATTR_CONFIG_ENTRY),
 )
+FAVORITE_SCHEMA = vol.Schema(
+    {
+        vol.Required(ATTR_ENTITY_ID): cv.entity_ids,
+        vol.Optional(ATTR_CHANNEL): cv.string,
+        **_PLAYLIST_FIELDS,
+    }
+)
+PROGRAMS_SCHEMA = vol.Schema({vol.Required(ATTR_CHANNEL): cv.string, **_PLAYLIST_FIELDS})
 SEARCH_SCHEMA = vol.Schema(
     {
         vol.Required(ATTR_QUERY): cv.string,
@@ -248,6 +257,61 @@ def async_setup_services(hass: HomeAssistant) -> None:
             _check_playlist(tv, playlist)
             tv.set_active(playlist)
 
+    async def favorite(call: ServiceCall, on: bool) -> None:
+        """Add / remove a favorite: the given channel, or the one playing on each TV."""
+        playlist = _playlist(hass, call)
+        query = call.data.get(ATTR_CHANNEL)
+        for entity_id in call.data[ATTR_ENTITY_ID]:
+            tv = _tv(hass, entity_id)
+            _check_playlist(tv, playlist)
+            pool = playlist or tv.active
+            if pool is None:
+                raise ServiceValidationError(f"{tv.name} has no loaded playlist")
+            if query:
+                channel = pool.channel_by_name(query) or pool.best_channel(query)
+                if channel is None:
+                    raise ServiceValidationError(f"No channel matching '{query}' in {pool.title}")
+            elif (channel := tv.now_playing) is None or pool is not tv.active:
+                raise ServiceValidationError(
+                    f"Nothing IPTV Manager knows of is playing on {tv.name}: give the channel"
+                )
+            tv.set_favorite(channel, on, pool)
+
+    async def get_programs(call: ServiceCall) -> ServiceResponse:
+        """What's on a channel now and next (Xtream playlists)."""
+        playlist = _playlist(hass, call)
+        pools = [playlist] if playlist else list(_hub(hass).runtime_data.playlists.values())
+        query = call.data[ATTR_CHANNEL]
+        for pool in pools:
+            if (channel := pool.best_channel(query)) is not None:
+                break
+        else:
+            raise ServiceValidationError(f"No channel matching '{query}'")
+        if not pool.has_epg:
+            raise ServiceValidationError(
+                f"{pool.title} is an M3U playlist: programme info needs an Xtream login"
+            )
+        programs = await pool.async_programmes(channel)
+        return {
+            "playlist": pool.title,
+            "channel": channel.name,
+            "number": channel.number,
+            "programs": [
+                {
+                    "title": p["title"],
+                    "start": dt_util.utc_from_timestamp(p["start"]).isoformat(),
+                    "end": dt_util.utc_from_timestamp(p["end"]).isoformat(),
+                }
+                for p in programs
+            ],
+        }
+
+    async def add_favorite(call: ServiceCall) -> None:
+        await favorite(call, True)
+
+    async def remove_favorite(call: ServiceCall) -> None:
+        await favorite(call, False)
+
     hass.services.async_register(DOMAIN, "play_channel", play_channel, schema=PLAY_SCHEMA)
     hass.services.async_register(
         DOMAIN, "set_active_playlist", set_active_playlist, schema=ACTIVE_SCHEMA
@@ -257,6 +321,19 @@ def async_setup_services(hass: HomeAssistant) -> None:
     hass.services.async_register(DOMAIN, "refresh_playlist", refresh_playlist, schema=REFRESH_SCHEMA)
     hass.services.async_register(DOMAIN, "send_key", send_key, schema=KEY_SCHEMA)
     hass.services.async_register(DOMAIN, "launch_app", launch_app, schema=APP_SCHEMA)
+    hass.services.async_register(
+        DOMAIN, "add_favorite", add_favorite, schema=FAVORITE_SCHEMA
+    )
+    hass.services.async_register(
+        DOMAIN,
+        "get_programs",
+        get_programs,
+        schema=PROGRAMS_SCHEMA,
+        supports_response=SupportsResponse.ONLY,
+    )
+    hass.services.async_register(
+        DOMAIN, "remove_favorite", remove_favorite, schema=FAVORITE_SCHEMA
+    )
     hass.services.async_register(
         DOMAIN,
         "search_channels",
