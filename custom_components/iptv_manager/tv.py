@@ -3,12 +3,17 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
+from datetime import timedelta
 import logging
 from typing import Any
 
 from homeassistant.config_entries import ConfigSubentry
 from homeassistant.core import CALLBACK_TYPE, Context, HomeAssistant, callback
-from homeassistant.helpers.event import async_track_point_in_utc_time
+from homeassistant.helpers.event import (
+    async_track_point_in_utc_time,
+    async_track_state_change_event,
+    async_track_time_interval,
+)
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
@@ -82,13 +87,26 @@ class TV:
         self._programme_timer: CALLBACK_TYPE | None = None
         self._listeners: list[Callable[[], None]] = []
         self._options_cache: tuple[Any, ...] | None = None
+        # Watch time: seconds counted so far today / on the current channel, and since when
+        # the TV has been watching (None while it isn't). Today's total is kept in the store.
+        self._watch_since: float | None = None
+        self._channel_seconds = 0.0
+        self._watch_unsubs: list[CALLBACK_TYPE] = []
 
     @callback
-    def async_shutdown(self) -> None:
-        """Stop the programme timer (on unload)."""
+    def _cancel_programme_timer(self) -> None:
         if self._programme_timer:
             self._programme_timer()
             self._programme_timer = None
+
+    @callback
+    def async_shutdown(self) -> None:
+        """Stop timers and tracking (on unload), saving the watch time."""
+        self._cancel_programme_timer()
+        self._account_watch_time()
+        for unsub in self._watch_unsubs:
+            unsub()
+        self._watch_unsubs.clear()
 
     # ------------------------------------------------------------ now playing
     @property
@@ -100,9 +118,12 @@ class TV:
     def now_playing(self, channel: Channel | None) -> None:
         if channel is self._now_playing:
             return
+        self._account_watch_time()  # the old channel's time ends here
         self._now_playing = channel
+        self._channel_seconds = 0.0
+        self._watch_since = dt_util.utcnow().timestamp() if self.watching else None
         self.programmes = []
-        self.async_shutdown()
+        self._cancel_programme_timer()
         if channel is not None and self.active is not None and self.active.has_epg:
             self.hass.async_create_task(self._async_load_programmes(channel))
 
@@ -115,7 +136,7 @@ class TV:
             return  # the channel changed meanwhile
         self.programmes = programmes[:2]
         self.async_update_listeners()
-        self.async_shutdown()
+        self._cancel_programme_timer()
         ends = programmes[0]["end"] if programmes else dt_util.utcnow().timestamp() + 1800
 
         @callback
@@ -127,6 +148,80 @@ class TV:
         self._programme_timer = async_track_point_in_utc_time(
             self.hass, _reload, dt_util.utc_from_timestamp(ends + 5)
         )
+
+    # ------------------------------------------------------------- watch time
+    @callback
+    def async_start_tracking(self) -> None:
+        """Count watch time: follow the player's state and tick every minute."""
+        self._watch_unsubs.append(
+            async_track_state_change_event(self.hass, [self.player], self._on_player_change)
+        )
+        self._watch_unsubs.append(
+            async_track_time_interval(self.hass, self._on_tick, timedelta(minutes=1))
+        )
+        self._account_watch_time()
+
+    @property
+    def watching(self) -> bool:
+        """The TV is on, IPTV Manager knows the channel, and the IPTV app is in front."""
+        if self._now_playing is None:
+            return False
+        state = self.hass.states.get(self.player)
+        if state is None or state.state in ("off", "standby", "unavailable", "unknown"):
+            return False
+        app = state.attributes.get("app_id")
+        return not (self.default_app and app and app != self.default_app)
+
+    def _watch_store(self) -> dict[str, Any]:
+        """Today's stored total ({"date", "seconds"}), reset when the day changes."""
+        state = self._states.get(self.player)
+        today = dt_util.now().date().isoformat()
+        watch = state.get("watch")
+        if not isinstance(watch, dict) or watch.get("date") != today:
+            watch = {"date": today, "seconds": 0.0}
+            state["watch"] = watch
+        return watch
+
+    @callback
+    def _account_watch_time(self) -> None:
+        """Add the time since the last check, and restart counting if still watching."""
+        now = dt_util.utcnow().timestamp()
+        if self._watch_since is not None:
+            # Count from midnight only, when the day changed since the last check.
+            midnight = dt_util.start_of_local_day().timestamp()
+            elapsed = max(0.0, now - max(self._watch_since, midnight))
+            self._channel_seconds += max(0.0, now - self._watch_since)
+            watch = self._watch_store()
+            watch["seconds"] = float(watch.get("seconds", 0)) + elapsed
+            self._states.save()
+        self._watch_since = now if self.watching else None
+
+    @property
+    def watch_seconds_today(self) -> float:
+        seconds = float(self._watch_store().get("seconds", 0))
+        if self._watch_since is not None:
+            midnight = dt_util.start_of_local_day().timestamp()
+            seconds += max(0.0, dt_util.utcnow().timestamp() - max(self._watch_since, midnight))
+        return seconds
+
+    @property
+    def channel_seconds(self) -> float:
+        seconds = self._channel_seconds
+        if self._watch_since is not None:
+            seconds += max(0.0, dt_util.utcnow().timestamp() - self._watch_since)
+        return seconds
+
+    @callback
+    def _on_player_change(self, _event: Any) -> None:
+        was = self._watch_since is not None
+        self._account_watch_time()
+        if was != (self._watch_since is not None):
+            self.async_update_listeners()
+
+    @callback
+    def _on_tick(self, _now: Any) -> None:
+        self._account_watch_time()
+        self.async_update_listeners()
 
     # -------------------------------------------------------------- favorites
     def favorite_names(self, playlist: PlaylistCoordinator | None = None) -> list[str]:

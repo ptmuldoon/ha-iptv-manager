@@ -13,6 +13,7 @@ Tested on an onn 4K Pro with the Android TV (ADB) integration. Other devices are
 - **Repairs:** a warning with a *Fix* button when a provider refuses the login or the subscription has ended, and a warning a week before an Xtream subscription runs out. A *Subscription expires* sensor for Xtream playlists.
 - **Favorites per TV** (one list per playlist, saved by channel name): a star on the remote card, favorite buttons, a *★ Favorites* channel group for the dropdown and next/previous, and `add_favorite` / `remove_favorite` actions.
 - **What's on now** for Xtream playlists: current and next programme on the remote card and as attributes, plus a `get_programs` action.
+- **Watch time per TV**: *IPTV watch time today* (resets at midnight, kept across restarts) and *Time on current channel* sensors. Time counts while the TV is on, the channel is known and the IPTV app is in front.
 - **`iptv_manager_channel_changed` event** on every tune, with the TV, channel, playlist, source (card/action, dropdown, next/previous, voice) and Home Assistant user.
 - **Diagnostics download** for bug reports, with logins and playlist links removed.
 - **Media browser:** Media → IPTV → playlist → group → channel.

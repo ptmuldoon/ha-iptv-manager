@@ -1,4 +1,4 @@
-"""Sensors: channel count, last refresh time and (Xtream) subscription expiry."""
+"""Sensors: channel count, last refresh, (Xtream) subscription expiry; per TV: watch time."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ from datetime import datetime
 from typing import Any
 
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
+from homeassistant.const import UnitOfTime
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
@@ -13,7 +14,8 @@ from homeassistant.util import dt as dt_util
 
 from .const import SOURCE_XTREAM
 from .coordinator import IPTVConfigEntry, PlaylistCoordinator
-from .entity import PlaylistEntity
+from .entity import PlaylistEntity, TVEntity
+from .tv import TV
 
 
 async def async_setup_entry(
@@ -27,6 +29,10 @@ async def async_setup_entry(
         if playlist.source_type == SOURCE_XTREAM:
             sensors.append(IPTVSubscriptionSensor(playlist))
         async_add_entities(sensors, config_subentry_id=playlist.playlist_id)
+    for tv in entry.runtime_data.tvs.values():
+        async_add_entities(
+            [TVWatchTodaySensor(tv), TVChannelTimeSensor(tv)], config_subentry_id=tv.subentry_id
+        )
 
 
 class IPTVChannelCountSensor(PlaylistEntity, SensorEntity):
@@ -95,3 +101,55 @@ class IPTVSubscriptionSensor(PlaylistEntity, SensorEntity):
             "active_connections": account.get("active_connections"),
             "trial": account.get("trial"),
         }
+
+
+class TVWatchTodaySensor(TVEntity, SensorEntity):
+    """Minutes the TV spent on IPTV channels today (resets at midnight)."""
+
+    _attr_icon = "mdi:timer-play-outline"
+    _attr_device_class = SensorDeviceClass.DURATION
+    _attr_native_unit_of_measurement = UnitOfTime.MINUTES
+    _attr_state_class = SensorStateClass.TOTAL_INCREASING
+    _attr_suggested_display_precision = 0
+
+    def __init__(self, tv: TV) -> None:
+        super().__init__(tv, "watch_today", "IPTV watch time today")
+
+    @property
+    def available(self) -> bool:
+        return True
+
+    @property
+    def native_value(self) -> float:
+        return round(self.tv.watch_seconds_today / 60, 1)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return {"watching": self.tv.watching}
+
+
+class TVChannelTimeSensor(TVEntity, SensorEntity):
+    """Minutes on the channel IPTV Manager last tuned (resets on each channel change)."""
+
+    _attr_icon = "mdi:timer-outline"
+    _attr_device_class = SensorDeviceClass.DURATION
+    _attr_native_unit_of_measurement = UnitOfTime.MINUTES
+    _attr_suggested_display_precision = 0
+
+    def __init__(self, tv: TV) -> None:
+        super().__init__(tv, "channel_time", "Time on current channel")
+
+    @property
+    def available(self) -> bool:
+        return True
+
+    @property
+    def native_value(self) -> float | None:
+        if self.tv.now_playing is None:
+            return None
+        return round(self.tv.channel_seconds / 60, 1)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        channel = self.tv.now_playing
+        return {"channel": channel.name if channel else None, "watching": self.tv.watching}

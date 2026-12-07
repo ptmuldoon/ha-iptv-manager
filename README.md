@@ -51,6 +51,7 @@ A custom integration that loads an IPTV channel list from an **M3U URL** or an *
 - **What's on now** (Xtream): the current and next programme of the channel playing, on the remote card and as attributes, from the provider's programme guide
 - **Subscription and login warnings** (Repairs): a *Fix* button when the provider refuses the login or the subscription has ended, and a warning a week before an Xtream subscription runs out. A *Subscription expires* sensor per Xtream playlist
 - **Diagnostics download** for bug reports, with logins and playlist links removed
+- **Watch time per TV**: minutes on IPTV today and minutes on the current channel, for limits and reminders
 - **Channel changed event** (`iptv_manager_channel_changed`) with the TV, channel, playlist, how it was started and the Home Assistant user, for logs, notifications and limits
 - **Several providers**: a TV can use several playlists: one is *active* (picked with its IPTV playlist select, on the remote card or with `set_active_playlist`), and channel numbers always come from the active playlist, so a TV is never tuned with another provider's numbers. The TV's IPTV app never changes when you switch.
 - **Media browser**: *Media → IPTV → playlist → group → channel* plays on any player that accepts stream URLs
@@ -297,12 +298,28 @@ A package you type yourself is tuned by channel number.
 | `select.<tv>_channel_group` | Group of the active playlist for the channel dropdown and next/previous. *★ Favorites* limits both to the TV's favorites. |
 | `select.<tv>_iptv_playlist` | Active playlist (only with two or more playlists) |
 | `button.<tv>_next_channel` / `_previous_channel` | Channel up / down |
+| `sensor.<tv>_iptv_watch_time_today` | Minutes the TV spent on IPTV channels today. Resets at midnight, kept across restarts. Attribute `watching` |
+| `sensor.<tv>_time_on_current_channel` | Minutes on the channel IPTV Manager last tuned; restarts at each channel change. Attributes `channel`, `watching` |
 
 **IPTV channel attributes worth knowing** (for automations and templates):
 
 - `channel_name`, `channel_number`, `channel_group`, `channel_logo`, `channel_favorite`: the channel IPTV Manager last tuned on this TV.
 - `program_title`, `program_start`, `program_end`, `next_program_title`, `next_program_start`: what's on that channel now and next (Xtream playlists; empty when the provider has no guide for the channel). They update when the programme changes.
 - `favorites`: the TV's favorites in the active playlist, as `{name, number}`.
+
+**How watch time is counted:** time counts while the TV's media player is on, IPTV Manager knows the channel (it tuned it), and the TV's IPTV app is the app in front (on players that report the open app). Opening Netflix or turning the TV off pauses it. Channel changes made inside the IPTV app with the TV's remote aren't seen, so that time counts towards the last channel IPTV Manager tuned.
+
+```yaml
+# Turn the Family Room TV off after 3 hours of IPTV today
+triggers:
+  - trigger: numeric_state
+    entity_id: sensor.family_room_tv_iptv_watch_time_today
+    above: 180
+actions:
+  - action: media_player.turn_off
+    target:
+      entity_id: media_player.family_room_tv_adb
+```
 
 ### Favorites
 
