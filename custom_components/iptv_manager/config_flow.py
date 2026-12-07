@@ -902,6 +902,8 @@ class LimitSubentryFlow(_SubentryBase):
         errors: dict[str, str] = {}
         if user_input is not None:
             data = {k: v for k, v in user_input.items() if v not in (None, "", [])}
+            if not data.get(CONF_DAILY_MINUTES):  # 0 = unlimited
+                data.pop(CONF_DAILY_MINUTES, None)
             title = str(data.pop(CONF_NAME, "") or "Limit").strip()
             if not data.get(CONF_USERS) and not data.get(CONF_INCLUDE_VOICE):
                 errors["base"] = "no_users"
@@ -955,7 +957,7 @@ class LimitSubentryFlow(_SubentryBase):
                 ),
                 vol.Optional(CONF_ALLOWED_FROM, **default(CONF_ALLOWED_FROM)): TimeSelector(),
                 vol.Optional(CONF_ALLOWED_UNTIL, **default(CONF_ALLOWED_UNTIL)): TimeSelector(),
-                vol.Optional(CONF_DAILY_MINUTES, **default(CONF_DAILY_MINUTES)): NumberSelector(
+                vol.Optional(CONF_DAILY_MINUTES, default=current.get(CONF_DAILY_MINUTES) or 0): NumberSelector(
                     NumberSelectorConfig(min=0, max=1440, step=15, mode=NumberSelectorMode.BOX, unit_of_measurement="min")
                 ),
             }

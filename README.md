@@ -343,7 +343,7 @@ Each TV has its own favorites, one list per playlist (channel names differ betwe
   - *Block adult channels* (18+, XXX, Adult categories);
   - *Blocked channel groups*, picked from your playlists' groups;
   - *Allowed from / until*, e.g. 07:00 until 21:00, or past midnight;
-  - *Daily limit (minutes)*: no new channels once the TV's *IPTV watch time today* reaches it. That counts everyone's viewing on that TV.
+  - *Daily limit (minutes)*: 0 (the default) means unlimited. Otherwise no new channels once the TV's *IPTV watch time today* reaches it. That counts everyone's viewing on that TV.
 
 A refused change shows its reason ("ESPN can't be watched: IPTV is allowed from 07:00 until 21:00 (Kids)") on the card, in the dropdown, or as Assist's reply. Next/previous skip channels in blocked groups. Each refusal fires **`iptv_manager_channel_blocked`** (`tv`, `channel`, `group`, `limit`, `reason`, `source`, `user_name`...) so you can be notified.
 

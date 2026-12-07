@@ -69,6 +69,11 @@ async def main():
     await expect([other], ch("XXX"), "action", k, False)
     assert limits.channel_blocked(tv, [kids], ch("US | Horror"), "next_previous", k)
     assert not limits.channel_blocked(tv, [kids], ch("US | Sports"), "next_previous", k)
+    zero = limits.Limit.from_data("Zero", {"users": ["kid"], "daily_minutes": 0})
+    assert zero.daily_minutes is None  # 0 = unlimited
+    tv.watch_seconds_today = 999 * 60
+    await expect([zero], ch("US | Sports"), "action", k, False)
+    tv.watch_seconds_today = 0
     assert events and events[0][0] == "iptv_manager_channel_blocked" and events[0][1]["user_name"] == "Kid"
     print("passed", ok + 3)
 asyncio.run(main())

@@ -74,7 +74,7 @@ class Limit:
             blocked_groups=set(data.get(CONF_BLOCKED_GROUPS) or []),
             allowed_from=_time(data.get(CONF_ALLOWED_FROM)),
             allowed_until=_time(data.get(CONF_ALLOWED_UNTIL)),
-            daily_minutes=int(minutes) if minutes not in (None, "") else None,
+            daily_minutes=int(minutes) if minutes else None,  # 0 / empty = unlimited
         )
 
     def applies(self, tv: TV, user_id: str | None, source: str) -> bool:

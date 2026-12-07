@@ -359,7 +359,7 @@
             "blocked_groups": "Blocked channel groups",
             "allowed_from": "Allowed from",
             "allowed_until": "Allowed until",
-            "daily_minutes": "Daily limit (minutes)"
+            "daily_minutes": "Daily limit (minutes, 0 = unlimited)"
           },
           "data_description": {
             "name": "For example Kids or Bedtime.",
@@ -370,7 +370,7 @@
             "blocked_groups": "Channel groups (categories) these users can't tune. Pick from your playlists' groups, or type a name.",
             "allowed_from": "IPTV only from this time. Leave both empty for any time; a range past midnight (22:00 until 06:00) works.",
             "allowed_until": "IPTV only until this time.",
-            "daily_minutes": "No new channels once the TV's IPTV watch time today reaches this (it counts everyone's viewing on that TV)."
+            "daily_minutes": "0 means no daily limit. Otherwise no new channels once the TV's IPTV watch time today reaches this (it counts everyone's viewing on that TV)."
           }
         },
         "reconfigure": {
@@ -385,7 +385,7 @@
             "blocked_groups": "Blocked channel groups",
             "allowed_from": "Allowed from",
             "allowed_until": "Allowed until",
-            "daily_minutes": "Daily limit (minutes)"
+            "daily_minutes": "Daily limit (minutes, 0 = unlimited)"
           },
           "data_description": {
             "name": "For example Kids or Bedtime.",
@@ -396,7 +396,7 @@
             "blocked_groups": "Channel groups (categories) these users can't tune. Pick from your playlists' groups, or type a name.",
             "allowed_from": "IPTV only from this time. Leave both empty for any time; a range past midnight (22:00 until 06:00) works.",
             "allowed_until": "IPTV only until this time.",
-            "daily_minutes": "No new channels once the TV's IPTV watch time today reaches this (it counts everyone's viewing on that TV)."
+            "daily_minutes": "0 means no daily limit. Otherwise no new channels once the TV's IPTV watch time today reaches this (it counts everyone's viewing on that TV)."
           }
         }
       },
