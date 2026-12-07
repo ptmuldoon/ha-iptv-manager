@@ -28,6 +28,8 @@ A custom integration that loads an IPTV channel list from an **M3U URL** or an *
 >
 > Roku, Apple TV, Kodi, Chromecast and similar players don't need an IPTV app: they play the stream directly from the playlist you add here. The same goes for Android devices set to open channels in a video player such as VLC or MX Player (the `android_intent` method).
 
+> **How IPTV Manager talks to your devices:** it doesn't connect to them itself. It sends commands through the Home Assistant integration that controls each device (Android TV, Roku, Apple TV...), and reads only what that integration already reports, such as whether the TV is on and which app is open, plus the list of installed apps on ADB devices. It can't see what's playing inside your IPTV app. Apart from downloading your playlist and programme guide from your provider, nothing leaves your home.
+
 > **Voice control (optional):** say "watch ESPN", "put on channel 205" or "switch to Sky Sports in the bedroom".
 > - **AI conversation agents** (with *Control Home Assistant* turned on) work with no setup.
 > - **Home Assistant's built-in Assist** needs one file: copy [`examples/custom_sentences/en/iptv_manager.yaml`](https://github.com/ptmuldoon/ha-iptv-manager/blob/main/examples/custom_sentences/en/iptv_manager.yaml) to `custom_sentences/en/iptv_manager.yaml` in your Home Assistant config folder, then restart Home Assistant.
