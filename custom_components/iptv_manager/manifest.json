@@ -1,0 +1,25 @@
+{
+  "domain": "iptv_manager",
+  "name": "IPTV Manager",
+  "after_dependencies": [
+    "media_source",
+    "androidtv",
+    "androidtv_remote"
+  ],
+  "codeowners": [
+    "@ptmuldoon"
+  ],
+  "config_flow": true,
+  "dependencies": [
+    "frontend",
+    "http",
+    "websocket_api"
+  ],
+  "documentation": "https://github.com/ptmuldoon/ha-iptv-manager",
+  "integration_type": "hub",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/ptmuldoon/ha-iptv-manager/issues",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "1.0.0"
+}

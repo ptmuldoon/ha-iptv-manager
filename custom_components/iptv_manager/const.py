@@ -1,0 +1,87 @@
+"""Constants for IPTV Manager."""
+
+DOMAIN = "iptv_manager"
+
+# Config entry layout (1.0): one hub entry; playlists and TVs are config sub-entries.
+ENTRY_VERSION = 2
+SUBENTRY_PLAYLIST = "playlist"
+SUBENTRY_TV = "tv"
+HUB_TITLE = "IPTV Manager"
+CONF_PLAYER = "player"  # TV: its media player
+CONF_PLAYLISTS = "playlists"  # TV: playlist sub-entry ids it can use (missing = every playlist)
+CONF_VOLUME_PLAYER = "volume_player"  # TV: media player that takes the volume keys
+CONF_LEGACY_IDS = "legacy_ids"  # hub: {pre-1.0 config entry id: playlist sub-entry id}
+CONF_ABSORBED = "absorbed_into"  # pre-1.0 entry merged into the hub; removed after setup
+
+CONF_SOURCE_TYPE = "source_type"
+SOURCE_M3U = "m3u"
+SOURCE_XTREAM = "xtream"
+
+CONF_M3U_URL = "url"
+CONF_SERVER = "server"
+CONF_OUTPUT_FORMAT = "output_format"
+OUTPUT_FORMATS = ["ts", "m3u8"]
+
+CONF_UPDATE_INTERVAL = "update_interval"
+CONF_MEDIA_PLAYERS = "media_players"  # pre-1.0 only
+CONF_PLAY_METHOD = "play_method"
+CONF_ANDROID_PACKAGE = "android_package"  # legacy (0.1.0), replaced by CONF_IPTV_APP
+CONF_IPTV_APP = "iptv_app"
+CONF_APP_LAUNCH_DELAY = "app_launch_delay"
+CONF_APP_NAMES = "app_names"  # {package: name shown on the remote card}
+CONF_APP_DISPLAY_NAME = "app_display_name"  # form field only
+CONF_LIVE_ONLY = "live_only"
+CONF_USER_AGENT = "user_agent"  # sent to the provider; some only answer known IPTV apps
+DEFAULT_USER_AGENT = "IPTVSmartersPlayer"
+CONF_VOLUME_PLAYERS = "volume_players"  # pre-1.0 only: {player: volume media_player}
+CONF_CHANNEL_FILTER = "channel_filter"  # preset: FILTER_*
+CONF_HIDDEN_GROUPS = "hidden_groups"  # 0.6.0 only: categories hidden on top of the preset
+CONF_HIDE_ADULT = "hide_adult"
+CONF_SHOWN_GROUPS = "shown_groups"  # category checklist: the ticked categories
+CONF_KNOWN_GROUPS = "known_groups"  # every category the checklist listed (newer ones follow the preset)
+CONF_CATEGORIES = "categories"  # form section only
+FILTER_KEEP = "keep"  # form only: keep the saved checklist instead of applying a preset
+
+# Channel filter presets (what's shown in dropdowns, search, next/previous, media browser).
+# Channel numbers never change, and typing a number always works, even for hidden channels.
+FILTER_ALL = "all"
+FILTER_US = "us"
+FILTER_US_247 = "us_247"
+FILTER_PRESETS = [FILTER_ALL, FILTER_US, FILTER_US_247]
+DEFAULT_CHANNEL_FILTER = FILTER_US_247  # form default for new setups; existing entries keep "all"
+
+APP_NONE = "none"
+DEFAULT_APP_LAUNCH_DELAY = 6  # seconds
+DEFAULT_UPDATE_INTERVAL = 24  # hours
+DEFAULT_OUTPUT_FORMAT = "ts"
+
+# How a channel is sent to a player.
+METHOD_AUTO = "auto"  # pick based on the media player's integration
+METHOD_STREAM = "stream"  # media_player.play_media with the stream URL
+METHOD_CHANNEL_NUMBER = "channel_number"  # type the channel number into the IPTV app
+METHOD_ANDROID_INTENT = "android_intent"  # open the stream URL in an Android app
+PLAY_METHODS = [METHOD_AUTO, METHOD_STREAM, METHOD_CHANNEL_NUMBER, METHOD_ANDROID_INTENT]
+
+# Remote keys that go to the volume player when one is set for a player.
+VOLUME_KEYS = ("VOLUME_UP", "VOLUME_DOWN", "VOLUME_MUTE")
+
+ALL_GROUPS = "All channels"
+MAX_SELECT_OPTIONS = 500  # keeps select entity attributes a sane size
+
+STORAGE_VERSION = 1
+TV_STATE_STORE = f"{DOMAIN}.tv_state"  # {player: {"active": playlist id, "group": name}}
+
+# Settings that belong to a playlist sub-entry (everything else in a pre-1.0 entry was per TV).
+PLAYLIST_SETTINGS = (
+    "update_interval",
+    "live_only",
+    "user_agent",
+    "channel_filter",
+    "hidden_groups",
+    "hide_adult",
+    "shown_groups",
+    "known_groups",
+)
+
+CARD_URL = "/iptv_manager/iptv-remote-card.js"
+CARD_VERSION = "1.0.0"  # keep in step with manifest.json and the card's CARD_VERSION

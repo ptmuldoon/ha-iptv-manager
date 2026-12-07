@@ -1,0 +1,218 @@
+play_channel:
+  name: Play channel
+  description: Tune one or more media players to a channel by name or number.
+  fields:
+    entity_id:
+      name: Media player
+      required: true
+      selector:
+        entity:
+          domain: media_player
+          multiple: true
+    channel:
+      name: Channel
+      description: Channel number (e.g. 105) or name (e.g. "ESPN"). Names match exactly first, then by prefix, then by contains.
+      required: true
+      example: "ESPN"
+      selector:
+        text:
+    group:
+      name: Group
+      description: Only search this group / category.
+      selector:
+        text:
+    method:
+      name: Method
+      description: Override the configured play method for this call.
+      selector:
+        select:
+          options:
+            - auto
+            - stream
+            - channel_number
+            - android_intent
+    app:
+      name: App
+      description: Android package of the IPTV app to use instead of the default (e.g. ar.tvplayer.tv). Use "none" to skip launching an app.
+      example: "ar.tvplayer.tv"
+      selector:
+        text:
+    playlist:
+      name: Playlist
+      description: >-
+        Name of the playlist to use (e.g. My IPTV). Leave empty to use each TV's active
+        playlist. (config_entry_id from before 1.0 still works for now.)
+      example: "My IPTV"
+      selector:
+        text:
+
+next_channel:
+  name: Next channel
+  description: Channel up within the selected group.
+  fields:
+    entity_id:
+      name: Media player
+      required: true
+      selector:
+        entity:
+          domain: media_player
+          multiple: true
+    playlist:
+      name: Playlist
+      description: >-
+        Name of the playlist to use (e.g. My IPTV). Leave empty to use each TV's active
+        playlist. (config_entry_id from before 1.0 still works for now.)
+      example: "My IPTV"
+      selector:
+        text:
+
+previous_channel:
+  name: Previous channel
+  description: Channel down within the selected group.
+  fields:
+    entity_id:
+      name: Media player
+      required: true
+      selector:
+        entity:
+          domain: media_player
+          multiple: true
+    playlist:
+      name: Playlist
+      description: >-
+        Name of the playlist to use (e.g. My IPTV). Leave empty to use each TV's active
+        playlist. (config_entry_id from before 1.0 still works for now.)
+      example: "My IPTV"
+      selector:
+        text:
+
+refresh_playlist:
+  name: Refresh playlist
+  description: Download the playlist now instead of waiting for the next scheduled update.
+  fields:
+    playlist:
+      name: Playlist
+      description: >-
+        Name of the playlist to use (e.g. My IPTV). Leave empty to use each TV's active
+        playlist. (config_entry_id from before 1.0 still works for now.)
+      example: "My IPTV"
+      selector:
+        text:
+
+send_key:
+  name: Send remote key
+  description: >-
+    Press a remote button. Android TV Remote players use their remote entity,
+    Android TV (ADB) players get a key event, other players support volume,
+    play/pause, power and channel up/down.
+  fields:
+    entity_id:
+      name: Media player
+      required: true
+      selector:
+        entity:
+          domain: media_player
+          multiple: true
+    key:
+      name: Key
+      description: Android key name without KEYCODE_, e.g. DPAD_UP, DPAD_CENTER, BACK, HOME, MENU, GUIDE, CHANNEL_UP, VOLUME_MUTE, MEDIA_PLAY_PAUSE, 5.
+      required: true
+      example: DPAD_CENTER
+      selector:
+        text:
+    hold:
+      name: Long press
+      description: >-
+        Hold the key instead of tapping it (Android TV players only). A long BACK
+        jumps to the last channel in many IPTV apps.
+      default: false
+      selector:
+        boolean:
+    playlist:
+      name: Playlist
+      description: >-
+        Name of the playlist to use (e.g. My IPTV). Leave empty to use each TV's active
+        playlist. (config_entry_id from before 1.0 still works for now.)
+      example: "My IPTV"
+      selector:
+        text:
+
+launch_app:
+  name: Launch app
+  description: Open an app on an Android TV player. Without an app it opens the playlist's default IPTV app.
+  fields:
+    entity_id:
+      name: Media player
+      required: true
+      selector:
+        entity:
+          domain: media_player
+          multiple: true
+    app:
+      name: App package
+      example: ar.tvplayer.tv
+      selector:
+        text:
+    playlist:
+      name: Playlist
+      description: >-
+        Name of the playlist to use (e.g. My IPTV). Leave empty to use each TV's active
+        playlist. (config_entry_id from before 1.0 still works for now.)
+      example: "My IPTV"
+      selector:
+        text:
+
+search_channels:
+  name: Search channels
+  description: Return channels whose name contains every word of the query.
+  fields:
+    query:
+      name: Query
+      required: true
+      example: "sports hd"
+      selector:
+        text:
+    group:
+      name: Group
+      selector:
+        text:
+    limit:
+      name: Limit
+      default: 25
+      selector:
+        number:
+          min: 1
+          max: 500
+    playlist:
+      name: Playlist
+      description: >-
+        Name of the playlist to use (e.g. My IPTV). Leave empty to use each TV's active
+        playlist. (config_entry_id from before 1.0 still works for now.)
+      example: "My IPTV"
+      selector:
+        text:
+
+set_active_playlist:
+  name: Set active playlist
+  description: >-
+    Choose which playlist a TV uses when it has more than one (for example two
+    providers). The channel list, search, number pad and next/previous follow the
+    active playlist. The TV's IPTV app doesn't change. Same as the TV's IPTV
+    playlist select.
+  fields:
+    entity_id:
+      name: Media player
+      required: true
+      selector:
+        entity:
+          domain: media_player
+          multiple: true
+    playlist:
+      name: Playlist
+      description: >-
+        The playlist's name (not case sensitive), e.g. My IPTV.
+        (config_entry_id from before 1.0 still works for now.)
+      required: true
+      example: "My IPTV"
+      selector:
+        text:

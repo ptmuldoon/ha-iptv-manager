@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IPTV remote card preview</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@mdi/font@7.4.47/css/materialdesignicons.min.css">
+<style>
+  body { margin: 0; padding: 12px; background: #111418; font-family: Roboto, system-ui, sans-serif;
+    --primary-text-color: #e1e1e1; --secondary-text-color: #9b9b9b; --primary-color: #03a9f4; --text-primary-color: #fff;
+    --card-background-color: #1c1c1c; --secondary-background-color: #282828; --divider-color: rgba(225,225,225,.12); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(520px, 100%), 1fr)); gap: 20px; }
+  ha-card { display: block; background: var(--card-background-color); border-radius: 12px; border: 1px solid var(--divider-color); }
+  #log { color: #8fd18f; font: 12px monospace; margin-top: 16px; white-space: pre; }
+</style>
+<script>
+  // Minimal stand-ins for HA frontend elements.
+  customElements.define("ha-icon", class extends HTMLElement {
+    static get observedAttributes() { return ["icon"]; }
+    connectedCallback() { this.render(); }
+    attributeChangedCallback() { this.render(); }
+    render() {
+      const root = this.shadowRoot || this.attachShadow({ mode: "open" });
+      // Offline stand-in for MDI icons (Home Assistant renders the real ones).
+      const name = (this.getAttribute("icon") || "").replace("mdi:", "");
+      const glyph = { power: "⏻", import: "⇥", microphone: "🎙", "cog-outline": "⚙", "arrow-left": "←",
+        "home-outline": "⌂", menu: "☰", "television-guide": "▦", "volume-off": "🔇", rewind: "⏪",
+        "play-pause": "⏯", "fast-forward": "⏩", "star-outline": "☆", plus: "+", minus: "−",
+        "chevron-up": "▲", "chevron-down": "▼", "chevron-left": "◀", "chevron-right": "▶",
+        "backspace-outline": "⌫", check: "✓", "television-classic": "📺" }[name] || "?";
+      root.innerHTML = `<style>:host{display:inline-flex;line-height:1;font-size:calc(var(--mdc-icon-size,24px)*.8)}</style>${glyph}`;
+    }
+  });
+  customElements.define("ha-card", class extends HTMLElement {});
+</script>
+<script src="../custom_components/iptv_manager/frontend/iptv-remote-card.js"></script>
+</head>
+<body>
+<div class="grid" id="grid"></div>
+<div id="log"></div>
+<script>
+  const log = (m) => (document.getElementById("log").textContent += m + "\n");
+  const hass = {
+    states: {
+      "media_player.onn_4k": { entity_id: "media_player.onn_4k", state: "playing", attributes: { friendly_name: "Living Room onn 4K", app_id: "ar.tvplayer.tv", app_name: "TiviMate" } },
+      "media_player.fire_stick": { entity_id: "media_player.fire_stick", state: "idle", attributes: { friendly_name: "Bedroom Fire TV" } },
+      "media_player.streamer": { entity_id: "media_player.streamer", state: "off", attributes: { friendly_name: "Den Streamer" } },
+      "select.iptv_living_room_onn_4k_channel": { entity_id: "select.iptv_living_room_onn_4k_channel", state: "105 Â· ESPN", attributes: {
+        media_player: "media_player.onn_4k", config_entry_id: "abc", iptv_app: "ar.tvplayer.tv", iptv_app_name: "TiviMate",
+        channel_name: "ESPN", channel_number: 105, channel_group: "US Sports", channel_logo: "https://upload.wikimedia.org/wikipedia/commons/2/2f/ESPN_wordmark.svg" } },
+    },
+    entities: { "media_player.fire_stick": { device_id: "d2" } },
+    devices: { d2: { manufacturer: "Amazon", model: "AFTKA" } },
+    callService: async (d, s, data) => log(`${d}.${s} ${JSON.stringify(data)}`),
+    callWS: async (msg) => { log(`ws ${msg.service} ${JSON.stringify(msg.service_data)}`); return { response: { channels: [
+      { number: 105, name: "ESPN", group: "US Sports", config_entry_id: "abc" },
+      { number: 106, name: "ESPN 2", group: "US Sports", config_entry_id: "abc" },
+      { number: 412, name: "ESPN Deportes", group: "Latino", config_entry_id: "abc" } ] } }; },
+  };
+  const configs = [
+    { entity: "media_player.onn_4k", style: "onn_pro", name: "onn 4K Pro" },
+    { entity: "media_player.onn_4k", style: "auto", name: "Living Room" },
+    { entity: "media_player.fire_stick", style: "auto", show_search: false },
+    { entity: "media_player.streamer", style: "streamer", show_numpad: false },
+    { entity: "media_player.onn_4k", style: "classic", name: "Classic grid" },
+  ];
+  for (const cfg of configs) {
+    const card = document.createElement("iptv-remote-card");
+    card.setConfig(cfg);
+    card.hass = hass;
+    document.getElementById("grid").appendChild(card);
+  }
+  log("stub config ok: " + JSON.stringify(customElements.get("iptv-remote-card").getStubConfig(hass)));
+</script>
+</body>
+</html>
+

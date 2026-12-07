@@ -1,0 +1,368 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Set up IPTV Manager",
+        "description": "Start with your first playlist. How does your provider give you the channel list?\n\nAfterwards, add more playlists and your TVs on the IPTV Manager page.",
+        "menu_options": {
+          "m3u": "M3U playlist URL",
+          "xtream": "Xtream Codes login (server, username, password)"
+        }
+      },
+      "m3u": {
+        "title": "M3U playlist",
+        "data": {
+          "name": "Name",
+          "url": "Playlist URL",
+          "user_agent": "App identity (User-Agent)"
+        },
+        "data_description": {
+          "url": "Link to the .m3u / .m3u8 file, e.g. http://provider.tv/get.php?username=...&type=m3u_plus",
+          "user_agent": "Some providers only answer IPTV apps. Keep IPTVSmartersPlayer unless your provider needs another (e.g. okhttp/4.12.0 or TiviMate/5.1.6)."
+        }
+      },
+      "xtream": {
+        "title": "Xtream Codes",
+        "data": {
+          "name": "Name",
+          "server": "Server URL",
+          "username": "Username",
+          "password": "Password",
+          "output_format": "Stream format",
+          "user_agent": "App identity (User-Agent)"
+        },
+        "data_description": {
+          "server": "Including the port if your provider uses one, e.g. http://line.provider.tv:8080",
+          "output_format": "MPEG-TS works almost everywhere; HLS works better with Chromecast and browsers.",
+          "user_agent": "Some providers only answer IPTV apps. Keep IPTVSmartersPlayer unless your provider needs another (e.g. okhttp/4.12.0 or TiviMate/5.1.6)."
+        }
+      },
+      "pl_settings": {
+        "title": "Playlist settings",
+        "data": {
+          "name": "Playlist name",
+          "update_interval": "Update the playlist every",
+          "live_only": "Live TV only (skip movies and series)",
+          "user_agent": "App identity (User-Agent)"
+        },
+        "data_description": {
+          "name": "Shown on the TV's playlist select, the remote card's playlist picker and entity names. Entity IDs don't change.",
+          "user_agent": "Some providers only answer IPTV apps. Keep IPTVSmartersPlayer unless your provider needs another (e.g. okhttp/4.12.0 or TiviMate/5.1.6)."
+        }
+      },
+      "filter": {
+        "title": "Channel filter",
+        "description": "Choose which channels show up in the channel dropdowns, the remote card's search, next/previous and the media browser. {summary}\n\nPick a preset to tick its categories on the next page, where you can tick or untick any category. Channel numbers never change, and typing a number on the remote always works, even for a hidden channel.",
+        "data": {
+          "channel_filter": "Start from",
+          "hide_adult": "Hide adult (18+) categories"
+        },
+        "data_description": {
+          "channel_filter": "US ticks categories that start with USA or US. 24/7 adds the always-on channels (movies, shows, Star Wars, ...). Large event and high-school feeds (NFHS Network, Flo Sports) start unticked.",
+          "hide_adult": "Unticks adult categories on the next page, and hides adult categories the provider adds later."
+        }
+      },
+      "categories": {
+        "title": "Categories",
+        "description": "{summary} are ticked. Open **Categories** to tick or untick any of them; ticked ones are listed first.\n\nCategories your provider adds later follow the preset you chose.",
+        "sections": {
+          "categories": {
+            "name": "Categories",
+            "description": "Ticked categories are shown. The number is how many channels each has.",
+            "data": {
+              "shown_groups": "Show these categories"
+            }
+          }
+        }
+      },
+      "next": {
+        "title": "Add a TV?",
+        "description": "The playlist is ready. Add the TV (media player) you want to control now, or later with **Add TV** on the IPTV Manager page.",
+        "menu_options": {
+          "tv": "Add a TV now",
+          "finish": "Finish (add TVs later)"
+        }
+      },
+      "tv": {
+        "title": "Add a TV",
+        "description": "Pick the media player to control. These were found:\n\n{found}\n\nEach TV gets a channel dropdown, a channel group select, next/previous buttons and, with two or more playlists, a playlist select, on the TV's own device page.",
+        "data": {
+          "player": "Media player"
+        }
+      },
+      "app": {
+        "title": "Default IPTV app",
+        "description": "{detected}\n\nAndroid TV (ADB) players list every app installed on them. Android TV Remote players (common on Google TV devices like the onn 4K) only show the app that's open right now. So open your IPTV app on the TV, tick **Search again** and submit.\n\nWhen a channel is changed, the plugin opens this app if needed, waits for it to start, then types the channel number (IPTV apps) or opens the stream link (video players).",
+        "data": {
+          "iptv_app": "IPTV app",
+          "app_launch_delay": "Wait after launching the app",
+          "rescan": "Search again (open your IPTV app on the TV first)",
+          "app_display_name": "Name shown on the remote"
+        },
+        "data_description": {
+          "iptv_app": "Apps marked ✓ look like IPTV apps. You can also type an Android package name.",
+          "app_launch_delay": "How long the app needs to start before it accepts a channel number.",
+          "app_display_name": "Label for the IPTV button on the remote card, e.g. TvLok. Leave empty to use an automatic name."
+        }
+      },
+      "tv_options": {
+        "title": "Volume and channel changes",
+        "description": "**{player}**: some streaming boxes can't change the volume, for example when the TV or soundbar is controlled by an IR remote. Pick the media player (TV or soundbar) that should get volume up, volume down and mute from the remote card and `iptv_manager.send_key`, or leave it empty to send them to the TV itself.",
+        "data": {
+          "volume_player": "Volume device",
+          "play_method": "How to change the channel"
+        },
+        "data_description": {
+          "play_method": "Auto: Android TV players use the IPTV app chosen before; Kodi, Chromecast, VLC and others get the stream link directly."
+        }
+      },
+      "tv_playlists": {
+        "title": "Playlists",
+        "description": "Tick the playlists this TV can use. With every playlist ticked, playlists you add later are included too.",
+        "data": {
+          "playlists": "Playlists"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Could not reach the server or download the playlist ({reason}).",
+      "invalid_auth": "The provider rejected the login, or the account is not active ({reason}).",
+      "invalid_playlist": "That URL did not return an M3U playlist ({reason}).",
+      "unknown": "Unexpected error, see the Home Assistant log.",
+      "password_required": "Enter the password for this server and username.",
+      "already_configured": "This playlist is already set up.",
+      "no_playlist": "Tick at least one playlist."
+    },
+    "abort": {
+      "already_configured": "IPTV Manager is already set up. Add playlists and TVs on its page.",
+      "single_instance_allowed": "IPTV Manager is already set up. Add playlists and TVs on its page."
+    }
+  },
+  "config_subentries": {
+    "playlist": {
+      "initiate_flow": {
+        "user": "Add playlist",
+        "reconfigure": "Edit playlist"
+      },
+      "entry_type": "Playlist",
+      "step": {
+        "user": {
+          "title": "Add a playlist",
+          "description": "How does your provider give you the channel list?",
+          "menu_options": {
+            "m3u": "M3U playlist URL",
+            "xtream": "Xtream Codes login (server, username, password)"
+          }
+        },
+        "m3u": {
+          "title": "M3U playlist",
+          "data": {
+            "name": "Name",
+            "url": "Playlist URL",
+            "user_agent": "App identity (User-Agent)"
+          },
+          "data_description": {
+            "url": "Link to the .m3u / .m3u8 file, e.g. http://provider.tv/get.php?username=...&type=m3u_plus",
+            "user_agent": "Some providers only answer IPTV apps. Keep IPTVSmartersPlayer unless your provider needs another (e.g. okhttp/4.12.0 or TiviMate/5.1.6)."
+          }
+        },
+        "xtream": {
+          "title": "Xtream Codes",
+          "data": {
+            "name": "Name",
+            "server": "Server URL",
+            "username": "Username",
+            "password": "Password",
+            "output_format": "Stream format",
+            "user_agent": "App identity (User-Agent)"
+          },
+          "data_description": {
+            "server": "Including the port if your provider uses one, e.g. http://line.provider.tv:8080",
+            "output_format": "MPEG-TS works almost everywhere; HLS works better with Chromecast and browsers.",
+            "user_agent": "Some providers only answer IPTV apps. Keep IPTVSmartersPlayer unless your provider needs another (e.g. okhttp/4.12.0 or TiviMate/5.1.6)."
+          }
+        },
+        "pl_settings": {
+          "title": "Playlist settings",
+          "data": {
+            "name": "Playlist name",
+            "update_interval": "Update the playlist every",
+            "live_only": "Live TV only (skip movies and series)",
+            "user_agent": "App identity (User-Agent)"
+          },
+          "data_description": {
+            "name": "Shown on the TV's playlist select, the remote card's playlist picker and entity names. Entity IDs don't change.",
+            "user_agent": "Some providers only answer IPTV apps. Keep IPTVSmartersPlayer unless your provider needs another (e.g. okhttp/4.12.0 or TiviMate/5.1.6)."
+          }
+        },
+        "filter": {
+          "title": "Channel filter",
+          "description": "Choose which channels show up in the channel dropdowns, the remote card's search, next/previous and the media browser. {summary}\n\nPick a preset to tick its categories on the next page, where you can tick or untick any category. Channel numbers never change, and typing a number on the remote always works, even for a hidden channel.",
+          "data": {
+            "channel_filter": "Start from",
+            "hide_adult": "Hide adult (18+) categories"
+          },
+          "data_description": {
+            "channel_filter": "US ticks categories that start with USA or US. 24/7 adds the always-on channels (movies, shows, Star Wars, ...). Large event and high-school feeds (NFHS Network, Flo Sports) start unticked.",
+            "hide_adult": "Unticks adult categories on the next page, and hides adult categories the provider adds later."
+          }
+        },
+        "categories": {
+          "title": "Categories",
+          "description": "{summary} are ticked. Open **Categories** to tick or untick any of them; ticked ones are listed first.\n\nCategories your provider adds later follow the preset you chose.",
+          "sections": {
+            "categories": {
+              "name": "Categories",
+              "description": "Ticked categories are shown. The number is how many channels each has.",
+              "data": {
+                "shown_groups": "Show these categories"
+              }
+            }
+          }
+        },
+        "reconfigure": {
+          "title": "Edit playlist",
+          "description": "Change the provider, URL or login (checked before saving), or the playlist's settings and channel filter.\n\nIf the provider or account changes, the playlist downloads again and the category checklist starts over from your preset. Channel names used in automations or voice commands may differ between providers.",
+          "menu_options": {
+            "reconfigure_m3u": "M3U playlist URL",
+            "reconfigure_xtream": "Xtream Codes login (server, username, password)",
+            "pl_settings": "Settings: name, refresh, channel filter and categories"
+          }
+        },
+        "reconfigure_m3u": {
+          "title": "M3U playlist",
+          "data": {
+            "url": "Playlist URL"
+          },
+          "data_description": {
+            "url": "Link to the .m3u / .m3u8 file, e.g. http://provider.tv/get.php?username=...&type=m3u_plus"
+          }
+        },
+        "reconfigure_xtream": {
+          "title": "Xtream Codes",
+          "data": {
+            "server": "Server URL",
+            "username": "Username",
+            "password": "Password",
+            "output_format": "Stream format"
+          },
+          "data_description": {
+            "server": "Including the port if your provider uses one, e.g. http://line.provider.tv:8080",
+            "password": "Leave empty to keep the saved password (only when the server and username stay the same).",
+            "output_format": "MPEG-TS works almost everywhere; HLS works better with Chromecast and browsers."
+          }
+        }
+      },
+      "error": {
+        "cannot_connect": "Could not reach the server or download the playlist ({reason}).",
+        "invalid_auth": "The provider rejected the login, or the account is not active ({reason}).",
+        "invalid_playlist": "That URL did not return an M3U playlist ({reason}).",
+        "unknown": "Unexpected error, see the Home Assistant log.",
+        "password_required": "Enter the password for this server and username.",
+        "already_configured": "This playlist is already set up.",
+        "no_playlist": "Tick at least one playlist."
+      },
+      "abort": {
+        "already_configured": "This playlist is already set up.",
+        "reconfigure_successful": "Playlist saved."
+      }
+    },
+    "tv": {
+      "initiate_flow": {
+        "user": "Add TV",
+        "reconfigure": "Edit TV"
+      },
+      "entry_type": "TV",
+      "step": {
+        "tv": {
+          "title": "Add a TV",
+          "description": "Pick the media player to control. These were found:\n\n{found}\n\nEach TV gets a channel dropdown, a channel group select, next/previous buttons and, with two or more playlists, a playlist select, on the TV's own device page.",
+          "data": {
+            "player": "Media player"
+          }
+        },
+        "app": {
+          "title": "Default IPTV app",
+          "description": "{detected}\n\nAndroid TV (ADB) players list every app installed on them. Android TV Remote players (common on Google TV devices like the onn 4K) only show the app that's open right now. So open your IPTV app on the TV, tick **Search again** and submit.\n\nWhen a channel is changed, the plugin opens this app if needed, waits for it to start, then types the channel number (IPTV apps) or opens the stream link (video players).",
+          "data": {
+            "iptv_app": "IPTV app",
+            "app_launch_delay": "Wait after launching the app",
+            "rescan": "Search again (open your IPTV app on the TV first)",
+            "app_display_name": "Name shown on the remote"
+          },
+          "data_description": {
+            "iptv_app": "Apps marked ✓ look like IPTV apps. You can also type an Android package name.",
+            "app_launch_delay": "How long the app needs to start before it accepts a channel number.",
+            "app_display_name": "Label for the IPTV button on the remote card, e.g. TvLok. Leave empty to use an automatic name."
+          }
+        },
+        "tv_options": {
+          "title": "Volume and channel changes",
+          "description": "**{player}**: some streaming boxes can't change the volume, for example when the TV or soundbar is controlled by an IR remote. Pick the media player (TV or soundbar) that should get volume up, volume down and mute from the remote card and `iptv_manager.send_key`, or leave it empty to send them to the TV itself.",
+          "data": {
+            "volume_player": "Volume device",
+            "play_method": "How to change the channel"
+          },
+          "data_description": {
+            "play_method": "Auto: Android TV players use the IPTV app chosen before; Kodi, Chromecast, VLC and others get the stream link directly."
+          }
+        },
+        "tv_playlists": {
+          "title": "Playlists",
+          "description": "Tick the playlists this TV can use. With every playlist ticked, playlists you add later are included too.",
+          "data": {
+            "playlists": "Playlists"
+          }
+        },
+        "reconfigure": {
+          "title": "Edit TV",
+          "menu_options": {
+            "active_playlist": "Active playlist (switch provider now)",
+            "tv_settings": "Settings: IPTV app, volume, play method, playlists"
+          }
+        },
+        "active_playlist": {
+          "title": "Active playlist",
+          "description": "Pick the playlist **{tv}** uses for its channel list, search, number pad, `play_channel` and dropdowns. It's the same as the TV's **IPTV playlist** select and the remote card's playlist picker.\n\nThe IPTV app on the TV doesn't change. Load the same provider in the app yourself so channel numbers match.",
+          "data": {
+            "playlists": "Playlist"
+          }
+        }
+      },
+      "error": {
+        "no_playlist": "Tick at least one playlist."
+      },
+      "abort": {
+        "already_configured": "That media player is already set up as a TV.",
+        "no_playlists": "Add a playlist first.",
+        "not_loaded": "IPTV Manager isn't loaded right now. Try again in a moment.",
+        "reconfigure_successful": "TV saved.",
+        "active_playlist_saved": "Active playlist saved. Nothing else was changed."
+      }
+    }
+  },
+  "selector": {
+    "play_method": {
+      "options": {
+        "auto": "Auto (based on the player's integration)",
+        "stream": "Send the stream URL to the player",
+        "channel_number": "Type the channel number into the IPTV app",
+        "android_intent": "Open the stream URL in an Android app"
+      }
+    },
+    "output_format": {
+      "options": {
+        "ts": "MPEG-TS (.ts)",
+        "m3u8": "HLS (.m3u8)"
+      }
+    },
+    "channel_filter": {
+      "options": {
+        "keep": "Keep my current category selection",
+        "all": "All channels",
+        "us": "US only",
+        "us_247": "US + 24/7 channels"
+      }
+    }
+  }
+}

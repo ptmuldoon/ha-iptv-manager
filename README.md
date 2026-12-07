@@ -1,0 +1,375 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="custom_components/iptv_manager/brand/dark_logo@2x.png">
+    <img src="custom_components/iptv_manager/brand/logo@2x.png" alt="IPTV Manager" width="480">
+  </picture>
+</p>
+
+# IPTV Manager for Home Assistant
+
+> **Disclaimer:** This plugin is provided for educational purposes only. It does not contain, host, stream or distribute any media, channels, playlists or provider logins. It only reads a playlist URL or login that **you** enter, and sends remote-control commands to your own devices and apps. You are responsible for making sure the IPTV service you use is legal where you live and that you have the right to access its content.
+
+A custom integration that loads an IPTV channel list from an **M3U URL** or an **Xtream Codes login**, refreshes it every _X_ hours, and changes the channel on your media players and IPTV apps.
+
+## Features
+
+- **Two source types**: M3U/M3U8 URL, or Xtream Codes (server + username + password, via `player_api.php`)
+- **Scheduled refresh** every 1 to 168 hours, plus a *Refresh playlist* button and service
+- **Offline cache**: the last good playlist is saved to `.storage`, so channels work after a restart even if the provider is down. A failed refresh keeps the old list.
+- **Playlists and TVs set up separately**: add each provider once, add each TV once, then pick which playlists each TV can use
+- **Per TV**: an *IPTV channel* dropdown, a *Channel group* select, *Next / Previous channel* buttons and, with several playlists, an *IPTV playlist* select, all on the TV's own device page
+- **Services**: `play_channel` (by number or fuzzy name), `next_channel`, `previous_channel`, `refresh_playlist`, `search_channels` (returns results)
+- **Several providers**: a TV can use several playlists: one is *active* (picked with its IPTV playlist select, on the remote card or with `set_active_playlist`), and channel numbers always come from the active playlist, so a TV is never tuned with another provider's numbers. The TV's IPTV app never changes when you switch.
+- **Media browser**: *Media → IPTV → playlist → group → channel* plays on any player that accepts stream URLs
+
+## How the channel gets changed
+
+The plugin picks the method from the media player's integration. You can override it in the options or on each `play_channel` call.
+
+| Method | Used for (auto) | What happens |
+|---|---|---|
+| `stream` | Kodi, Chromecast, VLC, DLNA, Roku, browser players, anything else | `media_player.play_media` with the stream URL. Cast/DLNA get the proper MIME type. Roku opens it in its built-in player (see *Roku* below). |
+| `channel_number` | Android TV players when the default app is an IPTV app (TiviMate, etc.). Also Android TV Remote with no app set. | Opens the app if needed, then types the channel number, like using a remote's number pad. On ADB devices it sends `KEYCODE_x` key events. |
+| `android_intent` | Android TV players when the default app is a video player (VLC, MX Player). Also ADB with no app set. | `am start -a VIEW -d <url>` opens the stream, targeted at the default app on ADB devices. Android TV Remote can't target an app, so Android chooses which app opens it. |
+
+> **Roku:** channels play in Roku's built-in player (*Play on Roku*), which opens HLS (`.m3u8`), MP4 and MKV links but not MPEG-TS (`.ts`). For Xtream playlists the plugin asks the server for the HLS version of each channel automatically, on Roku players only. An M3U playlist needs `.m3u8` links. Roku can't type channel numbers, so tune by name (dropdowns, search, `play_channel`) or with channel up/down, which step through the playlist.
+
+> **Channel numbers for `channel_number` mode:** the plugin uses `tvg-chno` from the M3U, or `num` from Xtream, and falls back to playlist position. Set your IPTV app to the same numbering (in TiviMate: *Settings → Playlists → Channel numbering → "From playlist"*).
+
+## Install
+
+**Marketplace (Home Assistant 2026.11 and newer):**
+
+1. Go to *Settings → Marketplace* and select **Add from link** (top right).
+2. Enter `ptmuldoon/ha-iptv-manager`, type *Integration*, and select **Add**.
+3. Open **IPTV Manager**, select **Install**, and confirm the version.
+4. Set it up from the screen that opens, or later from *Settings → Devices & services → Add integration → IPTV Manager*.
+
+Updates show up in the Marketplace when a new release is published. Restart Home Assistant after updating.
+
+**Manual:** copy `custom_components/iptv_manager` from the [latest release](https://github.com/ptmuldoon/ha-iptv-manager/releases) to `custom_components/iptv_manager` in your Home Assistant config folder and restart Home Assistant.
+
+Requires Home Assistant 2026.11 or newer for the Marketplace; a manual install works on 2025.3 or newer.
+
+## Setup
+
+IPTV Manager has two parts, each with its own button on its page (*Settings → Devices & services → IPTV Manager*):
+
+- **Playlists** (**Add playlist**): where the channels come from: an M3U URL or an Xtream Codes login, how often it downloads, and which categories are shown.
+- **TVs** (**Add TV**): the media players you control. Each TV has its IPTV app, volume device and play method, and a list of the playlists it can use.
+
+Add the integration once (*Add integration → IPTV Manager*). It asks for your first playlist, then offers to add a TV straight away.
+
+### Adding a playlist
+
+1. Choose **M3U playlist URL** or **Xtream Codes login** and give the playlist a name. The login or URL is checked before saving.
+2. **Playlist settings**:
+   - **Update the playlist every**: hours between downloads (default 24)
+   - **Live TV only**: skip `/movie/` and `/series/` entries (M3U only; Xtream always loads live streams)
+   - **App identity (User-Agent)**: what the plugin calls itself when it talks to the provider (default `IPTVSmartersPlayer`, also on the first page). Many providers only answer IPTV apps; others get a redirect or a web page. If a login you know is good is refused, try another, e.g. `okhttp/4.12.0` or `TiviMate/5.1.6`.
+3. **Channel filter**: which channels show up in the channel dropdowns, the card's search, next/previous, `play_channel` by name and the media browser. The filter belongs to the playlist, so every TV using it sees the same categories.
+   - **Start from**: *All channels*, *US only* (categories starting with `USA` or `US`) or *US + 24/7 channels* (adds `24/7 | ...` categories). The default for new setups is US + 24/7. Once you've saved a checklist, *Keep my current category selection* is offered first so your own ticks aren't replaced.
+   - **Hide adult (18+) categories**: on by default.
+   - **Categories** (next page, under the playlist's ✎ once it has downloaded): a fold-out checklist of every category with its channel count, pre-ticked from the preset. NFHS Network and Flo Sports (thousands of event and high-school feeds) and adult categories start unticked. Ticked categories are listed first. Tick or untick anything, then submit.
+   - Categories the provider adds later follow the preset you chose (and the adult setting), so a new US category shows up on its own with *US only*.
+   - The full playlist is still downloaded and cached, so changing the filter takes effect without a new download. **Channel numbers never change**, and a typed number (number pad, `play_channel` with a number) reaches any channel, even a hidden one, because the IPTV app uses the provider's numbering.
+   - Playlists set up before 0.6.0 show everything until a filter is saved under the playlist's ✎ → *Settings*. A 0.6.0 "also hide" list keeps working until you save the checklist.
+
+
+**Changing a playlist later:** its ✎ on the IPTV Manager page offers *M3U playlist URL*, *Xtream Codes login* (see *Changing provider or login* below) or *Settings* (name, refresh, user agent, channel filter and categories).
+
+### When a login or URL is refused
+
+The setup and ✎ forms show the reason in brackets, and the Home Assistant log has a line starting with `Playlist source check failed` (logins are never written to the log):
+
+- **redirect to ...: the server didn't accept this client**: the provider only answers some apps. Change *App identity (User-Agent)*.
+- **HTTP ..., a web page / not an Xtream reply**: wrong server address (use just `http://host:port`, not a `get.php` link), or the provider wants another app identity.
+- **Login rejected / Account status is ...**: the provider answered and refused the username or password, or the account has expired.
+- **no answer in time / Cannot connect to host**: the server is down, or not reachable from Home Assistant.
+
+
+### Adding a TV
+
+1. **Media player**: the players found in Home Assistant and how each would be controlled. Players that are already a TV aren't offered again.
+2. **IPTV app** (Android TV players only): apps found on the player are listed first; likely IPTV apps are marked ✓.
+   - *Android TV / Fire TV (ADB)* players list every app you've installed (`pm list packages -3`). Likely IPTV apps (TiviMate, TiviLok, TiviDeck, Nobuffr and other names containing words like *tivi*, *iptv* or *ott*) are marked ✓ and listed first.
+   - *Android TV Remote* players (common on Google TV devices such as the onn 4K or Chromecast with Google TV) can't list installed apps, only the one that's open. Open your IPTV app on the TV, tick **Search again**, and submit.
+   - If a search fails (ADB not connected, TV off, on the home screen), the step says why.
+   - You can type any Android package name if your app isn't listed. To find an app's package name, open the app, then look at the player's `app_id` attribute in *Developer tools → States*.
+   - **Name shown on the remote**: the label for the IPTV button on the remote card, e.g. `TvLok` for `com.tvlok.app`. Leave it empty to use the TV's name for the app, a known name, or a name made from the package.
+   - **Wait after launching the app**: how long to give the app to start before sending the channel (default 6 s).
+3. **Volume and channel changes**:
+   - **Volume device**: another media player, like the TV or soundbar, that gets the volume up, volume down and mute keys. Use this when the streaming box can't change the volume itself (for example an onn box on a TV whose volume is controlled by IR). Leave it empty to send volume keys to the player.
+   - **How to change the channel**: `auto` is right for most setups.
+4. **Playlists** (when you have two or more): tick the playlists this TV can use. With every playlist ticked, playlists you add later are included too.
+
+Each TV gets, on its own device page: an **IPTV channel** dropdown, a **Channel group** select, **Next / Previous channel** buttons and, with two or more playlists, an **IPTV playlist** select.
+
+**Changing a TV later:** its ✎ offers *Active playlist* (switches at once) or *Settings* (the IPTV app, volume, play method and playlists).
+
+### Several playlists on one TV
+
+- **Active playlist:** each TV uses one playlist at a time for its channel list, search, number pad, `play_channel`, next/previous and dropdowns. Switch it with the TV's **IPTV playlist** select, the **playlist picker** at the top of the remote card, the TV's ✎ → *Active playlist*, or the `iptv_manager.set_active_playlist` action. Tuning a channel from another playlist (`play_channel` with `playlist:`) also makes it active. The choice is kept across restarts. Switching resets the channel group to *All channels*.
+- **IPTV playlist select:** `select.<tv>_iptv_playlist`, with one option per playlist. Use it on dashboards, in automations (trigger on its state, or `select.select_option`) and with Assist. It always matches the card's picker.
+- **The IPTV app stays the same:** the app, launch delay and play method belong to the TV, whichever playlist is active. Load each provider in that app.
+- **Names:** set a playlist's name when you add it, or change it under its ✎ → *Settings*. Entity IDs don't change when you rename.
+
+```yaml
+action: iptv_manager.set_active_playlist
+data:
+  entity_id: media_player.living_room_onn_4k
+  playlist: Provider B
+```
+
+### Changing provider or login
+
+A playlist's ✎ → *M3U playlist URL* or *Xtream Codes login* changes its source: a new M3U URL, or a new Xtream server, username or password. The URL or login is checked before saving.
+
+- **Kept:** the playlist's entities and their IDs, its settings and the channel filter preset. TVs keep using it.
+- **Same server and username** (e.g. a new password or stream format): leave the password empty to keep the saved one. The cached playlist and the category checklist are kept.
+- **Another provider or account:** the old cached playlist is deleted, the new one downloads straight away, and the category checklist starts over from your preset. Review it under ✎ → *Settings*.
+- Afterwards, check:
+  - your IPTV app uses the same provider, so channel numbers match;
+  - channel **names** used in automations, scripts or voice commands, which differ between providers.
+
+### Upgrading from 0.x
+
+The first start of 1.0 converts your setup automatically:
+
+- every playlist entry becomes a playlist, and the oldest entry becomes **IPTV Manager**;
+- every media player ticked in a playlist becomes a TV. Its IPTV app, launch delay and play method come from its oldest playlist; its volume device from the first playlist that had one; its playlists are the ones it was ticked in; its active playlist is kept;
+- **entity IDs are kept**: the oldest playlist's channel dropdown, next/previous buttons and channel group select become the TV's, and each playlist keeps its refresh button and sensors. A TV's duplicate dropdowns and buttons from its other playlists are removed;
+- the old entries are removed once IPTV Manager has started.
+
+Make a Home Assistant backup before updating. Actions that used `config_entry_id` keep working for now (a warning is logged); use `playlist:` with the playlist's name instead. Anything that read the per-playlist channel dropdowns' `active` or `config_entry_id` attributes should use the TV's IPTV playlist select instead.
+
+### Known apps
+
+| App | Package | How it's tuned |
+|---|---|---|
+| TiviMate | `ar.tvplayer.tv` | channel number |
+| OTT Navigator | `studio.scillarium.ottnavigator` | channel number |
+| Sparkle TV | `se.hedekonsult.sparkle` | channel number |
+| IPTV Smarters Pro | `com.nst.iptvsmarterstvbox` | channel number |
+| Perfect Player | `com.niklabs.pp` | channel number |
+| VLC | `org.videolan.vlc` | stream link |
+| MX Player / Pro | `com.mxtech.videoplayer.ad` / `.pro` | stream link |
+| Just Player | `com.brouken.player` | stream link |
+| Kodi (Android) | `org.xbmc.kodi` | stream link |
+
+A package you type yourself is tuned by channel number.
+
+**When a channel is changed on an Android player with a default app set:**
+1. If the TV is off, it's turned on.
+2. If the app isn't in front (checked with the player's `app_id`), it's launched and the plugin waits the launch delay.
+3. The channel number is typed in, or the stream link is opened in the app.
+
+## Entities
+
+**Per playlist** (on the playlist's device):
+
+| Entity | Purpose |
+|---|---|
+| `sensor.<playlist>_channels` | Channel count (attributes: group count, channels and groups shown by the channel filter, source, whether the last refresh worked) |
+| `sensor.<playlist>_last_refresh` | When the playlist was last downloaded |
+| `button.<playlist>_refresh_playlist` | Download the playlist now |
+
+**Per TV** (on the TV's own device):
+
+| Entity | Purpose |
+|---|---|
+| `select.<tv>_iptv_channel` | Pick a channel from the active playlist to tune the TV. Shows at most 500 channels, so pick a group first on big playlists. Its attributes (`media_player`, `iptv_app`, `playlist_id`, `playlist_name`, `playlists`, `channel_*`) feed the remote card. |
+| `select.<tv>_channel_group` | Group of the active playlist for the channel dropdown and next/previous |
+| `select.<tv>_iptv_playlist` | Active playlist (only with two or more playlists) |
+| `button.<tv>_next_channel` / `_previous_channel` | Channel up / down |
+
+## Dashboard remote
+
+The integration includes a remote-control card. It loads automatically, so you don't need to add a dashboard resource. After installing or updating, refresh your browser (or restart the Companion app).
+
+Edit a dashboard → **Add card** → search **IPTV Remote**. Or in YAML:
+
+```yaml
+type: custom:iptv-remote-card
+entity: media_player.living_room_onn_4k
+style: auto        # auto | onn | onn_pro | firetv | streamer | appletv | shield | roku | classic
+name: Living Room  # optional title
+show_now_playing: true  # the channel / open-app box; false hides it
+show_numpad: true  # channel number pad
+show_search: true  # channel search box
+show_playlist_picker: true  # playlist dropdown when the player is in several playlists
+hide_missing_apps: true     # hide app buttons for apps not installed on the device (ADB players)
+```
+
+**Styles** (layout and colors modelled on each remote, without brand logos):
+
+| Style | Buttons |
+|---|---|
+| `onn` (onn 4K / Google TV) | Power, input, assistant, settings, D-pad, back/home/guide, VOL and CH rockers, mute, app buttons |
+| `onn_pro` (onn 4K Pro, backlit remote) | Power, star, voice, settings, D-pad, back/home/guide, a large blue button where the remote's *Free TV* button is, VOL and CH rockers, mute, YouTube / Netflix / Disney+ / Paramount+. The keys glow like the backlit remote. |
+| `firetv` (Fire TV Stick) | Voice, power, D-pad, back/home/menu, rewind/play/fast-forward, VOL and CH rockers, mute, guide, settings, app buttons |
+| `streamer` (Google TV Streamer) | Light "porcelain" remote: D-pad, back/home, assistant, mute, VOL and CH rockers, favorite (star), app buttons, input, power |
+| `appletv` (Apple TV 4K) | Silver Siri Remote: power top right, black clickpad (no OK label), Back (‹) and TV keys, Play/Pause above Mute beside a tall volume pill, app buttons. Picked by `auto` for players whose device mentions Apple. The look only: keys and apps still go to Android TV players (an Apple TV player isn't supported yet) |
+| `shield` (NVIDIA SHIELD TV / Pro) | Black backlit 2019 SHIELD remote: power and settings (≡), navigation ring, back/home, fast-forward / play-pause / rewind beside voice and volume keys, an oval Netflix key, then IPTV and YouTube pills. Picked by `auto` for NVIDIA / SHIELD devices. The SHIELD runs Android TV, so every key works over ADB |
+| `roku` (Roku) | Roku Voice Remote: power, back/home, purple D-pad and OK, instant replay / voice / options (✱), rewind / play-pause / fast-forward, volume and mute, app pills. Picked by `auto` for Roku devices and Roku TVs. Every key works on Roku players too (see below) |
+| `classic` (not a device) | A full-width grid of rounded, icon-only buttons in your dashboard's colours, matching Bubble Card buttons: back/up/home, left/OK/right, VOL+/VOL- stacked, down/mute stacked, CH (page) up/down stacked, rewind/play/fast-forward, then app buttons with icons. Never picked by `auto`. |
+
+`auto` picks *Fire TV* for Amazon devices, *Streamer* for a device whose model says "Streamer", *onn 4K Pro* when the model says "4K Pro", and *onn* for everything else. If auto picks the wrong one, set `style` yourself.
+
+**onn 4K Pro notes:** reviews confirm the star button (top right), Back/Home under the D-pad with Guide to the right, the big blue button between the D-pad and volume, and the four app keys. Power top left and the voice/settings row follow the older onn remote this one is based on.
+
+You can change what the two special buttons do:
+```yaml
+type: custom:iptv-remote-card
+entity: media_player.living_room_onn_4k
+style: onn_pro
+star:                  # default: switch TV input, like the real star button
+  key: TV_INPUT
+big_button:            # default: open your default IPTV app
+  name: TiviMate
+# big_button: { name: "Guide", key: GUIDE }
+# big_button: { name: "TiviDeck", app: com.example.tivideck }
+```
+
+**Next to the remote:**
+- **Now playing**: channel logo, number, name and group (or the open app when the plugin didn't change the channel)
+- **Number pad**: type `105` and it tunes after a short pause, or press ✓. This uses `play_channel`, so the IPTV app is opened first if needed.
+- **Channel search**: type part of a name and tap a result to tune.
+
+**Behaviour:**
+- Holding the D-pad, volume or channel buttons repeats them.
+- Holding **Back** for half a second sends a long press (Android TV players), which many IPTV apps use for "last channel". A quick tap is a normal Back.
+- The highlighted app button opens your default IPTV app.
+- Phones vibrate on button presses in the Companion app.
+
+**How the keys reach the device:**
+- **Android TV Remote**: through its `remote.*` entity (`remote.send_command`)
+- **Android TV / Fire TV (ADB)**: as key events over ADB
+- **Roku** (Roku integration): keys go to the Roku's `remote.*` entity (`up`, `select`, `back`, `home`, `replay`, `info`, `search`, `volume_up`, ...). Roku has no long press (a hold is a normal press), no number keys and no settings key. Channel up/down steps through the playlist. App buttons open Roku apps by name or numeric Roku app id (`app: "Netflix"` or `app: "12"`); the Android packages of YouTube, Netflix, Prime Video, Disney+, Paramount+, Plex, Emby, Hulu, Max, Peacock and Spotify are matched to the same apps on Roku. The IPTV-app button is hidden, since Android IPTV apps don't run on Roku.
+- **Other players**: volume, mute, play/pause and power use standard media player actions. Channel up/down steps through the playlist.
+- **Volume device set on the TV**: volume up, volume down and mute go to that media player instead (`media_player.volume_up` / `volume_down` / `volume_mute`), from the card and from `iptv_manager.send_key`.
+
+**Custom app buttons:**
+```yaml
+type: custom:iptv-remote-card
+entity: media_player.living_room_onn_4k
+apps:
+  - name: TiviMate
+    app: ar.tvplayer.tv
+  - name: TiviDeck
+    app: com.example.tivideck   # copy the app_id from Developer tools → States
+  - name: YouTube
+    app: com.google.android.youtube.tv
+    icon: mdi:youtube        # optional; shown by the classic style
+  - name: IPTV               # no app → opens the playlist's default IPTV app
+```
+
+**Apps that aren't installed are hidden.** On players connected with the Android TV (ADB) integration, the card asks the device which apps it has (cached for 6 hours) and hides the buttons for missing ones, both a style's default apps and your own `apps:` list. The IPTV app button always stays. When the list can't be read (device asleep, ADB off, other player types), every button is shown. Turn it off with `hide_missing_apps: false`. Leave `apps:` out to get each style's default buttons.
+
+**Services the card uses** (you can call them from automations and scripts too):
+```yaml
+action: iptv_manager.send_key
+data:
+  entity_id: media_player.living_room_onn_4k
+  key: DPAD_CENTER   # any Android key name: HOME, BACK, GUIDE, CHANNEL_UP, MEDIA_PLAY_PAUSE, 5, ...
+  hold: false        # true = long press (Android TV only), e.g. BACK -> last channel
+---
+action: iptv_manager.launch_app
+data:
+  entity_id: media_player.living_room_onn_4k
+  app: ar.tvplayer.tv   # leave out to open the default IPTV app
+```
+
+To preview the card without Home Assistant, open `dev/card_preview.html` in a browser.
+
+## Examples
+
+**Tune by name or number**
+```yaml
+action: iptv_manager.play_channel
+data:
+  entity_id: media_player.living_room_shield
+  channel: "ESPN"        # or 105
+```
+
+**Force a method for one call** (e.g. send the URL to Kodi even if auto picked something else)
+```yaml
+action: iptv_manager.play_channel
+data:
+  entity_id: media_player.kodi
+  channel: "BBC One"
+  group: "UK"
+  method: stream
+```
+
+**Use a different app for one call**
+```yaml
+action: iptv_manager.play_channel
+data:
+  entity_id: media_player.bedroom_firetv
+  channel: 105
+  app: org.videolan.vlc   # or "none" to skip opening an app
+```
+
+**Voice / Assist: "put on {channel}"**
+```yaml
+# configuration.yaml
+conversation:
+  intents:
+    PlayIPTVChannel:
+      - "(put on|watch|switch to) {channel}"
+
+intent_script:
+  PlayIPTVChannel:
+    action:
+      - action: iptv_manager.play_channel
+        data:
+          entity_id: media_player.living_room_shield
+          channel: "{{ channel }}"
+    speech:
+      text: "Switching to {{ channel }}"
+```
+(Add a wildcard `channel` slot under `lists:` in your custom sentences file.)
+
+**Search from a script**
+```yaml
+action: iptv_manager.search_channels
+data:
+  query: "sports hd"
+  limit: 10
+response_variable: found
+```
+The response leaves out stream URLs, because Xtream URLs include your password.
+
+**Dashboard card**
+```yaml
+type: entities
+entities:
+  - select.iptv_channel_group
+  - select.iptv_living_room_shield_channel
+  - button.iptv_living_room_shield_previous_channel
+  - button.iptv_living_room_shield_next_channel
+```
+
+## Notes
+
+- Xtream stream URLs follow `http://server:port/live/<user>/<pass>/<stream_id>.<ts|m3u8>`. Choose **HLS** for Chromecast and browsers, and **MPEG-TS** for Kodi/VLC.
+- Very large playlists (50k+ entries) are parsed off the event loop. Only counts are stored in entity attributes, so the recorder database stays small.
+- The plugin only knows what it played itself. If you change channels with the TV remote, the dropdown won't follow.
+- Debug logging:
+  ```yaml
+  logger:
+    logs:
+      custom_components.iptv_manager: debug
+  ```
+
+## Development
+
+Run these from the repository root (the `dev` folder isn't installed into Home Assistant):
+```
+python dev/test_models.py                                              # playlist parser tests, plain Python
+python dev/ascii_js.py custom_components/iptv_manager/frontend/iptv-remote-card.js   # keep the card ASCII-only
+python dev/make_icon.py custom_components/iptv_manager/brand           # redraw the brand images
+```
+
+When releasing, bump the version in `manifest.json`, `CARD_VERSION` in `const.py` and `CARD_VERSION` in the card, then publish a GitHub release tagged `vX.Y.Z`.

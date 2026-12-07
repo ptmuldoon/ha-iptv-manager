@@ -1,0 +1,910 @@
+/*
+ * IPTV Remote Card for Home Assistant (served by the IPTV Manager integration).
+ *
+ *   type: custom:iptv-remote-card
+ *   entity: media_player.onn_4k
+ *   style: auto | onn | onn_pro | firetv | streamer | appletv | shield | roku | classic
+ *
+ * Button layouts are modelled on common streaming-device remotes. Brand logos are
+ * not reproduced; app buttons are plain text pills you can configure.
+ */
+
+const CARD_VERSION = "1.0.0";
+
+/* --------------------------------------------------------------- buttons */
+const BUTTONS = {
+  POWER: { icon: "mdi:power", label: "Power", cls: "power" },
+  TV_INPUT: { icon: "mdi:import", label: "Input" },
+  ASSIST: { icon: "mdi:microphone", label: "Assistant", cls: "voice" },
+  SEARCH: { icon: "mdi:microphone", label: "Voice / search", cls: "voice" },
+  SETTINGS: { icon: "mdi:cog-outline", label: "Settings" },
+  BACK: { icon: "mdi:arrow-left", label: "Back (hold: long press)", hold: true },
+  HOME: { icon: "mdi:home-outline", label: "Home" },
+  MENU: { icon: "mdi:menu", label: "Menu" },
+  GUIDE: { icon: "mdi:television-guide", label: "Guide" },
+  INFO: { icon: "mdi:information-outline", label: "Info" },
+  BOOKMARK: { icon: "mdi:star-outline", label: "Favorite" },
+  VOLUME_MUTE: { icon: "mdi:volume-off", label: "Mute" },
+  MEDIA_REWIND: { icon: "mdi:rewind", label: "Rewind", repeat: true },
+  MEDIA_PLAY_PAUSE: { icon: "mdi:play-pause", label: "Play / pause" },
+  MEDIA_FAST_FORWARD: { icon: "mdi:fast-forward", label: "Fast forward", repeat: true },
+  CAPTIONS: { icon: "mdi:closed-caption-outline", label: "Captions" },
+  MEDIA_SKIP_BACKWARD: { icon: "mdi:replay", label: "Instant replay" },
+  // Single keys used by the "classic" grid style.
+  DPAD_UP: { icon: "mdi:chevron-up", label: "Up", repeat: true },
+  DPAD_DOWN: { icon: "mdi:chevron-down", label: "Down", repeat: true },
+  DPAD_LEFT: { icon: "mdi:chevron-left", label: "Left", repeat: true },
+  DPAD_RIGHT: { icon: "mdi:chevron-right", label: "Right", repeat: true },
+  DPAD_CENTER: { icon: "mdi:circle-outline", label: "OK" },
+  VOLUME_UP: { icon: "mdi:volume-plus", label: "Volume up", repeat: true },
+  VOLUME_DOWN: { icon: "mdi:volume-minus", label: "Volume down", repeat: true },
+  CHANNEL_UP: { icon: "mdi:chevron-double-up", label: "Channel / page up", repeat: true },
+  CHANNEL_DOWN: { icon: "mdi:chevron-double-down", label: "Channel / page down", repeat: true },
+};
+
+/* ------------------------------------------------------------------ skins
+ * Layout tokens: a key from BUTTONS, null (spacer), or a widget:
+ *   DPAD, VOLUME (rocker), CHANNEL (rocker), PLAYBACK (rewind/play/ff row), APPS
+ * Inside a row, an array of keys stacks them vertically.
+ * Optional skin fields: icons (key -> mdi icon override), ok_label (D-pad centre text,
+ * default "OK"), plain_volume (volume rocker without the VOL label).
+ */
+const SKINS = {
+  onn: {
+    label: "onn 4K",
+    vars: {
+      "--body": "linear-gradient(180deg,#2b2b2e 0%,#18181a 100%)",
+      "--edge": "#0c0c0d",
+      "--btn": "#232325",
+      "--btn-fg": "#ededed",
+      "--ring": "#1d1d1f",
+      "--ring-fg": "#d8d8d8",
+      "--center": "#2c2c2f",
+      "--app": "#2a2a2d",
+      "--app-fg": "#f1f1f1",
+      "--voice": "#8ab4f8",
+      "--w": "196px",
+      "--radius": "98px 98px 90px 90px / 80px 80px 70px 70px",
+      "--dpad": "160px",
+    },
+    layout: [
+      ["POWER", null, "TV_INPUT"],
+      ["ASSIST", null, "SETTINGS"],
+      "DPAD",
+      ["BACK", "HOME", "GUIDE"],
+      ["VOLUME", "VOLUME_MUTE", "CHANNEL"],
+      "APPS",
+    ],
+    apps: [
+      { name: "IPTV" },
+      { name: "YouTube", app: "com.google.android.youtube.tv" },
+      { name: "Netflix", app: "com.netflix.ninja" },
+      { name: "Prime Video", app: "com.amazon.amazonvideo.livingroom" },
+    ],
+  },
+  // onn 4K Pro (2024, backlit remote). Confirmed by reviews: star button top right
+  // (replaces the older input button), Back/Home under the D-pad with Guide right of
+  // Home, a large blue "Free TV" button between the D-pad and the volume keys, mute,
+  // channel, backlit keys, app keys for YouTube, Netflix, Disney+ and Paramount+.
+  // Inferred from the older onn remote it is based on: power top left, voice and
+  // settings on the second row.
+  onn_pro: {
+    label: "onn 4K Pro",
+    vars: {
+      "--body": "linear-gradient(180deg,#262628 0%,#141415 100%)",
+      "--edge": "#0a0a0b",
+      "--btn": "#1f1f21",
+      "--btn-fg": "#f5f7ff",
+      "--ring": "#1b1b1d",
+      "--ring-fg": "#e9ecf5",
+      "--center": "#28282b",
+      "--app": "#232326",
+      "--app-fg": "#f5f7ff",
+      "--voice": "#8ab4f8",
+      "--big": "linear-gradient(180deg,#2f7cf6 0%,#1a5fd6 100%)",
+      "--big-fg": "#ffffff",
+      "--glow": "0 0 4px rgba(190,210,255,.55)",
+      "--w": "198px",
+      "--radius": "99px 99px 92px 92px / 78px 78px 70px 70px",
+      "--dpad": "160px",
+    },
+    layout: [
+      ["POWER", null, "STAR"],
+      ["ASSIST", null, "SETTINGS"],
+      "DPAD",
+      ["BACK", "HOME", "GUIDE"],
+      "BIG",
+      ["VOLUME", "VOLUME_MUTE", "CHANNEL"],
+      "APPS",
+    ],
+    apps: [
+      { name: "YouTube", app: "com.google.android.youtube.tv" },
+      { name: "Netflix", app: "com.netflix.ninja" },
+      { name: "Disney+", app: "com.disney.disneyplus" },
+      { name: "Paramount+", app: "com.cbs.ott" },
+    ],
+    star: { key: "TV_INPUT", label: "Star (input)" },
+    big: { name: "IPTV" },
+  },
+  firetv: {
+    label: "Fire TV",
+    vars: {
+      "--body": "linear-gradient(180deg,#2a2a2b 0%,#1b1b1c 100%)",
+      "--edge": "#0e0e0f",
+      "--btn": "#2b2b2c",
+      "--btn-fg": "#e6e6e6",
+      "--ring": "#202021",
+      "--ring-fg": "#cfcfcf",
+      "--center": "#2d2d2e",
+      "--app": "#303032",
+      "--app-fg": "#f4f4f4",
+      "--voice": "#36c2f0",
+      "--w": "176px",
+      "--radius": "88px / 70px",
+      "--dpad": "150px",
+    },
+    layout: [
+      ["SEARCH", null, "POWER"],
+      "DPAD",
+      ["BACK", "HOME", "MENU"],
+      "PLAYBACK",
+      ["VOLUME", "VOLUME_MUTE", "CHANNEL"],
+      ["GUIDE", "SETTINGS"],
+      "APPS",
+    ],
+    apps: [
+      { name: "IPTV" },
+      { name: "Netflix", app: "com.netflix.ninja" },
+      { name: "YouTube", app: "com.amazon.firetv.youtube" },
+    ],
+  },
+  // Apple TV 4K Siri Remote (2021 and later, silver aluminium): power top right, a
+  // black clickpad, Back and TV keys under it, then Play/Pause above Mute on the left
+  // beside a tall volume pill on the right. Siri is on the side, so it isn't drawn.
+  // App pills are added at the bottom like the other styles (the real remote has none).
+  appletv: {
+    label: "Apple TV 4K",
+    vars: {
+      "--body": "linear-gradient(90deg,#c4c6c9 0%,#e9ebed 38%,#f3f4f5 50%,#dcdee1 72%,#c7c9cc 100%)",
+      "--edge": "#a7a9ad",
+      "--btn": "#1d1d1f",
+      "--btn-fg": "#f5f5f7",
+      "--ring": "#1d1d1f",
+      "--ring-fg": "#8e8e93",
+      "--center": "#1d1d1f",
+      "--app": "#1d1d1f",
+      "--app-fg": "#f5f5f7",
+      "--voice": "#0a84ff",
+      "--power": "#f5f5f7",
+      "--w": "164px",
+      "--radius": "34px",
+      "--dpad": "136px",
+    },
+    ok_label: "",
+    plain_volume: true,
+    icons: { BACK: "mdi:chevron-left", HOME: "mdi:television", VOLUME_MUTE: "mdi:volume-mute" },
+    layout: [
+      [null, null, "POWER"],
+      "DPAD",
+      ["BACK", "HOME"],
+      [["MEDIA_PLAY_PAUSE", "VOLUME_MUTE"], "VOLUME"],
+      "APPS",
+    ],
+    apps: [
+      { name: "IPTV" },
+      { name: "YouTube", app: "com.google.android.youtube.tv" },
+      { name: "Netflix", app: "com.netflix.ninja" },
+      { name: "Prime Video", app: "com.amazon.amazonvideo.livingroom" },
+    ],
+  },
+  // NVIDIA SHIELD remote (2019, ships with the SHIELD TV Pro): black, backlit keys.
+  // From NVIDIA's "Know your SHIELD TV" guide: Power and Settings (remappable, a
+  // menu icon) on the first row, the navigation ring with Select in the middle,
+  // Back and Home, then Fast-forward / Play-pause / Rewind down the left and Voice /
+  // Volume up / Volume down down the right, and an oval Netflix key at the bottom.
+  // The IPTV/YouTube pills under it are extras, like on the other styles.
+  shield: {
+    label: "NVIDIA SHIELD",
+    vars: {
+      "--body": "linear-gradient(90deg,#141414 0%,#232323 50%,#151515 100%)",
+      "--edge": "#050505",
+      "--btn": "#1e1e1e",
+      "--btn-fg": "#f2f2f2",
+      "--ring": "#1b1b1b",
+      "--ring-fg": "#d0d0d0",
+      "--center": "#242424",
+      "--app": "#262626",
+      "--app-fg": "#f2f2f2",
+      "--voice": "#76b900",
+      "--power": "#f2f2f2",
+      "--big": "linear-gradient(180deg,#2b2b2b 0%,#1f1f1f 100%)",
+      "--big-fg": "#f2f2f2",
+      "--glow": "0 0 4px rgba(255,255,255,.45)",
+      "--w": "168px",
+      "--radius": "30px",
+      "--dpad": "140px",
+    },
+    ok_label: "",
+    plain_volume: true,
+    icons: { SETTINGS: "mdi:menu" },
+    layout: [
+      ["POWER", null, "SETTINGS"],
+      "DPAD",
+      ["BACK", "HOME"],
+      [["MEDIA_FAST_FORWARD", "MEDIA_PLAY_PAUSE", "MEDIA_REWIND"], ["ASSIST", "VOLUME"]],
+      "BIG",
+      "APPS",
+    ],
+    big: { name: "Netflix", app: "com.netflix.ninja" },
+    apps: [
+      { name: "IPTV" },
+      { name: "YouTube", app: "com.google.android.youtube.tv" },
+    ],
+  },
+  // Roku Voice Remote: black body, the purple D-pad and OK, Back and Home above it,
+  // Instant replay / voice / options (*) under it, then rewind, play-pause and fast
+  // forward, and app shortcut keys at the bottom (plain pills here). Volume and mute
+  // sit on the real remote's side; here they're a row above the apps.
+  roku: {
+    label: "Roku",
+    vars: {
+      "--body": "linear-gradient(180deg,#262626 0%,#161616 100%)",
+      "--edge": "#070707",
+      "--btn": "#1f1f1f",
+      "--btn-fg": "#f0f0f0",
+      "--ring": "linear-gradient(180deg,#7b45ad 0%,#5b2c8a 100%)",
+      "--ring-fg": "#ffffff",
+      "--center": "#6c3c97",
+      "--app": "#2a2a2a",
+      "--app-fg": "#f0f0f0",
+      "--voice": "#b48be3",
+      "--power": "#f0f0f0",
+      "--w": "176px",
+      "--radius": "44px 44px 52px 52px",
+      "--dpad": "146px",
+    },
+    icons: { BACK: "mdi:arrow-left", HOME: "mdi:home", MENU: "mdi:asterisk" },
+    layout: [
+      [null, null, "POWER"],
+      ["BACK", null, "HOME"],
+      "DPAD",
+      ["MEDIA_SKIP_BACKWARD", "SEARCH", "MENU"],
+      "PLAYBACK",
+      ["VOLUME_DOWN", "VOLUME_MUTE", "VOLUME_UP"],
+      "APPS",
+    ],
+    apps: [
+      { name: "IPTV" },
+      { name: "YouTube", app: "com.google.android.youtube.tv" },
+      { name: "Netflix", app: "com.netflix.ninja" },
+      { name: "Prime Video", app: "com.amazon.amazonvideo.livingroom" },
+    ],
+  },
+  // Not modelled on a device: a full-width grid of rounded, icon-only buttons in the
+  // dashboard's own colours (matches Bubble Card buttons). A cell that is an array
+  // stacks its keys vertically.
+  classic: {
+    label: "Classic grid",
+    grid: true,
+    vars: {
+      "--g-btn": "var(--bubble-button-background-color, var(--bubble-main-background-color, var(--secondary-background-color)))",
+      "--g-fg": "var(--primary-text-color)",
+      "--g-app": "rgb(60,60,70)",
+      "--g-app-fg": "#ffffff",
+      "--g-accent": "var(--primary-color)",
+      "--g-h": "52px",
+      "--g-r": "26px",
+    },
+    layout: [
+      ["BACK", "DPAD_UP", "HOME"],
+      ["DPAD_LEFT", "DPAD_CENTER", "DPAD_RIGHT"],
+      [["VOLUME_UP", "VOLUME_DOWN"], ["DPAD_DOWN", "VOLUME_MUTE"], ["CHANNEL_UP", "CHANNEL_DOWN"]],
+      ["MEDIA_REWIND", "MEDIA_PLAY_PAUSE", "MEDIA_FAST_FORWARD"],
+      "APPS",
+    ],
+    apps: [
+      { name: "IPTV" },
+      { name: "YouTube", app: "com.google.android.youtube.tv", icon: "mdi:youtube" },
+      { name: "Netflix", app: "com.netflix.ninja", icon: "mdi:netflix" },
+      { name: "Prime Video", app: "com.amazon.amazonvideo.livingroom", icon: "mdi:play-box" },
+    ],
+  },
+  streamer: {
+    label: "Google TV Streamer",
+    vars: {
+      "--body": "linear-gradient(180deg,#f3f2ee 0%,#e4e2dc 100%)",
+      "--edge": "#c9c6be",
+      "--btn": "#fbfaf7",
+      "--btn-fg": "#3c3b39",
+      "--ring": "#e9e7e1",
+      "--ring-fg": "#56544f",
+      "--center": "#f7f6f2",
+      "--app": "#fbfaf7",
+      "--app-fg": "#2f2e2c",
+      "--voice": "#1a73e8",
+      "--power": "#3c3b39",
+      "--w": "190px",
+      "--radius": "95px / 64px",
+      "--dpad": "158px",
+    },
+    layout: [
+      "DPAD",
+      ["BACK", null, "HOME"],
+      ["ASSIST", null, "VOLUME_MUTE"],
+      ["VOLUME", "BOOKMARK", "CHANNEL"],
+      "APPS",
+      ["TV_INPUT", null, "POWER"],
+    ],
+    apps: [
+      { name: "IPTV" },
+      { name: "YouTube", app: "com.google.android.youtube.tv" },
+      { name: "Netflix", app: "com.netflix.ninja" },
+    ],
+  },
+};
+
+const CSS = `
+:host { display: block; }
+ha-card { overflow: hidden; }
+.wrap { display: flex; flex-wrap: wrap; gap: 20px; justify-content: center; align-items: flex-start; padding: 18px 12px; }
+.title { width: 100%; text-align: center; font-weight: 500; font-size: 1.05rem; color: var(--primary-text-color); margin: -4px 0 -6px; }
+
+/* remote body */
+.remote {
+  width: var(--w); box-sizing: border-box; padding: 26px 18px 30px;
+  border-radius: var(--radius); background: var(--body);
+  box-shadow: 0 0 0 1px var(--edge), 0 14px 30px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.10), inset 0 -2px 6px rgba(0,0,0,.25);
+  display: flex; flex-direction: column; align-items: center; gap: 14px; color: var(--btn-fg);
+}
+.row { display: flex; width: 100%; justify-content: space-between; align-items: center; }
+.row.n2 { justify-content: space-evenly; }
+.spacer { width: 40px; height: 40px; }
+button { font: inherit; -webkit-tap-highlight-color: transparent; touch-action: manipulation; user-select: none; -webkit-user-select: none; cursor: pointer; }
+.btn {
+  width: 40px; height: 40px; border-radius: 50%; border: none; padding: 0;
+  background: var(--btn); color: var(--btn-fg); display: grid; place-items: center;
+  box-shadow: 0 2px 3px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.08);
+  transition: transform .06s ease, filter .06s ease;
+}
+.btn ha-icon { --mdc-icon-size: 20px; }
+.btn.power ha-icon { color: var(--power, #e5484d); }
+.btn.voice ha-icon { color: var(--voice); }
+.pressed, .btn:active { transform: scale(.93); filter: brightness(1.3); }
+:focus-visible { outline: 2px solid var(--voice); outline-offset: 2px; }
+
+/* d-pad */
+.dpad { position: relative; width: var(--dpad); height: var(--dpad); border-radius: 50%;
+  background: var(--ring); box-shadow: 0 3px 6px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.08); }
+.dpad .dir { position: absolute; width: 34%; height: 34%; border: none; background: transparent; color: var(--ring-fg);
+  display: grid; place-items: center; border-radius: 50%; }
+.dpad .dir ha-icon { --mdc-icon-size: 22px; opacity: .75; }
+.dpad .dir.pressed { background: rgba(127,127,127,.18); transform: none; filter: none; }
+.dpad .up { top: 1%; left: 33%; } .dpad .down { bottom: 1%; left: 33%; }
+.dpad .left { left: 1%; top: 33%; } .dpad .right { right: 1%; top: 33%; }
+.dpad .ok { position: absolute; inset: 28%; border-radius: 50%; border: none; background: var(--center); color: var(--ring-fg);
+  box-shadow: 0 2px 5px rgba(0,0,0,.4), inset 0 1px 0 rgba(255,255,255,.1); font-size: 11px; letter-spacing: .08em; font-weight: 600; }
+
+/* rockers */
+.rocker { width: 40px; height: 96px; border-radius: 20px; background: var(--btn); display: flex; flex-direction: column;
+  overflow: hidden; box-shadow: 0 2px 3px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.08); }
+.rocker button { flex: 1; border: none; background: transparent; color: var(--btn-fg); display: grid; place-items: center; padding: 0; }
+.rocker button ha-icon { --mdc-icon-size: 18px; }
+.rocker button.pressed { background: rgba(127,127,127,.22); transform: none; }
+.rocker .lbl { font-size: 9px; letter-spacing: .1em; text-align: center; opacity: .6; line-height: 1; }
+
+/* stacked keys (a column inside a row) */
+.stack { display: flex; flex-direction: column; gap: 14px; }
+
+/* Apple TV clickpad: one glass surface with a faint inner circle, no OK text */
+.remote.appletv .dpad { box-shadow: 0 2px 4px rgba(0,0,0,.35), inset 0 0 0 1px rgba(255,255,255,.06); }
+.remote.appletv .dpad .ok { box-shadow: inset 0 0 0 1px rgba(255,255,255,.14); }
+.remote.appletv .dpad .dir ha-icon { --mdc-icon-size: 18px; opacity: .55; }
+.remote.appletv .btn, .remote.appletv .rocker { box-shadow: 0 1px 2px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.06); }
+
+/* Roku: white arrows on the purple pad, a bold OK */
+.remote.roku .dpad .dir ha-icon { opacity: .95; }
+.remote.roku .dpad .ok { color: #fff; font-size: 13px; box-shadow: 0 2px 5px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.18); }
+
+/* SHIELD: the Netflix key is a short oval, not a full-width pill */
+.remote.shield .big { width: 64%; height: 32px; border-radius: 16px; font-size: 12px; }
+
+/* playback row */
+.row.playback .btn { width: 36px; height: 36px; }
+
+/* apps */
+.apps { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; width: 100%; }
+.app { height: 30px; border-radius: 15px; border: none; background: var(--app); color: var(--app-fg);
+  font-size: 11px; font-weight: 600; letter-spacing: .03em; padding: 0 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  box-shadow: 0 2px 3px rgba(0,0,0,.3), inset 0 1px 0 rgba(255,255,255,.08); }
+.app.iptv { box-shadow: 0 0 0 1.5px var(--voice), 0 2px 3px rgba(0,0,0,.3); }
+.app.pressed { transform: scale(.96); filter: brightness(1.25); }
+
+/* big pill button (onn 4K Pro "Free TV" position) */
+.big { width: 100%; height: 38px; border-radius: 19px; border: none; background: var(--big); color: var(--big-fg);
+  font-size: 13px; font-weight: 700; letter-spacing: .04em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  box-shadow: 0 3px 6px rgba(0,0,0,.4), inset 0 1px 0 rgba(255,255,255,.25); }
+.big.pressed { transform: scale(.97); filter: brightness(1.15); }
+
+/* backlit keys */
+.remote.lit ha-icon { filter: drop-shadow(0 0 3px rgba(190,210,255,.6)); }
+.remote.lit .app, .remote.lit .ok, .remote.lit .lbl { text-shadow: var(--glow); }
+
+/* playlist picker (only when the player is in more than one playlist) */
+.plbar { width: 100%; display: flex; align-items: center; justify-content: center; gap: 8px; color: var(--primary-text-color); }
+.plbar ha-icon { --mdc-icon-size: 20px; color: var(--secondary-text-color); }
+.plbar select { height: 36px; min-width: 180px; max-width: 100%; border-radius: 10px; border: 1px solid var(--divider-color);
+  background: var(--card-background-color); color: var(--primary-text-color); padding: 0 10px; font: inherit; }
+
+/* classic grid style */
+.classic { flex: 1 1 260px; max-width: 420px; display: flex; flex-direction: column; gap: 10px; }
+.grow { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.gstack { display: flex; flex-direction: column; gap: 10px; }
+.gbtn { height: var(--g-h); border-radius: var(--g-r); border: none; padding: 0; background: var(--g-btn); color: var(--g-fg);
+  display: grid; place-items: center; transition: transform .06s ease, filter .06s ease; }
+.gbtn ha-icon { --mdc-icon-size: 24px; }
+.gbtn.pressed { transform: scale(.96); filter: brightness(1.3); }
+.gapps { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 6px; }
+.gapp { height: var(--g-h); border-radius: var(--g-r); border: none; background: var(--g-app); color: var(--g-app-fg);
+  display: flex; align-items: center; gap: 10px; padding: 0 16px; font-size: 14px; font-weight: 500; text-align: left; min-width: 0; }
+.gapp span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gapp ha-icon { --mdc-icon-size: 22px; flex: none; }
+.gapp.iptv { box-shadow: inset 0 0 0 2px var(--g-accent); }
+.gapp.pressed { transform: scale(.97); filter: brightness(1.25); }
+
+/* IPTV panel */
+.panel { flex: 1 1 230px; max-width: 320px; display: flex; flex-direction: column; gap: 14px; }
+.now { display: flex; gap: 12px; align-items: center; min-height: 52px; padding: 8px 10px; border-radius: 12px;
+  background: var(--secondary-background-color); }
+.now img { width: 48px; height: 36px; object-fit: contain; border-radius: 4px; background: rgba(0,0,0,.08); }
+.now .ph { width: 48px; height: 36px; display: grid; place-items: center; color: var(--secondary-text-color); }
+.now .t { font-weight: 500; color: var(--primary-text-color); line-height: 1.2; }
+.now .s { font-size: .82rem; color: var(--secondary-text-color); }
+.entry { height: 40px; border-radius: 10px; display: grid; place-items: center; font-size: 1.4rem; font-variant-numeric: tabular-nums;
+  letter-spacing: .15em; background: var(--secondary-background-color); color: var(--primary-text-color); }
+.entry.empty { font-size: .9rem; letter-spacing: normal; color: var(--secondary-text-color); }
+.pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.pad button { height: 42px; border-radius: 10px; border: 1px solid var(--divider-color); background: var(--card-background-color);
+  color: var(--primary-text-color); font-size: 1.1rem; font-variant-numeric: tabular-nums; }
+.pad button.go { background: var(--primary-color); color: var(--text-primary-color, #fff); border-color: transparent; }
+.pad button.pressed { filter: brightness(.9); transform: scale(.97); }
+.search input { width: 100%; box-sizing: border-box; height: 38px; border-radius: 10px; border: 1px solid var(--divider-color);
+  padding: 0 12px; background: var(--card-background-color); color: var(--primary-text-color); font: inherit; }
+.results { max-height: 230px; overflow-y: auto; margin-top: 6px; display: flex; flex-direction: column; }
+.results button { display: flex; align-items: center; gap: 10px; text-align: left; border: none; background: transparent;
+  color: var(--primary-text-color); padding: 6px 4px; border-radius: 8px; }
+.results button:hover { background: var(--secondary-background-color); }
+.results img, .results .ph { width: 32px; height: 24px; object-fit: contain; flex: none; color: var(--secondary-text-color); }
+.results .num { color: var(--secondary-text-color); font-variant-numeric: tabular-nums; min-width: 2.5em; }
+.results .grp { margin-left: auto; font-size: .75rem; color: var(--secondary-text-color); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40%; }
+.muted { color: var(--secondary-text-color); font-size: .85rem; padding: 4px; }
+`;
+
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+class IPTVRemoteCard extends HTMLElement {
+  setConfig(config) {
+    if (!config || !config.entity) throw new Error("Set 'entity' to a media player");
+    if (config.style && config.style !== "auto" && !SKINS[config.style]) {
+      throw new Error(`Unknown style '${config.style}'. Use auto, ${Object.keys(SKINS).join(", ")}`);
+    }
+    this._config = { show_now_playing: true, show_numpad: true, show_search: true, show_playlist_picker: true, ...config };
+    this._rendered = false;
+    if (this._hass) this._render();
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    if (!this._config) return;
+    // Re-draw when the TV's IPTV app changes (so the big button / IPTV button show
+    // the new app's name), or when its playlists or active playlist change.
+    const a = this._linkedSelect()?.attributes || {};
+    const appName = a.iptv_app_name || null;
+    const playlists = `${a.playlist_id || ""}|${(a.playlists || []).map((p) => `${p.id}:${p.name}`).join(",")}`;
+    if (!this._rendered || appName !== this._appName || playlists !== this._playlists) {
+      this._appName = appName;
+      this._playlists = playlists;
+      this._render();
+    }
+    this._updateNowPlaying();
+  }
+
+  /** Open an app; with no package, the playlist's default IPTV app. */
+  _launch(app) {
+    return this._call("launch_app", app ? { app } : this._playlistData({}));
+  }
+
+  getCardSize() { return 9; }
+  getGridOptions() { return { columns: 12, min_columns: 6 }; }
+
+  static getConfigForm() {
+    return {
+      schema: [
+        { name: "entity", required: true, selector: { entity: { domain: "media_player" } } },
+        {
+          name: "style",
+          selector: {
+            select: {
+              mode: "dropdown",
+              options: [
+                { value: "auto", label: "Auto (match the device)" },
+                { value: "onn", label: "onn 4K" },
+                { value: "onn_pro", label: "onn 4K Pro" },
+                { value: "firetv", label: "Fire TV Stick" },
+                { value: "streamer", label: "Google TV Streamer" },
+                { value: "appletv", label: "Apple TV 4K (Siri Remote)" },
+                { value: "shield", label: "NVIDIA SHIELD" },
+                { value: "roku", label: "Roku" },
+                { value: "classic", label: "Classic grid (Bubble style)" },
+              ],
+            },
+          },
+        },
+        { name: "name", selector: { text: {} } },
+        { name: "show_numpad", selector: { boolean: {} } },
+        { name: "show_now_playing", selector: { boolean: {} } },
+        { name: "show_search", selector: { boolean: {} } },
+        { name: "show_playlist_picker", selector: { boolean: {} } },
+        { name: "hide_missing_apps", selector: { boolean: {} } },
+      ],
+      computeLabel: (s) =>
+        ({ entity: "Media player", style: "Remote style", name: "Title", show_now_playing: "Show now playing", show_numpad: "Show channel number pad", show_search: "Show channel search", show_playlist_picker: "Show playlist picker (players in several playlists)", hide_missing_apps: "Hide app buttons for apps that aren't installed (ADB players)" }[s.name]),
+    };
+  }
+
+  static getStubConfig(hass) {
+    const linked = Object.values(hass.states).find((s) => s.entity_id.startsWith("select.") && s.attributes.media_player && "channel_name" in s.attributes);
+    const any = Object.keys(hass.states).find((e) => e.startsWith("media_player."));
+    return { entity: linked ? linked.attributes.media_player : any || "media_player.example", style: "auto" };
+  }
+
+  /* ----------------------------------------------------------- helpers */
+  _skinName() {
+    const style = this._config.style;
+    if (style && style !== "auto") return style;
+    const ent = this._hass.entities?.[this._config.entity];
+    const dev = ent?.device_id ? this._hass.devices?.[ent.device_id] : undefined;
+    const text = `${dev?.manufacturer || ""} ${dev?.model || ""} ${dev?.name || ""} ${this._config.entity}`.toLowerCase();
+    if (/amazon|fire ?tv|firestick|aft/.test(text)) return "firetv";
+    if (/streamer/.test(text)) return "streamer";
+    if (/apple/.test(text)) return "appletv";
+    if (/nvidia|shield/.test(text)) return "shield";
+    if (/roku/.test(text)) return "roku";
+    if (/4k ?pro|onn.*pro/.test(text)) return "onn_pro";
+    return "onn";
+  }
+
+  /** The player's channel selects, one per playlist it's in. */
+  /** The TV's IPTV channel select (its attributes describe the TV for the card). */
+  _linkedSelects() {
+    return Object.values(this._hass.states).filter(
+      (s) => s.entity_id.startsWith("select.") && s.attributes.media_player === this._config.entity && "channel_name" in s.attributes
+    );
+  }
+
+  /** The active playlist's channel select (its data drives search, number pad, now playing). */
+  _linkedSelect() {
+    const all = this._linkedSelects();
+    return all.find((s) => Array.isArray(s.attributes.playlists)) || all[0];
+  }
+
+  _haptic(type = "light") {
+    this.dispatchEvent(new CustomEvent("haptic", { detail: type, bubbles: true, composed: true }));
+  }
+
+  _toast(message) {
+    this.dispatchEvent(new CustomEvent("hass-notification", { detail: { message }, bubbles: true, composed: true }));
+  }
+
+  async _call(service, data = {}) {
+    try {
+      await this._hass.callService("iptv_manager", service, { entity_id: this._config.entity, ...data });
+    } catch (err) {
+      this._toast(err?.message || String(err));
+    }
+  }
+
+  _key(key, hold = false) { return this._call("send_key", hold ? { key, hold: true } : { key }); }
+
+  /** Press handling with hold-to-repeat and keyboard support. */
+  _bind(el, fn, repeat = false) {
+    let delay, interval;
+    const stop = () => { clearTimeout(delay); clearInterval(interval); el.classList.remove("pressed"); };
+    el.addEventListener("pointerdown", (ev) => {
+      if (ev.button !== undefined && ev.button !== 0) return;
+      ev.preventDefault();
+      el.setPointerCapture?.(ev.pointerId);
+      el.classList.add("pressed");
+      this._haptic();
+      fn();
+      if (repeat) delay = setTimeout(() => (interval = setInterval(fn, 220)), 450);
+    });
+    ["pointerup", "pointercancel", "lostpointercapture"].forEach((t) => el.addEventListener(t, stop));
+    el.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); fn(); }
+    });
+  }
+
+  /** Tap = normal press on release; hold past HOLD_MS = long press (sent once). */
+  _bindHold(el, fn) {
+    const HOLD_MS = 500;
+    let timer = null;
+    const reset = () => { clearTimeout(timer); timer = null; el.classList.remove("pressed"); };
+    el.addEventListener("pointerdown", (ev) => {
+      if (ev.button !== undefined && ev.button !== 0) return;
+      ev.preventDefault();
+      el.setPointerCapture?.(ev.pointerId);
+      el.classList.add("pressed");
+      this._haptic();
+      clearTimeout(timer);
+      timer = setTimeout(() => { timer = null; this._haptic("medium"); fn(true); }, HOLD_MS);
+    });
+    el.addEventListener("pointerup", () => { if (timer) fn(false); reset(); });
+    ["pointercancel", "lostpointercapture"].forEach((t) => el.addEventListener(t, reset));
+    el.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); fn(false); }
+    });
+  }
+
+  /* ------------------------------------------------------------ render */
+  /** Fetch the player's installed packages once (retry after 5 min if unknown). */
+  _loadInstalled() {
+    const entity = this._config.entity;
+    if (this._config.hide_missing_apps === false || !this._hass?.callWS || this._installedPending) return;
+    const fresh = this._installedFor === entity && (this._installed || Date.now() - this._installedAt < 300000);
+    if (fresh) return;
+    this._installedPending = true;
+    this._hass
+      .callWS({ type: "iptv_manager/installed_apps", entity_id: entity })
+      .then((res) => (Array.isArray(res?.packages) ? new Set(res.packages) : null))
+      .catch(() => null)
+      .then((installed) => {
+        const changed = this._installedFor !== entity || String([...(installed || [])]) !== String([...(this._installed || [])]);
+        this._installed = installed;
+        this._installedFor = entity;
+        this._installedAt = Date.now();
+        this._installedPending = false;
+        if (changed && this._rendered) this._render();
+      });
+  }
+
+  _render() {
+    const skinName = this._skinName();
+    const skin = SKINS[skinName];
+    const root = this.shadowRoot || this.attachShadow({ mode: "open" });
+    const vars = Object.entries(skin.vars).map(([k, v]) => `${k}:${v}`).join(";");
+    const sel = this._linkedSelect();
+    const iptvName = sel?.attributes.iptv_app_name || "IPTV";
+    // Hide buttons for apps that aren't on the device (ADB players report their
+    // packages; when the list is unknown every button is shown).
+    this._loadInstalled();
+    const installed = this._config.hide_missing_apps !== false ? this._installed : null;
+    // The IPTV app (e.g. TvLok) is hidden too when the device doesn't have it (a Roku).
+    const iptvApp = sel?.attributes.iptv_app && sel.attributes.iptv_app !== "none" ? sel.attributes.iptv_app : null;
+    const apps = (this._config.apps || skin.apps)
+      .map((a) => (a.app ? a : { ...a, name: a.name === "IPTV" ? iptvName : a.name, iptv: true }))
+      .filter((a) => !installed || installed.has(a.iptv ? iptvApp || "" : a.app) || (a.iptv && !iptvApp));
+
+    // Configurable buttons: { key: "TV_INPUT" } sends a key, { app: "pkg" } opens an
+    // app, {} opens the playlist's default IPTV app.
+    const star = this._config.star || skin.star || { key: "BOOKMARK" };
+    const big = this._config.big_button || skin.big || {};
+    const bigLabel = big.name && big.name !== "IPTV" ? big.name : iptvName;
+    this._actions = { star, big };
+
+    const btn = (key) => {
+      if (key === null) return `<span class="spacer"></span>`;
+      if (Array.isArray(key)) return `<div class="stack">${key.map(btn).join("")}</div>`;
+      if (key === "STAR") {
+        const label = esc(star.label || star.name || "Star");
+        return `<button class="btn" data-action="star" title="${label}" aria-label="${label}"><ha-icon icon="mdi:star-outline"></ha-icon></button>`;
+      }
+      if (key === "VOLUME") return this._rocker(skin.plain_volume ? "" : "VOL", "VOLUME_UP", "VOLUME_DOWN", "mdi:plus", "mdi:minus");
+      if (key === "CHANNEL") return this._rocker("CH", "CHANNEL_UP", "CHANNEL_DOWN", "mdi:chevron-up", "mdi:chevron-down");
+      const b = BUTTONS[key];
+      return `<button class="btn ${b.cls || ""}" data-key="${key}" ${b.repeat ? "data-repeat" : ""} ${b.hold ? "data-hold" : ""} title="${b.label}" aria-label="${b.label}"><ha-icon icon="${skin.icons?.[key] || b.icon}"></ha-icon></button>`;
+    };
+
+    const body = skin.grid ? this._gridBody(skin, apps) : skin.layout.map((item) => {
+      if (item === "DPAD") {
+        return `<div class="dpad">
+          <button class="dir up" data-key="DPAD_UP" data-repeat aria-label="Up"><ha-icon icon="mdi:chevron-up"></ha-icon></button>
+          <button class="dir left" data-key="DPAD_LEFT" data-repeat aria-label="Left"><ha-icon icon="mdi:chevron-left"></ha-icon></button>
+          <button class="dir right" data-key="DPAD_RIGHT" data-repeat aria-label="Right"><ha-icon icon="mdi:chevron-right"></ha-icon></button>
+          <button class="dir down" data-key="DPAD_DOWN" data-repeat aria-label="Down"><ha-icon icon="mdi:chevron-down"></ha-icon></button>
+          <button class="ok" data-key="DPAD_CENTER" aria-label="OK">${esc(skin.ok_label ?? "OK")}</button>
+        </div>`;
+      }
+      if (item === "BIG" && installed && !installed.has(big.app || iptvApp || "") && (big.app || iptvApp)) return "";
+      if (item === "BIG") return `<button class="big" data-action="big" title="${esc(bigLabel)}">${esc(bigLabel)}</button>`;
+      if (item === "PLAYBACK") return `<div class="row playback">${["MEDIA_REWIND", "MEDIA_PLAY_PAUSE", "MEDIA_FAST_FORWARD"].map(btn).join("")}</div>`;
+      if (item === "APPS") {
+        return `<div class="apps">${apps
+          .map((a, i) => `<button class="app ${a.iptv ? "iptv" : ""}" data-app="${i}" title="Open ${esc(a.name)}">${esc(a.name)}</button>`)
+          .join("")}</div>`;
+      }
+      return `<div class="row ${item.length === 2 ? "n2" : ""}">${item.map(btn).join("")}</div>`;
+    }).join("");
+
+    const title = this._config.name ?? "";
+    const pad = this._config.show_numpad
+      ? `<div class="entry empty">Enter channel number</div>
+         <div class="pad">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `<button data-digit="${n}">${n}</button>`).join("")}
+           <button data-digit="del" aria-label="Delete"><ha-icon icon="mdi:backspace-outline"></ha-icon></button>
+           <button data-digit="0">0</button>
+           <button data-digit="go" class="go" aria-label="Tune"><ha-icon icon="mdi:check"></ha-icon></button></div>`
+      : "";
+    const now = this._config.show_now_playing ? `<div class="now"></div>` : "";
+    const search = this._config.show_search
+      ? `<div class="search"><input type="search" placeholder="Search channels\u2026" aria-label="Search channels"><div class="results"></div></div>`
+      : "";
+
+    const lists = sel?.attributes.playlists || [];
+    const picker = this._config.show_playlist_picker !== false && lists.length > 1
+      ? `<label class="plbar"><ha-icon icon="mdi:playlist-play"></ha-icon><select aria-label="Playlist">${lists
+          .map((p) => `<option value="${esc(p.id)}" ${p.id === sel.attributes.playlist_id ? "selected" : ""}>${esc(p.name || "Playlist")}</option>`)
+          .join("")}</select></label>`
+      : "";
+
+    root.innerHTML = `<style>${CSS}</style>
+      <ha-card>
+        <div class="wrap">
+          ${title ? `<div class="title">${esc(title)}</div>` : ""}
+          ${picker}
+          <div class="${skin.grid ? "classic" : `remote ${skinName} ${skin.vars["--glow"] ? "lit" : ""}`}" style="${vars}" aria-label="${skin.label} remote">${body}</div>
+          ${now || pad || search ? `<div class="panel">${now}${pad}${search}</div>` : ""}
+        </div>
+      </ha-card>`;
+
+    root.querySelectorAll("[data-key]").forEach((el) => {
+      if (el.hasAttribute("data-hold")) this._bindHold(el, (long) => this._key(el.dataset.key, long));
+      else this._bind(el, () => this._key(el.dataset.key), el.hasAttribute("data-repeat"));
+    });
+    root.querySelectorAll("[data-action]").forEach((el) => {
+      const action = this._actions[el.dataset.action];
+      this._bind(el, () => (action.key ? this._key(action.key) : this._launch(action.app)));
+    });
+    root.querySelectorAll("[data-app]").forEach((el) => {
+      const app = apps[Number(el.dataset.app)];
+      this._bind(el, () => this._launch(app.app));
+    });
+    this._digits = "";
+    root.querySelectorAll("[data-digit]").forEach((el) => this._bind(el, () => this._digit(el.dataset.digit)));
+    root.querySelector(".plbar select")?.addEventListener("change", (ev) => {
+      this._haptic();
+      this._call("set_active_playlist", { playlist: ev.target.value });
+    });
+    const input = root.querySelector(".search input");
+    if (input) {
+      let t;
+      input.addEventListener("input", () => { clearTimeout(t); t = setTimeout(() => this._search(input.value), 300); });
+    }
+    this._rendered = true;
+    this._lastNow = undefined;
+    this._updateNowPlaying();
+  }
+
+  /** Body of a grid style: rows of three cells; an array cell stacks its keys. */
+  _gridBody(skin, apps) {
+    const key = (k) => {
+      const b = BUTTONS[k];
+      return `<button class="gbtn" data-key="${k}" ${b.repeat ? "data-repeat" : ""} ${b.hold ? "data-hold" : ""} title="${b.label}" aria-label="${b.label}"><ha-icon icon="${b.icon}"></ha-icon></button>`;
+    };
+    return skin.layout.map((row) => {
+      if (row === "APPS") {
+        return `<div class="gapps">${apps
+          .map((a, i) => {
+            const icon = a.icon || (a.iptv ? "mdi:television-play" : "mdi:application-outline");
+            return `<button class="gapp ${a.iptv ? "iptv" : ""}" data-app="${i}" title="Open ${esc(a.name)}"><ha-icon icon="${esc(icon)}"></ha-icon><span>${esc(a.name)}</span></button>`;
+          })
+          .join("")}</div>`;
+      }
+      return `<div class="grow">${row.map((cell) => (Array.isArray(cell) ? `<div class="gstack">${cell.map(key).join("")}</div>` : key(cell))).join("")}</div>`;
+    }).join("");
+  }
+
+  _rocker(label, upKey, downKey, upIcon, downIcon) {
+    return `<div class="rocker">
+      <button data-key="${upKey}" data-repeat aria-label="${label || "Volume"} up"><ha-icon icon="${upIcon}"></ha-icon></button>
+      ${label ? `<span class="lbl">${label}</span>` : ""}
+      <button data-key="${downKey}" data-repeat aria-label="${label || "Volume"} down"><ha-icon icon="${downIcon}"></ha-icon></button>
+    </div>`;
+  }
+
+  /* -------------------------------------------------- now playing panel */
+  _updateNowPlaying() {
+    const box = this.shadowRoot?.querySelector(".now");
+    if (!box) return;
+    const sel = this._linkedSelect();
+    const player = this._hass.states[this._config.entity];
+    const a = sel?.attributes || {};
+    const key = JSON.stringify([a.channel_name, a.channel_number, a.channel_logo, player?.state, player?.attributes.app_name]);
+    if (key === this._lastNow) return;
+    this._lastNow = key;
+    const playerName = player?.attributes.friendly_name || this._config.entity;
+    if (a.channel_name) {
+      box.innerHTML = `${a.channel_logo ? `<img src="${esc(a.channel_logo)}" alt="" referrerpolicy="no-referrer">` : `<div class="ph"><ha-icon icon="mdi:television-classic"></ha-icon></div>`}
+        <div><div class="t">${esc(a.channel_number)} \u00b7 ${esc(a.channel_name)}</div><div class="s">${esc(a.channel_group || "")} \u00b7 ${esc(playerName)}</div></div>`;
+      box.querySelector("img")?.addEventListener("error", (e) => e.target.remove());
+    } else {
+      // Show "TvLok" rather than "com.tvlok.app" when the open app is the default IPTV app.
+      const appId = player?.attributes.app_id;
+      const app = appId && appId === a.iptv_app && a.iptv_app_name
+        ? a.iptv_app_name
+        : player?.attributes.app_name || appId;
+      box.innerHTML = `<div class="ph"><ha-icon icon="mdi:television-classic"></ha-icon></div>
+        <div><div class="t">${esc(playerName)}</div><div class="s">${player ? esc(player.state) : "not found"}${app ? ` \u00b7 ${esc(app)}` : ""}</div></div>`;
+    }
+  }
+
+  /* ------------------------------------------------------------ numpad */
+  _digit(d) {
+    clearTimeout(this._digitTimer);
+    if (d === "del") this._digits = this._digits.slice(0, -1);
+    else if (d === "go") return this._tune();
+    else if (this._digits.length < 5) this._digits += d;
+    const entry = this.shadowRoot.querySelector(".entry");
+    entry.textContent = this._digits || "Enter channel number";
+    entry.classList.toggle("empty", !this._digits);
+    if (this._digits) this._digitTimer = setTimeout(() => this._tune(), 1800);
+  }
+
+  async _tune() {
+    clearTimeout(this._digitTimer);
+    const digits = this._digits;
+    this._digits = "";
+    const entry = this.shadowRoot.querySelector(".entry");
+    if (!digits) return;
+    entry.textContent = `Tuning ${digits}\u2026`;
+    await this._call("play_channel", this._playlistData({ channel: digits }));
+    entry.textContent = "Enter channel number";
+    entry.classList.add("empty");
+  }
+
+  _playlistData(data) {
+    const playlist = this._linkedSelect()?.attributes.playlist_id;
+    return playlist ? { ...data, playlist } : data;
+  }
+
+  /* ------------------------------------------------------------ search */
+  async _search(query) {
+    const list = this.shadowRoot.querySelector(".results");
+    query = query.trim();
+    if (!query) { list.innerHTML = ""; return; }
+    let channels = [];
+    try {
+      const res = await this._hass.callWS({
+        type: "call_service",
+        domain: "iptv_manager",
+        service: "search_channels",
+        service_data: this._playlistData({ query, limit: 30 }),
+        return_response: true,
+      });
+      channels = res?.response?.channels || [];
+    } catch (err) {
+      list.innerHTML = `<div class="muted">${esc(err?.message || err)}</div>`;
+      return;
+    }
+    if (!channels.length) { list.innerHTML = `<div class="muted">No channels match \u201c${esc(query)}\u201d.</div>`; return; }
+    list.innerHTML = channels.map((c, i) => `<button data-i="${i}">
+        ${c.logo ? `<img src="${esc(c.logo)}" alt="" referrerpolicy="no-referrer" loading="lazy">` : `<span class="ph"><ha-icon icon="mdi:television-classic"></ha-icon></span>`}
+        <span class="num">${esc(c.number)}</span><span>${esc(c.name)}</span><span class="grp">${esc(c.group)}</span></button>`).join("");
+    list.querySelectorAll("img").forEach((img) => img.addEventListener("error", () => img.remove()));
+    list.querySelectorAll("button").forEach((el) => el.addEventListener("click", () => {
+      const c = channels[Number(el.dataset.i)];
+      this._haptic();
+      this._call("play_channel", { channel: String(c.number), playlist: c.playlist_id });
+    }));
+  }
+}
+
+customElements.get("iptv-remote-card") || customElements.define("iptv-remote-card", IPTVRemoteCard);
+window.customCards = window.customCards || [];
+if (!window.customCards.some((c) => c.type === "iptv-remote-card")) {
+  window.customCards.push({
+    type: "iptv-remote-card",
+    name: "IPTV Remote",
+    description: "Streaming-device style remote with channel number pad and search (IPTV Manager).",
+    preview: true,
+  });
+}
+console.info(`%c IPTV-REMOTE-CARD %c ${CARD_VERSION} `, "background:#1a73e8;color:#fff;border-radius:3px 0 0 3px", "background:#333;color:#fff;border-radius:0 3px 3px 0");

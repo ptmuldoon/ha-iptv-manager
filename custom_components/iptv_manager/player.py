@@ -1,0 +1,409 @@
+"""Send a channel to a media player."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import re
+
+from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.helpers import entity_registry as er
+
+from .const import (
+    METHOD_ANDROID_INTENT,
+    METHOD_AUTO,
+    METHOD_CHANNEL_NUMBER,
+    METHOD_STREAM,
+    VOLUME_KEYS,
+)
+from .discovery import ANDROID_PLATFORMS, IPTVApp, app_display_name, match_roku_app
+from .models import Channel
+
+_LOGGER = logging.getLogger(__name__)
+
+# Integrations whose play_media wants a real MIME type rather than "video".
+MIME_PLATFORMS = {"cast", "dlna_dmr", "upnp"}
+
+ROKU = "roku"
+# Android key names -> Roku remote commands (python-rokuecp VALID_REMOTE_KEYS).
+# Roku has no digit, settings or long-press keys.
+ROKU_KEYS = {
+    "DPAD_UP": "up",
+    "DPAD_DOWN": "down",
+    "DPAD_LEFT": "left",
+    "DPAD_RIGHT": "right",
+    "DPAD_CENTER": "select",
+    "ENTER": "enter",
+    "BACK": "back",
+    "DEL": "backspace",
+    "HOME": "home",
+    "MEDIA_PLAY_PAUSE": "play",
+    "MEDIA_PLAY": "play",
+    "MEDIA_PAUSE": "play",
+    "MEDIA_REWIND": "reverse",
+    "MEDIA_FAST_FORWARD": "forward",
+    "MEDIA_SKIP_BACKWARD": "replay",
+    "MENU": "info",  # the * (options) key
+    "INFO": "info",
+    "SEARCH": "search",
+    "ASSIST": "search",
+    "VOLUME_UP": "volume_up",
+    "VOLUME_DOWN": "volume_down",
+    "VOLUME_MUTE": "volume_mute",
+    "POWER": "power",
+    "CHANNEL_UP": "channel_up",
+    "CHANNEL_DOWN": "channel_down",
+    "TV_INPUT": "input_tuner",
+}
+# Xtream live link ".../live/<user>/<pass>/<id>.ts": the same server also serves HLS.
+_XTREAM_TS = re.compile(r"(/live/[^/?#]+/[^/?#]+/[^/?#]+)\.ts(?=$|[?#])", re.IGNORECASE)
+_ROKU_FILE_FORMATS = (".mp4", ".mkv", ".m4v")
+
+
+def roku_stream_url(url: str) -> str | None:
+    """A link Roku's player can open (HLS / MP4 / MKV), or None if there's none."""
+    path = url.split("?", 1)[0].lower()
+    if path.endswith(".m3u8") or path.endswith(_ROKU_FILE_FORMATS):
+        return url
+    if _XTREAM_TS.search(url):
+        return _XTREAM_TS.sub(r"\1.m3u8", url, count=1)
+    return None
+
+
+def player_platform(hass: HomeAssistant, entity_id: str) -> str | None:
+    """Return the integration that owns a media player entity."""
+    entry = er.async_get(hass).async_get(entity_id)
+    return entry.platform if entry else None
+
+
+def resolve_method(
+    hass: HomeAssistant, entity_id: str, method: str, app: IPTVApp | None = None
+) -> str:
+    """Turn 'auto' into a concrete method for this player."""
+    if method != METHOD_AUTO:
+        return method
+    platform = player_platform(hass, entity_id)
+    if platform in ANDROID_PLATFORMS:
+        if app is not None:
+            # IPTV apps (TiviMate, ...) tune by number; video players take the URL.
+            return app.mode
+        return METHOD_CHANNEL_NUMBER if platform == "androidtv_remote" else METHOD_ANDROID_INTENT
+    return METHOD_STREAM
+
+
+async def async_play_on_player(
+    hass: HomeAssistant,
+    entity_id: str,
+    channel: Channel,
+    method: str,
+    app: IPTVApp | None = None,
+    launch_delay: float = 6,
+) -> None:
+    """Play a channel on a media player using the given method."""
+    method = resolve_method(hass, entity_id, method, app)
+    platform = player_platform(hass, entity_id)
+    _LOGGER.debug(
+        "Playing '%s' (#%s) on %s via %s (app: %s)",
+        channel.name,
+        channel.number,
+        entity_id,
+        method,
+        app.package if app else None,
+    )
+
+    if method == METHOD_STREAM and platform == ROKU:
+        await _play_on_roku(hass, entity_id, channel)
+        return
+
+    if method == METHOD_STREAM:
+        content_type = channel.mime_type if platform in MIME_PLATFORMS else "video"
+        await _play_media(hass, entity_id, channel.url, content_type)
+        return
+
+    if method == METHOD_CHANNEL_NUMBER:
+        if app is not None and platform in ANDROID_PLATFORMS:
+            await _ensure_app_open(hass, entity_id, platform, app.package, launch_delay)
+        digits = str(channel.number)
+        if platform == "androidtv":
+            keys = " ".join(f"KEYCODE_{d}" for d in digits)
+            await _adb(hass, entity_id, f"input keyevent {keys}")
+        else:
+            # androidtv_remote, Kodi PVR, Roku, many TVs accept media type "channel".
+            await _play_media(hass, entity_id, digits, "channel")
+        return
+
+    if method == METHOD_ANDROID_INTENT:
+        if platform == "androidtv":
+            # The URL and package go into an ADB shell command: refuse shell syntax.
+            if re.search(r'["`$\\\s]', channel.url):
+                raise HomeAssistantError(f"Stream URL of '{channel.name}' contains unsafe characters")
+            cmd = f'am start -a android.intent.action.VIEW -d "{channel.url}" -t "video/*"'
+            if app is not None:
+                if not re.fullmatch(r"[\w.]+", app.package):
+                    raise ServiceValidationError(f"Invalid Android package name: {app.package}")
+                cmd += f" -p {app.package}"
+            await _adb(hass, entity_id, cmd)
+        elif platform == "androidtv_remote":
+            # Launches the URL as a deep link; Android picks its default video app
+            # (Android TV Remote cannot target a specific package).
+            await _play_media(hass, entity_id, channel.url, "url")
+        else:
+            raise HomeAssistantError(
+                f"{entity_id} is not an Android TV device; use the 'stream' method instead"
+            )
+        return
+
+    raise HomeAssistantError(f"Unknown play method: {method}")
+
+
+async def _play_on_roku(hass: HomeAssistant, entity_id: str, channel: Channel) -> None:
+    """Open the stream in Roku's built-in player (Play on Roku)."""
+    url = roku_stream_url(channel.url)
+    if url is None:
+        raise HomeAssistantError(
+            f"Roku can't play '{channel.name}': it opens HLS (.m3u8), MP4 and MKV links, and "
+            "this playlist gives MPEG-TS. Xtream playlists are switched to HLS automatically; "
+            "for an M3U playlist, use one with .m3u8 links"
+        )
+    extra = {"name": channel.name}
+    if url.split("?", 1)[0].lower().endswith(".m3u8"):
+        extra["format"] = "hls"
+    await hass.services.async_call(
+        "media_player",
+        "play_media",
+        {
+            "entity_id": entity_id,
+            "media_content_id": url,
+            "media_content_type": "video",
+            "extra": extra,
+        },
+        blocking=True,
+    )
+
+
+def normalize_key(key: str) -> str:
+    """'keycode_dpad_up' / 'dpad up' -> 'DPAD_UP'."""
+    key = re.sub(r"[\s-]+", "_", key.strip()).upper()
+    return key.removeprefix("KEYCODE_")
+
+
+def paired_remote(hass: HomeAssistant, entity_id: str) -> str | None:
+    """The remote.* entity on the same device as a media player (Android TV Remote)."""
+    registry = er.async_get(hass)
+    entry = registry.async_get(entity_id)
+    if entry is None or entry.device_id is None:
+        return None
+    for other in er.async_entries_for_device(registry, entry.device_id):
+        if other.domain == "remote" and not other.disabled_by:
+            return other.entity_id
+    return None
+
+
+# Keys that non-Android players can still handle with standard media_player actions.
+_GENERIC_KEYS = {
+    "VOLUME_UP": "volume_up",
+    "VOLUME_DOWN": "volume_down",
+    "MEDIA_PLAY_PAUSE": "media_play_pause",
+    "MEDIA_PLAY": "media_play",
+    "MEDIA_PAUSE": "media_pause",
+    "MEDIA_STOP": "media_stop",
+    "MEDIA_NEXT": "media_next_track",
+    "MEDIA_FAST_FORWARD": "media_next_track",
+    "MEDIA_PREVIOUS": "media_previous_track",
+    "MEDIA_REWIND": "media_previous_track",
+    "POWER": "toggle",
+}
+
+
+def can_send_keys(hass: HomeAssistant, entity_id: str) -> bool:
+    """True when the player's IPTV app takes remote keys (channel up/down included).
+
+    Roku also takes remote keys (see async_send_key), but its channels play in Roku's
+    own player, so channel up/down steps through the playlist instead.
+    """
+    return player_platform(hass, entity_id) in ANDROID_PLATFORMS
+
+
+# How long Android TV Remote holds a key for a long press.
+LONG_PRESS_SECS = 1
+
+
+async def async_send_key(
+    hass: HomeAssistant,
+    entity_id: str,
+    key: str,
+    volume_entity: str | None = None,
+    hold: bool = False,
+) -> None:
+    """Press a remote key on a media player.
+
+    With volume_entity set, VOLUME_UP / VOLUME_DOWN / VOLUME_MUTE go to that media
+    player instead (e.g. the TV or soundbar, when the streaming box can't change it).
+    hold=True sends a long press (Android players only), e.g. a long BACK, which
+    many IPTV apps treat as "last channel".
+    """
+    key = normalize_key(key)
+    if not re.fullmatch(r"[A-Z0-9_]+", key):
+        raise ServiceValidationError(f"Invalid key name: {key}")
+    if volume_entity and key in VOLUME_KEYS:
+        await _async_volume_key(hass, volume_entity, key)
+        return
+    platform = player_platform(hass, entity_id)
+
+    if platform == "androidtv_remote":
+        if (remote_id := paired_remote(hass, entity_id)) is None:
+            raise HomeAssistantError(f"No remote entity found next to {entity_id}")
+        data = {"entity_id": remote_id, "command": key}
+        if hold:
+            data["hold_secs"] = LONG_PRESS_SECS
+        await hass.services.async_call("remote", "send_command", data, blocking=True)
+        return
+
+    if platform == "androidtv":
+        longpress = "--longpress " if hold else ""
+        await _adb(hass, entity_id, f"input keyevent {longpress}KEYCODE_{key}")
+        return
+
+    if platform == ROKU:
+        # Roku has no long press: a hold is sent as a normal press.
+        if (command := ROKU_KEYS.get(key)) is None:
+            hint = (
+                " Roku can't type channel numbers: pick channels by name, or use channel up/down."
+                if key.isdigit()
+                else ""
+            )
+            raise ServiceValidationError(f"Roku has no {key} key.{hint}")
+        if (remote_id := paired_remote(hass, entity_id)) is None:
+            raise HomeAssistantError(f"No remote entity found next to {entity_id}")
+        await hass.services.async_call(
+            "remote", "send_command", {"entity_id": remote_id, "command": command}, blocking=True
+        )
+        return
+
+    if hold:
+        raise ServiceValidationError(f"{entity_id} can't receive a long press")
+
+    if key == "VOLUME_MUTE":
+        state = hass.states.get(entity_id)
+        muted = bool(state and state.attributes.get("is_volume_muted"))
+        await hass.services.async_call(
+            "media_player",
+            "volume_mute",
+            {"entity_id": entity_id, "is_volume_muted": not muted},
+            blocking=True,
+        )
+        return
+    if (service := _GENERIC_KEYS.get(key)) is not None:
+        await hass.services.async_call(
+            "media_player", service, {"entity_id": entity_id}, blocking=True
+        )
+        return
+    raise ServiceValidationError(f"{entity_id} can't receive the {key} key")
+
+
+async def _async_volume_key(hass: HomeAssistant, volume_entity: str, key: str) -> None:
+    """Volume up / down / mute on a separate media player."""
+    if not volume_entity.startswith("media_player."):
+        raise ServiceValidationError(f"Volume player must be a media player, not {volume_entity}")
+    if key == "VOLUME_MUTE":
+        state = hass.states.get(volume_entity)
+        muted = bool(state and state.attributes.get("is_volume_muted"))
+        await hass.services.async_call(
+            "media_player",
+            "volume_mute",
+            {"entity_id": volume_entity, "is_volume_muted": not muted},
+            blocking=True,
+        )
+        return
+    await hass.services.async_call(
+        "media_player", key.lower(), {"entity_id": volume_entity}, blocking=True
+    )
+
+
+async def async_launch_app(hass: HomeAssistant, entity_id: str, package: str) -> None:
+    """Open an app on an Android player (no-op if it is already in front) or a Roku.
+
+    On a Roku, the app is a Roku app name, a numeric Roku app id, or an Android
+    package whose app has the same name on Roku (YouTube, Netflix, ...).
+    """
+    platform = player_platform(hass, entity_id)
+    if platform == ROKU:
+        await hass.services.async_call(
+            "media_player",
+            "select_source",
+            {"entity_id": entity_id, "source": roku_app_source(hass, entity_id, package)},
+            blocking=True,
+        )
+        return
+    if platform not in ANDROID_PLATFORMS:
+        raise ServiceValidationError(f"{entity_id} is not an Android TV device")
+    await _ensure_app_open(hass, entity_id, platform, package, 0)
+
+
+def roku_app_source(hass: HomeAssistant, entity_id: str, app: str) -> str:
+    """The source to select on a Roku for an app name, Roku app id or Android package."""
+    if app.isdigit():
+        return app
+    state = hass.states.get(entity_id)
+    name = state.name if state else entity_id
+    if state is None or state.state in ("unavailable", "unknown"):
+        raise HomeAssistantError(f"{name} is unavailable (is it on and reachable?)")
+    sources = list(state.attributes.get("source_list") or [])
+    if (source := match_roku_app(sources, app)) is not None:
+        return source
+    if len(sources) <= 1:
+        raise HomeAssistantError(f"{name} isn't reporting its apps (is it on and reachable?)")
+    raise ServiceValidationError(f"{app_display_name(app)} isn't installed on {name}")
+
+
+async def _ensure_app_open(
+    hass: HomeAssistant, entity_id: str, platform: str, package: str, delay: float
+) -> None:
+    """Bring the IPTV app to the front (turning the device on if needed)."""
+    state = hass.states.get(entity_id)
+    if state is not None and state.attributes.get("app_id") == package:
+        return
+    if not re.fullmatch(r"[\w.]+", package):
+        raise ServiceValidationError(f"Invalid Android package name: {package}")
+    if state is not None and state.state == "off":
+        await hass.services.async_call(
+            "media_player", "turn_on", {"entity_id": entity_id}, blocking=True
+        )
+        await asyncio.sleep(2)
+    _LOGGER.debug("Launching %s on %s", package, entity_id)
+    if platform == "androidtv":
+        # The ADB integration launches apps by package name through select_source.
+        await hass.services.async_call(
+            "media_player",
+            "select_source",
+            {"entity_id": entity_id, "source": package},
+            blocking=True,
+        )
+    else:
+        await _play_media(hass, entity_id, package, "app")
+    await asyncio.sleep(delay)
+
+
+async def _play_media(
+    hass: HomeAssistant, entity_id: str, content_id: str, content_type: str
+) -> None:
+    await hass.services.async_call(
+        "media_player",
+        "play_media",
+        {
+            "entity_id": entity_id,
+            "media_content_id": content_id,
+            "media_content_type": content_type,
+        },
+        blocking=True,
+    )
+
+
+async def _adb(hass: HomeAssistant, entity_id: str, command: str) -> None:
+    await hass.services.async_call(
+        "androidtv",
+        "adb_command",
+        {"entity_id": entity_id, "command": command},
+        blocking=True,
+    )
