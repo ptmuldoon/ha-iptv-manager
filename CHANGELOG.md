@@ -2,7 +2,7 @@
 
 ## 0.5.0 (not released yet): first public beta
 
-Tested daily on an onn 4K Pro with the Android TV (ADB) integration. Other devices are supported but not yet tested on real hardware; see *Tested devices* in the README. Device reports are welcome.
+Tested on an onn 4K Pro with the Android TV (ADB) integration. Other devices are supported but not yet tested on real hardware; see the device table at the top of the README. Device reports are welcome.
 
 - **Playlists:** M3U links and Xtream Codes logins, refreshed every 1 to 168 hours, cached so channels keep working while the provider is down. Category filter per playlist.
 - **TVs:** each TV has its IPTV app, volume device, play method and the playlists it can use. A channel dropdown, channel group select, next/previous buttons and (with several playlists) a playlist select on the TV's device page.

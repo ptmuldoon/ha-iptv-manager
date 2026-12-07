@@ -11,7 +11,7 @@
 
 A custom integration that loads an IPTV channel list from an **M3U URL** or an **Xtream Codes login**, refreshes it every _X_ hours, and changes the channel on your media players and IPTV apps.
 
-> **Beta (0.5):** IPTV Manager is used daily on an **onn 4K Pro** with the **Android TV (ADB)** integration. The other devices below are supported from their Home Assistant integrations' documentation but haven't been tried on real hardware yet. If you try one, please send a [device report](https://github.com/ptmuldoon/ha-iptv-manager/issues/new?template=device_report.yml), good or bad. See [CHANGELOG.md](CHANGELOG.md) for what's in each version.
+> **Beta (0.5):** Tested on an **onn 4K Pro** with the **Android TV (ADB)** integration. The other devices below are supported from their Home Assistant integrations' documentation but haven't been tried on real hardware yet. If you try one, please send a [device report](https://github.com/ptmuldoon/ha-iptv-manager/issues/new?template=device_report.yml), good or bad. See [CHANGELOG.md](CHANGELOG.md) for what's in each version.
 >
 > | Device | Home Assistant integration | Status |
 > |---|---|---|
