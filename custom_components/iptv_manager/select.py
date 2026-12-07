@@ -116,6 +116,11 @@ class TVGroupSelect(TVEntity, SelectEntity):
     def current_option(self) -> str:
         return self.tv.group
 
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        # The remote card finds the TV's category dropdown through these.
+        return {"media_player": self.tv.player, "channel_groups": True}
+
     async def async_select_option(self, option: str) -> None:
         self.tv.set_group(option)
 

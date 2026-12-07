@@ -67,7 +67,10 @@
     states[`select.tv_${style}_iptv_channel`] = { entity_id: `select.tv_${style}_iptv_channel`, state: "105 · ESPN", attributes: {
       media_player: player, iptv_app: "ar.tvplayer.tv", iptv_app_name: "TiviMate",
       playlist_id: "p1", playlist_name: "My IPTV", playlists: [{ id: "p1", name: "My IPTV" }, { id: "p2", name: "Backup IPTV" }],
-      channel_name: "ESPN", channel_number: 105, channel_group: "US Sports" } };
+      channel_name: "ESPN", channel_number: 105, channel_group: "US Sports",
+      options: ["105 · ESPN", "106 · ESPN 2", "107 · Fox Sports 1"] } };
+    states[`select.tv_${style}_channel_group`] = { entity_id: `select.tv_${style}_channel_group`, state: "US Sports", attributes: {
+      media_player: player, channel_groups: true, options: ["All channels", "★ Favorites", "US Sports", "US News", "Latino"] } };
     entities[player] = { entity_id: player, device_id: null };
   }
   const hass = {
@@ -87,7 +90,7 @@
   for (const [style, label] of STYLES) {
     const card = document.createElement("iptv-remote-card");
     card.setConfig(gallery
-      ? { entity: `media_player.tv_${style}`, style, show_now_playing: false, show_numpad: false, show_search: false, show_playlist_picker: false }
+      ? { entity: `media_player.tv_${style}`, style, show_now_playing: false, show_numpad: false, show_dropdowns: false, show_search: false, show_playlist_picker: false }
       : { entity: `media_player.tv_${style}`, style, name: label });
     card.hass = hass;
     if (gallery) {

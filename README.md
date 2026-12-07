@@ -37,7 +37,7 @@ A custom integration that loads an IPTV channel list from an **M3U URL** or an *
 >
 > Details are in [Voice (Assist)](#voice-assist).
 
-> **Remote card:** a dashboard remote with styles modelled on the onn, Fire TV, NVIDIA Shield, Roku and Apple TV remotes, a channel number pad, search and a playlist picker. Add the TV in IPTV Manager first, then edit a dashboard → **Add card** → **IPTV Remote** and pick the TV's media player. There's no resource to add. Details are in [Dashboard remote](#dashboard-remote).
+> **Remote card:** a dashboard remote with styles modelled on the onn, Fire TV, NVIDIA Shield, Roku and Apple TV remotes, a channel number pad, category and channel dropdowns, search and a playlist picker. Add the TV in IPTV Manager first, then edit a dashboard → **Add card** → **IPTV Remote** and pick the TV's media player. There's no resource to add. Details are in [Dashboard remote](#dashboard-remote).
 
 <p align="center"><img src="images/remote-styles.png" alt="The remote card's eight styles side by side: onn 4K, onn 4K Pro, Fire TV, Google TV Streamer, NVIDIA Shield, Roku, Apple TV 4K and Classic grid" width="100%"></p>
 
@@ -383,7 +383,7 @@ The integration includes a remote-control card. It loads automatically, so you d
 3. Edit a dashboard → **Add card** → search **IPTV Remote**.
 4. Pick the TV's **media player** as the entity: the same player you chose in *Add TV* (for an ADB device, the `media_player` from the Android TV integration).
 5. Leave **Remote style** on `auto` to get the style that matches the device, or pick one.
-6. Turn off what you don't need: now playing, number pad, search, playlist picker.
+6. Turn off what you don't need: now playing, number pad, category and channel dropdowns, search, playlist picker.
 
 The card also works inside a pop-up (for example a Bubble Card pop-up): put it in the pop-up's stack like any other card.
 
@@ -399,10 +399,13 @@ name: Living Room  # optional title
 show_now_playing: true  # the channel / open-app box (with what's on now and a favorite star); false hides it
 show_favorites: true    # buttons for the TV's favorite channels
 show_numpad: true  # channel number pad
+show_dropdowns: true  # category and channel dropdowns (the TV's Channel group and IPTV channel selects)
 show_search: true  # channel search box
 show_playlist_picker: true  # playlist dropdown when the player is in several playlists
 hide_missing_apps: true     # hide app buttons for apps not installed on the device (ADB, Roku, Apple TV)
 ```
+
+**Category and channel dropdowns** sit under the number pad, above search. *Category* lists *All channels*, *★ Favorites* and the categories visible in the active playlist (the ones ticked in the playlist's category filter). Picking one sets the TV's *Channel group*, so the device page and next/previous follow it too. *Channel* lists that category's channels and tunes the one you pick. *All channels* lists only the first 500 channels (to keep Home Assistant's database small), so pick a category to see all of its channels. When the channel playing isn't in the list, the dropdown shows it as *Playing: …*.
 
 **Styles** (layout and colors modelled on each remote, without brand logos):
 
