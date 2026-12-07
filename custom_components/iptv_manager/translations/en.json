@@ -17,7 +17,7 @@
           "user_agent": "App identity (User-Agent)"
         },
         "data_description": {
-          "url": "Link to the .m3u / .m3u8 file, e.g. http://provider.tv/get.php?username=...&type=m3u_plus",
+          "url": "Link to the .m3u / .m3u8 file from your provider (often a get.php link ending in type=m3u_plus)",
           "user_agent": "Some providers only answer IPTV apps. Keep IPTVSmartersPlayer unless your provider needs another (e.g. okhttp/4.12.0 or TiviMate/5.1.6)."
         }
       },
@@ -32,7 +32,7 @@
           "user_agent": "App identity (User-Agent)"
         },
         "data_description": {
-          "server": "Including the port if your provider uses one, e.g. http://line.provider.tv:8080",
+          "server": "The server address from your provider, including the port if it has one (such as :8080)",
           "output_format": "MPEG-TS works almost everywhere; HLS works better with Chromecast and browsers.",
           "user_agent": "Some providers only answer IPTV apps. Keep IPTVSmartersPlayer unless your provider needs another (e.g. okhttp/4.12.0 or TiviMate/5.1.6)."
         }
@@ -162,7 +162,7 @@
             "user_agent": "App identity (User-Agent)"
           },
           "data_description": {
-            "url": "Link to the .m3u / .m3u8 file, e.g. http://provider.tv/get.php?username=...&type=m3u_plus",
+            "url": "Link to the .m3u / .m3u8 file from your provider (often a get.php link ending in type=m3u_plus)",
             "user_agent": "Some providers only answer IPTV apps. Keep IPTVSmartersPlayer unless your provider needs another (e.g. okhttp/4.12.0 or TiviMate/5.1.6)."
           }
         },
@@ -177,7 +177,7 @@
             "user_agent": "App identity (User-Agent)"
           },
           "data_description": {
-            "server": "Including the port if your provider uses one, e.g. http://line.provider.tv:8080",
+            "server": "The server address from your provider, including the port if it has one (such as :8080)",
             "output_format": "MPEG-TS works almost everywhere; HLS works better with Chromecast and browsers.",
             "user_agent": "Some providers only answer IPTV apps. Keep IPTVSmartersPlayer unless your provider needs another (e.g. okhttp/4.12.0 or TiviMate/5.1.6)."
           }
@@ -235,7 +235,7 @@
             "url": "Playlist URL"
           },
           "data_description": {
-            "url": "Link to the .m3u / .m3u8 file, e.g. http://provider.tv/get.php?username=...&type=m3u_plus"
+            "url": "Link to the .m3u / .m3u8 file from your provider (often a get.php link ending in type=m3u_plus)"
           }
         },
         "reconfigure_xtream": {
@@ -247,7 +247,7 @@
             "output_format": "Stream format"
           },
           "data_description": {
-            "server": "Including the port if your provider uses one, e.g. http://line.provider.tv:8080",
+            "server": "The server address from your provider, including the port if it has one (such as :8080)",
             "password": "Leave empty to keep the saved password (only when the server and username stay the same).",
             "output_format": "MPEG-TS works almost everywhere; HLS works better with Chromecast and browsers."
           }
