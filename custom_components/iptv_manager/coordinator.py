@@ -2,24 +2,36 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+import hashlib
 import logging
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry
 from homeassistant.const import CONF_PASSWORD, CONF_USERNAME
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
-from .api import InvalidAuth, IPTVError, fetch_m3u_text, fetch_xtream_channels, fetch_xtream_epg, scrub
+from .api import (
+    InvalidAuth,
+    IPTVError,
+    fetch_m3u_text,
+    fetch_xtream_channels,
+    fetch_xtream_epg,
+    scrub,
+    stream_epg,
+)
 from .const import (
     ALL_GROUPS,
     CONF_CHANNEL_FILTER,
+    CONF_EPG_URL,
     CONF_HIDDEN_GROUPS,
     CONF_HIDE_ADULT,
     CONF_KNOWN_GROUPS,
@@ -38,7 +50,8 @@ from .const import (
     SOURCE_XTREAM,
     STORAGE_VERSION,
 )
-from .issues import PROBLEM_EXPIRED, PROBLEM_LOGIN, async_update_issues
+from .epg import Guide, XmltvReader, header_epg_urls, split_urls
+from .issues import PROBLEM_EXPIRED, PROBLEM_LOGIN, async_update_epg_issue, async_update_issues
 from .limits import Limit
 from .models import (
     Channel,
@@ -87,6 +100,17 @@ def store_key(playlist_id: str) -> str:
     return f"{DOMAIN}.{playlist_id}"
 
 
+def epg_store_key(playlist_id: str) -> str:
+    """Storage key of an M3U playlist's programme guide cache."""
+    return f"{DOMAIN}.{playlist_id}_epg"
+
+
+EPG_MAX_AGE = timedelta(hours=12)  # the guide keeps about 30 hours, so refresh twice a day
+EPG_RETRY = timedelta(hours=1)
+EPG_WINDOW_BEFORE = 3 * 3600
+EPG_WINDOW_AFTER = 30 * 3600
+
+
 class PlaylistCoordinator(DataUpdateCoordinator[Playlist]):
     """Downloads and holds one playlist (a playlist sub-entry)."""
 
@@ -119,6 +143,15 @@ class PlaylistCoordinator(DataUpdateCoordinator[Playlist]):
         self._by_stream: tuple[int, dict[str, Channel]] | None = None
         # stream id -> (unix time the cached programmes go stale, programmes)
         self._epg: dict[str, tuple[float, list[dict[str, Any]]]] = {}
+        # M3U programme guide (XMLTV): the trimmed guide, when it was downloaded, why the
+        # last download failed, and the guide links the playlist itself names (url-tvg).
+        self._epg_store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, epg_store_key(subentry.subentry_id))
+        self.guide: Guide | None = None
+        self.epg_fetched: datetime | None = None
+        self.epg_error: str | None = None
+        self._epg_attempt: datetime | None = None
+        self._epg_task: asyncio.Task | None = None
+        self.header_epg: list[str] = []
 
     # ----------------------------------------------------------------- config
     @property
@@ -147,6 +180,11 @@ class PlaylistCoordinator(DataUpdateCoordinator[Playlist]):
         fresh cache avoids downloading every provider again each time.
         """
         await self._async_load_cache()
+        if self.source_type != SOURCE_XTREAM:
+            await self._async_load_guide()
+            self.config_entry.async_on_unload(
+                async_track_time_interval(self.hass, self._epg_tick, timedelta(minutes=30))
+            )
         cached = self._cached
         if (
             cached is not None
@@ -157,8 +195,10 @@ class PlaylistCoordinator(DataUpdateCoordinator[Playlist]):
             self.async_set_updated_data(cached)
             async_update_issues(self.hass, self)  # e.g. the subscription expiry warning
             _LOGGER.debug("%s: using the cached playlist (%d channels)", self.title, len(cached.channels))
+            self._epg_tick()
             return
         await self.async_refresh()
+        self._epg_tick()
         if self.data is None:
             _LOGGER.warning("%s: no playlist yet; will retry at the next refresh", self.title)
 
@@ -172,11 +212,112 @@ class PlaylistCoordinator(DataUpdateCoordinator[Playlist]):
             self.last_refresh = dt_util.parse_datetime(data.get("fetched_at") or "")
             if isinstance(data.get("account"), dict):
                 self.account = data["account"]
+            if isinstance(data.get("epg_header"), list):
+                self.header_epg = [str(u) for u in data["epg_header"]]
         except (KeyError, TypeError, ValueError) as err:
             _LOGGER.warning("Ignoring corrupt playlist cache of %s: %s", self.title, err)
 
     async def async_remove_cache(self) -> None:
         await self._store.async_remove()
+        await self._epg_store.async_remove()
+
+    # -------------------------------------------------------- programme guide
+    @property
+    def epg_urls(self) -> list[str]:
+        """M3U guide links: from the settings, else the ones the playlist names."""
+        if self.source_type == SOURCE_XTREAM:
+            return []
+        return split_urls(self.settings.get(CONF_EPG_URL)) or self.header_epg
+
+    @property
+    def epg_source(self) -> str | None:
+        """Where the guide links come from: "settings", "playlist" or None."""
+        if self.source_type == SOURCE_XTREAM:
+            return None
+        if split_urls(self.settings.get(CONF_EPG_URL)):
+            return "settings"
+        return "playlist" if self.header_epg else None
+
+    async def _async_load_guide(self) -> None:
+        data = await self._epg_store.async_load()
+        if not data:
+            return
+        try:
+            if data.get("urls") != _urls_key(self.epg_urls):
+                return  # the guide link changed: download the new guide
+            self.guide = Guide.from_dict(data["guide"])
+            self.epg_fetched = dt_util.parse_datetime(data.get("fetched_at") or "")
+        except (KeyError, TypeError, ValueError) as err:
+            _LOGGER.warning("Ignoring corrupt programme guide cache of %s: %s", self.title, err)
+
+    @callback
+    def _epg_tick(self, _now: Any = None) -> None:
+        """Download the guide when there is none, it's 12 hours old, or the links changed."""
+        if not self.epg_urls or self.data is None:
+            return
+        if self._epg_task is not None and not self._epg_task.done():
+            return
+        now = dt_util.utcnow()
+        if self.guide is not None and self.epg_fetched is not None and now - self.epg_fetched < EPG_MAX_AGE:
+            return
+        if self._epg_attempt is not None and now - self._epg_attempt < EPG_RETRY:
+            return
+        self._epg_attempt = now
+        self._epg_task = self.config_entry.async_create_background_task(
+            self.hass, self.async_refresh_guide(), f"{DOMAIN} guide {self.title}"
+        )
+
+    async def async_refresh_guide(self) -> None:
+        """Download the guide(s), keep what the playlist needs, cache it."""
+        urls = self.epg_urls
+        if not urls or self.data is None:
+            return
+        channels = self.data.channels
+        ids = [ch.tvg_id for ch in channels if ch.tvg_id]
+        names = [ch.name for ch in channels]
+        now = dt_util.utcnow().timestamp()
+        session = async_get_clientsession(self.hass)
+        guide = Guide()
+        error: str | None = None
+        size = 0
+        for number, url in enumerate(urls, 1):
+            reader = XmltvReader(ids, names, now - EPG_WINDOW_BEFORE, now + EPG_WINDOW_AFTER)
+
+            async def feed(chunk: bytes, reader: XmltvReader = reader) -> None:
+                await self.hass.async_add_executor_job(reader.feed, chunk)
+
+            try:
+                size += await stream_epg(session, url, self.settings.get(CONF_USER_AGENT), feed)
+                guide.merge(await self.hass.async_add_executor_job(reader.close))
+            except Exception as err:  # noqa: BLE001 - network, HTTP status, bad XML or gzip
+                reason = scrub(str(err)) or type(err).__name__
+                # The link itself is never logged: it may hold the login.
+                _LOGGER.warning("%s: programme guide %d of %d failed: %s", self.title, number, len(urls), reason)
+                error = reason
+        if not guide.programmes and error is None:
+            error = "the guide has no programmes for this playlist's channels (check its tvg-id values)"
+        self.epg_error = error
+        if guide.programmes:
+            self.guide = guide
+            self.epg_fetched = dt_util.utcnow()
+            await self._epg_store.async_save(
+                {"fetched_at": self.epg_fetched.isoformat(), "urls": _urls_key(urls), "guide": guide.as_dict()}
+            )
+            _LOGGER.info(
+                "%s: programme guide loaded, %d channels with programmes (%.1f MB downloaded)",
+                self.title, guide.channel_count, size / 1e6,
+            )
+            self._epg.clear()
+            self._notify_tvs()
+        async_update_epg_issue(self.hass, self, error if not guide.programmes else None)
+
+    @callback
+    def _notify_tvs(self) -> None:
+        """TVs on this playlist reload what's on now from the new guide."""
+        data = getattr(self.config_entry, "runtime_data", None)
+        for tv in data.tvs.values() if data else []:
+            if tv.active is self:
+                tv.async_reload_programmes()
 
     # ------------------------------------------------------------- lookups
     def channel_by_name(self, name: str) -> Channel | None:
@@ -212,13 +353,17 @@ class PlaylistCoordinator(DataUpdateCoordinator[Playlist]):
 
     @property
     def has_epg(self) -> bool:
-        """Programme info is available (Xtream playlists)."""
-        return self.source_type == SOURCE_XTREAM
+        """Programme info is available (Xtream, or an M3U playlist with a guide link)."""
+        return self.source_type == SOURCE_XTREAM or bool(self.epg_urls)
 
     async def async_programmes(self, channel: Channel) -> list[dict[str, Any]]:
         """Current and next programmes of a channel ([] when unknown). Cached until the
         current programme ends; errors are logged without the link."""
-        if not self.has_epg or (stream_id := xtream_stream_id(channel.url)) is None:
+        if self.source_type != SOURCE_XTREAM:
+            if self.guide is None:
+                return []
+            return self.guide.upcoming(channel.tvg_id, channel.name, dt_util.utcnow().timestamp())
+        if (stream_id := xtream_stream_id(channel.url)) is None:
             return []
         now = dt_util.utcnow().timestamp()
         cached = self._epg.get(stream_id)
@@ -259,6 +404,7 @@ class PlaylistCoordinator(DataUpdateCoordinator[Playlist]):
                 account,
             )
         text = await fetch_m3u_text(session, data[CONF_M3U_URL], user_agent)
+        self.header_epg = header_epg_urls(text)
         live_only = data.get(CONF_LIVE_ONLY, True)
         return await self.hass.async_add_executor_job(parse_m3u, text, live_only)
 
@@ -300,6 +446,7 @@ class PlaylistCoordinator(DataUpdateCoordinator[Playlist]):
                 "fetched_at": self.last_refresh.isoformat(),
                 "channels": [ch.as_dict() for ch in channels],
                 "account": self.account,
+                "epg_header": self.header_epg,
             }
         )
         playlist = Playlist(channels)
@@ -380,3 +527,8 @@ class PlaylistCoordinator(DataUpdateCoordinator[Playlist]):
             if (channel := find_channel(pool, query)) is not None:
                 return channel
         return find_channel(self.channels_in_group(group), query)
+
+
+def _urls_key(urls: list[str]) -> str:
+    """Fingerprint of the guide links (the cache is dropped when they change; no link stored)."""
+    return hashlib.sha256("\n".join(urls).encode()).hexdigest()[:16]

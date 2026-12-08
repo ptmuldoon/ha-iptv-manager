@@ -52,6 +52,7 @@ from .api import (
     InvalidPlaylist,
     normalize_server,
     scrub,
+    validate_epg,
     validate_m3u,
     validate_xtream,
 )
@@ -78,6 +79,7 @@ from .const import (
     CONF_IPTV_APP,
     CONF_KNOWN_GROUPS,
     CONF_LIVE_ONLY,
+    CONF_EPG_URL,
     CONF_M3U_URL,
     CONF_OUTPUT_FORMAT,
     CONF_PLAY_METHOD,
@@ -108,7 +110,8 @@ from .const import (
     SUBENTRY_PLAYLIST,
     SUBENTRY_TV,
 )
-from .coordinator import store_key
+from .coordinator import epg_store_key, store_key
+from .epg import split_urls
 from .discovery import (
     ANDROID_PLATFORMS,
     KNOWN_APPS,
@@ -124,7 +127,7 @@ from .player import player_platform
 _LOGGER = logging.getLogger(__name__)
 
 CONF_RESCAN = "rescan"  # form-only checkbox, never stored
-SOURCE_KEYS = (CONF_SOURCE_TYPE, CONF_M3U_URL, CONF_SERVER, CONF_USERNAME, CONF_PASSWORD, CONF_OUTPUT_FORMAT)
+SOURCE_KEYS = (CONF_SOURCE_TYPE, CONF_M3U_URL, CONF_EPG_URL, CONF_SERVER, CONF_USERNAME, CONF_PASSWORD, CONF_OUTPUT_FORMAT)
 CHECKLIST_KEYS = (CONF_SHOWN_GROUPS, CONF_KNOWN_GROUPS, CONF_HIDDEN_GROUPS)
 
 type FlowResult = ConfigFlowResult | SubentryFlowResult
@@ -164,20 +167,26 @@ class _PlaylistSteps:
             url = user_input[CONF_M3U_URL].strip()
             unique_id = f"m3u:{url}"
             user_agent = _user_agent_from(user_input)
+            epg = _epg_from(user_input)
             if self._source_taken(unique_id):
                 errors["base"] = "already_configured"
-            elif (error := await self._async_validate_source(SOURCE_M3U, {CONF_M3U_URL: url}, user_agent)) is None:
+            elif (error := await self._async_validate_source(SOURCE_M3U, {CONF_M3U_URL: url}, user_agent)) is not None:
+                errors["base"] = error
+            elif (error := await self._async_validate_epg(epg, user_agent)) is not None:
+                errors[CONF_EPG_URL] = error
+            else:
                 self._pl_title = user_input[CONF_NAME]
                 self._pl_unique = unique_id
                 self._pl = {CONF_SOURCE_TYPE: SOURCE_M3U, CONF_M3U_URL: url, CONF_USER_AGENT: user_agent}
+                if epg:
+                    self._pl[CONF_EPG_URL] = epg
                 return await self.async_step_pl_settings()
-            else:
-                errors["base"] = error
 
         schema = vol.Schema(
             {
                 vol.Required(CONF_NAME, default="IPTV"): str,
                 vol.Required(CONF_M3U_URL): TextSelector(TextSelectorConfig(type=TextSelectorType.URL)),
+                vol.Optional(CONF_EPG_URL): TextSelector(TextSelectorConfig(type=TextSelectorType.URL)),
                 vol.Required(CONF_USER_AGENT, default=DEFAULT_USER_AGENT): str,
             }
         )
@@ -261,6 +270,18 @@ class _PlaylistSteps:
             _LOGGER.exception("Unexpected error checking the playlist source")
             return "unknown"
         self._last_reason = ""
+        return None
+
+    async def _async_validate_epg(self, epg: str, user_agent: str | None) -> str | None:
+        """Check each guide link (if any); returns an error key or None."""
+        session = async_get_clientsession(self.hass)
+        for url in split_urls(epg):
+            try:
+                await validate_epg(session, url, user_agent)
+            except (CannotConnect, InvalidAuth, InvalidPlaylist) as err:
+                self._last_reason = scrub(str(err)) or type(err).__name__
+                _LOGGER.warning("Programme guide check failed: %s", self._last_reason)
+                return "invalid_epg"
         return None
 
     # --------------------------------------------------------------- settings
@@ -404,6 +425,11 @@ class _PlaylistSteps:
             data_schema=schema,
             description_placeholders={"summary": self._count(groups, ticked)},
         )
+
+
+def _epg_from(user_input: dict[str, Any]) -> str:
+    """The guide link(s) typed in a form, tidied ("" when empty)."""
+    return ", ".join(split_urls(user_input.get(CONF_EPG_URL)))
 
 
 def _user_agent_from(user_input: dict[str, Any]) -> str:
@@ -744,19 +770,27 @@ class PlaylistSubentryFlow(_PlaylistSteps, _SubentryBase):
         if user_input is not None:
             url = user_input[CONF_M3U_URL].strip()
             unique_id = f"m3u:{url}"
+            epg = _epg_from(user_input)
+            user_agent = self._pl.get(CONF_USER_AGENT)
             if self._source_taken(unique_id):
                 errors["base"] = "already_configured"
-            elif (
-                error := await self._async_validate_source(SOURCE_M3U, {CONF_M3U_URL: url}, self._pl.get(CONF_USER_AGENT))
-            ) is None:
-                return await self._async_save_source(unique_id, {CONF_SOURCE_TYPE: SOURCE_M3U, CONF_M3U_URL: url})
-            else:
+            elif (error := await self._async_validate_source(SOURCE_M3U, {CONF_M3U_URL: url}, user_agent)) is not None:
                 errors["base"] = error
+            elif (error := await self._async_validate_epg(epg, user_agent)) is not None:
+                errors[CONF_EPG_URL] = error
+            else:
+                source = {CONF_SOURCE_TYPE: SOURCE_M3U, CONF_M3U_URL: url}
+                if epg:
+                    source[CONF_EPG_URL] = epg
+                return await self._async_save_source(unique_id, source)
 
         schema = vol.Schema(
-            {vol.Required(CONF_M3U_URL): TextSelector(TextSelectorConfig(type=TextSelectorType.URL))}
+            {
+                vol.Required(CONF_M3U_URL): TextSelector(TextSelectorConfig(type=TextSelectorType.URL)),
+                vol.Optional(CONF_EPG_URL): TextSelector(TextSelectorConfig(type=TextSelectorType.URL)),
+            }
         )
-        suggested = user_input or ({CONF_M3U_URL: old[CONF_M3U_URL]} if old.get(CONF_M3U_URL) else {})
+        suggested = user_input or {k: old[k] for k in (CONF_M3U_URL, CONF_EPG_URL) if old.get(k)}
         return self.async_show_form(
             step_id="reconfigure_m3u",
             data_schema=self.add_suggested_values_to_schema(schema, suggested),
@@ -823,6 +857,7 @@ class PlaylistSubentryFlow(_PlaylistSteps, _SubentryBase):
             for key in CHECKLIST_KEYS:
                 data.pop(key, None)
             await Store(self.hass, STORAGE_VERSION, store_key(subentry.subentry_id)).async_remove()
+            await Store(self.hass, STORAGE_VERSION, epg_store_key(subentry.subentry_id)).async_remove()
         return self.async_update_and_abort(
             self._get_entry(), subentry, unique_id=unique_id, data=data
         )

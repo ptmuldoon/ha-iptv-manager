@@ -8,6 +8,7 @@ import binascii
 import json
 import logging
 import re
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 import aiohttp
@@ -104,6 +105,52 @@ async def fetch_m3u_text(
     except (aiohttp.ClientError, TimeoutError) as err:
         raise CannotConnect(_reason(err)) from err
     return raw.decode("utf-8", "replace")
+
+
+EPG_TIMEOUT = aiohttp.ClientTimeout(total=600, sock_connect=20, sock_read=60)
+EPG_MAX_BYTES = 1024 * 1024 * 1024  # stop at 1 GB downloaded (a guide that big is a mistake)
+
+
+async def validate_epg(session: aiohttp.ClientSession, url: str, user_agent: str | None = None) -> None:
+    """Check that the URL returns an XMLTV guide (plain or gzip; reads only the start)."""
+    try:
+        async with session.get(url, timeout=VALIDATE_TIMEOUT, headers=_headers(user_agent)) as resp:
+            if resp.status in (401, 403):
+                raise InvalidAuth(f"HTTP {resp.status}")
+            if resp.status >= 400:
+                raise CannotConnect(f"HTTP {resp.status}")
+            head = await resp.content.read(4096)
+    except (aiohttp.ClientError, TimeoutError) as err:
+        raise CannotConnect(_reason(err)) from err
+    if head[:2] == b"\x1f\x8b":
+        return  # gzip: checked properly when it's read
+    text = head.decode("utf-8", "replace").lstrip("\ufeff").lstrip()
+    if not (text.startswith("<?xml") or "<tv" in text):
+        raise InvalidPlaylist("The URL didn't return an XMLTV guide")
+
+
+async def stream_epg(
+    session: aiohttp.ClientSession,
+    url: str,
+    user_agent: str | None,
+    feed: Callable[[bytes], Awaitable[None]],
+) -> int:
+    """Download a guide in chunks, handing each to feed; returns the bytes read."""
+    total = 0
+    try:
+        async with session.get(url, timeout=EPG_TIMEOUT, headers=_headers(user_agent)) as resp:
+            if resp.status in (401, 403):
+                raise InvalidAuth(f"HTTP {resp.status}")
+            if resp.status >= 400:
+                raise CannotConnect(f"HTTP {resp.status}")
+            async for chunk in resp.content.iter_chunked(1024 * 1024):
+                total += len(chunk)
+                if total > EPG_MAX_BYTES:
+                    raise CannotConnect("guide larger than 1 GB")
+                await feed(chunk)
+    except (aiohttp.ClientError, TimeoutError) as err:
+        raise CannotConnect(_reason(err)) from err
+    return total
 
 
 async def _xtream_get(

@@ -54,7 +54,7 @@ from .const import (
 )
 from .issues import async_remove_stale_issues
 from .limits import Limit
-from .coordinator import IPTVConfigEntry, IPTVData, PlaylistCoordinator, store_key
+from .coordinator import IPTVConfigEntry, IPTVData, PlaylistCoordinator, epg_store_key, store_key
 from .entity import tv_title
 from .services import async_setup_services
 from .tv import TV, TVStateStore
@@ -145,6 +145,7 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     for subentry in entry.subentries.values():
         if subentry.subentry_type == SUBENTRY_PLAYLIST:
             await Store(hass, STORAGE_VERSION, store_key(subentry.subentry_id)).async_remove()
+            await Store(hass, STORAGE_VERSION, epg_store_key(subentry.subentry_id)).async_remove()
     await Store(hass, STORAGE_VERSION, TV_STATE_STORE).async_remove()
     async_remove_stale_issues(hass, None)
 

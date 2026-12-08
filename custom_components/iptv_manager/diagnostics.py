@@ -11,13 +11,13 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.loader import async_get_integration
 from homeassistant.util import dt as dt_util
 
-from .const import CONF_LEGACY_IDS, CONF_M3U_URL, CONF_SERVER, DOMAIN
+from .const import CONF_EPG_URL, CONF_LEGACY_IDS, CONF_M3U_URL, CONF_SERVER, DOMAIN
 from .coordinator import IPTVConfigEntry, PlaylistCoordinator
 from .player import player_platform
 from .tv import TV
 
-# The login, the M3U link (it usually holds the login) and the provider's server.
-TO_REDACT = {CONF_USERNAME, CONF_PASSWORD, CONF_M3U_URL, CONF_SERVER, CONF_LEGACY_IDS}
+# The login, the M3U and guide links (they usually hold the login) and the provider's server.
+TO_REDACT = {CONF_USERNAME, CONF_PASSWORD, CONF_M3U_URL, CONF_EPG_URL, CONF_SERVER, CONF_LEGACY_IDS}
 
 
 def _settings(data: Any) -> dict[str, Any]:
@@ -51,6 +51,25 @@ def _playlist(playlist: PlaylistCoordinator) -> dict[str, Any]:
         "problem": playlist.problem,
         "last_error": playlist.last_error,  # already scrubbed of logins
         "account": account or None,
+        "programme_guide": _guide(playlist),
+    }
+
+
+def _guide(playlist: PlaylistCoordinator) -> dict[str, Any] | None:
+    """M3U guide state: where the links come from and how many channels it covers (no links)."""
+    if playlist.epg_source is None:
+        return None
+    guide = playlist.guide
+    channels = playlist.data.channels if playlist.data else []
+    matched = sum(1 for ch in channels if guide and guide.channel_key(ch.tvg_id, ch.name)) if guide else 0
+    return {
+        "links_from": playlist.epg_source,
+        "links": len(playlist.epg_urls),
+        "fetched": playlist.epg_fetched.isoformat() if playlist.epg_fetched else None,
+        "guide_channels_with_programmes": guide.channel_count if guide else 0,
+        "playlist_channels_matched": matched,
+        "playlist_channels_with_tvg_id": sum(1 for ch in channels if ch.tvg_id),
+        "last_error": playlist.epg_error,
     }
 
 

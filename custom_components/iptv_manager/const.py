@@ -30,6 +30,7 @@ SOURCE_M3U = "m3u"
 SOURCE_XTREAM = "xtream"
 
 CONF_M3U_URL = "url"
+CONF_EPG_URL = "epg_url"  # M3U: programme guide (XMLTV) link(s); empty = the one the playlist names
 CONF_SERVER = "server"
 CONF_OUTPUT_FORMAT = "output_format"
 OUTPUT_FORMATS = ["ts", "m3u8"]
