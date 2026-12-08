@@ -6,6 +6,7 @@ import asyncio
 from collections.abc import Callable, Mapping
 from datetime import timedelta
 import logging
+import time
 from typing import Any
 
 from homeassistant.components.media_player import MediaPlayerEntityFeature
@@ -69,6 +70,9 @@ TURN_ON_WAIT = 8  # seconds to wait for a box sent turn_on to report it's on
 INPUT_TV_WAIT = 20  # seconds to wait for the volume device (the TV) to report it's on
 INPUT_NO_TV_WAIT = 10  # seconds to wait instead when there's no volume device to watch
 INPUT_SETTLE = 3  # then this long for the TV to finish starting up
+# A request for the channel just tuned, this soon after, is a repeat (a double tap, or
+# the card, a voice request and an automation at once): it's dropped, not typed again.
+REPEAT_WINDOW = 5
 
 
 class TVStateStore:
@@ -119,6 +123,9 @@ class TV:
         self._watch_unsubs: list[CALLBACK_TYPE] = []
         self.app_watch = AppChannelWatcher(self)
         self._reclaim_task: asyncio.Task | None = None
+        # One tune at a time: digits typed by two tunes at once mix into a wrong number.
+        self._tune_lock = asyncio.Lock()
+        self._last_tune: tuple[tuple[Any, ...], float] | None = None  # (channel key, when done)
 
     @callback
     def _cancel_programme_timer(self) -> None:
@@ -511,8 +518,40 @@ class TV:
 
         Fires iptv_manager_channel_changed afterwards (with the caller's context, so the
         logbook and automations know which user or automation started it).
+
+        Tunes of one TV run one at a time; a repeat of the channel just tuned (within
+        REPEAT_WINDOW seconds of that tune finishing) is dropped.
         """
         await async_check(self, self._data.limits, channel, source, context)
+        async with self._tune_lock:
+            await self._async_play_locked(channel, playlist, method, app_package, source, context)
+
+    @staticmethod
+    def _tune_key(channel: Channel) -> tuple[Any, ...]:
+        return (channel.url, channel.number, channel.name)
+
+    def _is_repeat(self, channel: Channel) -> bool:
+        """The channel was just tuned (and is still what's playing)."""
+        if self._last_tune is None or self.now_playing is None:
+            return False
+        key, done = self._last_tune
+        return (
+            key == self._tune_key(channel) == self._tune_key(self.now_playing)
+            and time.monotonic() - done < REPEAT_WINDOW
+        )
+
+    async def _async_play_locked(
+        self,
+        channel: Channel,
+        playlist: PlaylistCoordinator | None,
+        method: str | None,
+        app_package: str | None,
+        source: str,
+        context: Context | None,
+    ) -> None:
+        if self._is_repeat(channel):
+            _LOGGER.debug("%s: %s was just tuned, repeat request dropped", self.name, channel.number)
+            return
         try:
             await self.async_wake()
         except HomeAssistantError as err:
@@ -531,6 +570,7 @@ class TV:
         if playlist is not None:
             self.set_active(playlist)
         self.now_playing = channel
+        self._last_tune = (self._tune_key(channel), time.monotonic())
         self.async_update_listeners()
         await self._async_fire_changed(channel, previous, source, context)
 
@@ -682,7 +722,14 @@ class TV:
     async def async_step(
         self, delta: int, context: Context | None = None
     ) -> Channel | None:
-        """Next (+1) or previous (-1) channel in the selected group."""
+        """Next (+1) or previous (-1) channel in the selected group.
+
+        Worked out once the tune before it has finished, so quick presses each move on.
+        """
+        async with self._tune_lock:
+            return await self._async_step_locked(delta, context)
+
+    async def _async_step_locked(self, delta: int, context: Context | None) -> Channel | None:
         pool = self.current_channels
         if not pool:
             return None
@@ -700,5 +747,6 @@ class TV:
                 channel = candidate
                 break
         # Time and daily limits (or nothing allowed at all) are refused here, with the reason.
-        await self.async_play(channel, source=SOURCE_STEP, context=context)
+        await async_check(self, self._data.limits, channel, SOURCE_STEP, context)
+        await self._async_play_locked(channel, None, None, None, SOURCE_STEP, context)
         return channel
