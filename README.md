@@ -628,6 +628,7 @@ IPTV Manager adds two intents:
 
 - **`IPTVPlayChannel`**: "watch ESPN", "put on channel 205", "switch to Sky Sports in the bedroom", and "watch ESPN on My IPTV" (or "… on the My IPTV playlist") to take the channel from that playlist, which then becomes the TV's active playlist.
 - **`IPTVWhatsOn`**: "what's on ESPN", "what's on channel 205", "what's on the TV" / "what am I watching" (the channel playing now), with an optional room. Assist answers from the program guide: "US: ESPN is showing Monday Night Football until 11:15 PM, then SportsCenter". Decorative tags such as ᴸᶦᵛᵉ and emoji are left out of the spoken answer.
+- **`IPTVFindProgram`**: "what channel is the Sabres game on?", "when is Monday Night Football on?", "where can I watch the Sabres game?". Assist searches the program guide and only answers, it doesn't change the channel: "NHL Hockey: Sabres at Bruins is on MSG now, until 9:30 PM" or "… starts at 7:00 PM on MSG". It searches the TV's active playlist first, then its other playlists (or just the one you name: "… on the Backup playlist"). Needs a full guide, like guide search below.
 - **`IPTVSetPlaylist`**: "use the My IPTV playlist", "switch to the Backup IPTV playlist in the bedroom", "change the playlist to My IPTV", and "next playlist" / "switch to the other playlist" / "change the playlist" to move to the TV's next playlist.
 
 - **AI conversation agents** (OpenAI, Anthropic, Google and others with *Control Home Assistant* turned on) can use it straight away; there's nothing to set up.

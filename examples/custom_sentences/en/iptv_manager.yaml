@@ -12,6 +12,8 @@
 # word "playlist" is required in the playlist sentences, so they can't be mistaken for
 # a channel. "watch ESPN on Backup" tunes ESPN from the Backup playlist and makes it active.
 # "What's on ESPN" / "what's on the TV" answer from the program guide (IPTVWhatsOn).
+# "What channel is the Sabres game on" / "when is Monday Night Football on" search the
+# program guide and answer where and when, without changing the channel (IPTVFindProgram).
 language: "en"
 intents:
   IPTVPlayChannel:
@@ -57,6 +59,16 @@ intents:
           - "(what's|what is|whats) (on|playing) now [(in|on) [the] {area}]"
           - "what am i watching [(in|on) [the] {area}]"
           - "what (show|program) is (this|on)"
+  IPTVFindProgram:
+    data:
+      - sentences:
+          - "(what|which) channel is {iptv_channel:program} on (in|on) [the] {area} [tv]"
+          - "(what|which) channel is {iptv_channel:program} on"
+          - "(what|which) channel has {iptv_channel:program}"
+          - "(where|when) is {iptv_channel:program} (on|playing|showing)"
+          - "what time is {iptv_channel:program} on"
+          - "where can i watch {iptv_channel:program}"
+          - "is {iptv_channel:program} on (tonight|today|now)"
 lists:
   iptv_channel:
     wildcard: true
