@@ -5,10 +5,11 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+import socket
 
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
-from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import device_registry as dr, entity_registry as er
 
 from .const import (
     METHOD_ANDROID_INTENT,
@@ -485,3 +486,47 @@ async def _adb(hass: HomeAssistant, entity_id: str, command: str) -> None:
         {"entity_id": entity_id, "command": command},
         blocking=True,
     )
+
+
+# ------------------------------------------------------------ Wake-on-LAN
+_MAC_RE = re.compile(r"^[0-9a-f]{12}$")
+
+
+def normalize_mac(value: str | None) -> str | None:
+    """'B0-B3-69-33-B8-EB' / 'b0b3.6933.b8eb' -> 'b0:b3:69:33:b8:eb'; None if not a MAC."""
+    digits = re.sub(r"[^0-9a-fA-F]", "", value or "").lower()
+    if not _MAC_RE.match(digits):
+        return None
+    return ":".join(digits[i : i + 2] for i in range(0, 12, 2))
+
+
+def device_mac(hass: HomeAssistant, entity_id: str) -> str | None:
+    """The MAC address Home Assistant knows for a media player's device, if any."""
+    entry = er.async_get(hass).async_get(entity_id)
+    if entry is None or not entry.device_id:
+        return None
+    device = dr.async_get(hass).async_get(entry.device_id)
+    for kind, value in device.connections if device else ():
+        if kind == dr.CONNECTION_NETWORK_MAC and (mac := normalize_mac(value)):
+            return mac
+    return None
+
+
+def _send_magic_packet(mac: str) -> None:
+    """6 x FF, then the MAC 16 times, broadcast to UDP ports 9 and 7."""
+    payload = bytes.fromhex("ff" * 6 + mac.replace(":", "") * 16)
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+        for port in (9, 7):
+            sock.sendto(payload, ("255.255.255.255", port))
+
+
+async def async_wake_on_lan(hass: HomeAssistant, mac: str) -> None:
+    """Send a Wake-on-LAN magic packet (no wake_on_lan integration needed)."""
+    if (mac := normalize_mac(mac)) is None:
+        raise ServiceValidationError("Invalid MAC address for Wake-on-LAN")
+    try:
+        await hass.async_add_executor_job(_send_magic_packet, mac)
+    except OSError as err:
+        raise HomeAssistantError(f"Could not send the Wake-on-LAN packet: {err}") from err
+    _LOGGER.debug("Sent Wake-on-LAN to %s", mac)

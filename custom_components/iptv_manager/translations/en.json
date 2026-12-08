@@ -115,11 +115,15 @@
         "data": {
           "volume_player": "Volume device",
           "play_method": "How to change the channel",
-          "follow_app": "Follow channel changes made in the app"
+          "follow_app": "Follow channel changes made in the app",
+          "wake_mac": "Wake-on-LAN MAC address (optional)",
+          "wake_volume_device": "Also switch on the volume device"
         },
         "data_description": {
           "play_method": "Auto: Android TV players use the IPTV app chosen before; Kodi, Chromecast, VLC and others get the stream link directly.",
-          "follow_app": "Every 15 seconds while the app is open, read which channel it plays (from the app's log over ADB), so the dropdown, programme info, watch time and the channel changed event also follow the remote and the app's guide."
+          "follow_app": "Every 15 seconds while the app is open, read which channel it plays (from the app's log over ADB), so the dropdown, programme info, watch time and the channel changed event also follow the remote and the app's guide.",
+          "wake_mac": "Sent before tuning, opening an app or pressing power when the box is off or Home Assistant can't reach it. Leave empty to not use Wake-on-LAN. Home Assistant knows this box as: {mac}. Many boxes only wake over Ethernet.",
+          "wake_volume_device": "Before tuning, switch on the volume device chosen above (TV or soundbar) if it is off: with its own turn on, or with Wake-on-LAN to the MAC Home Assistant knows for it. For TVs that don't come on with the box (HDMI-CEC off)."
         }
       },
       "tv_playlists": {
@@ -135,6 +139,7 @@
       "invalid_auth": "The provider rejected the login, or the account is not active ({reason}).",
       "invalid_playlist": "That URL did not return an M3U playlist ({reason}).",
       "invalid_epg": "That programme guide link didn't work ({reason}). Check it, or leave the field empty.",
+      "invalid_mac": "That isn't a MAC address. Use 12 hex digits, for example b0:b3:69:33:b8:eb.",
       "unknown": "Unexpected error, see the Home Assistant log.",
       "password_required": "Enter the password for this server and username.",
       "already_configured": "This playlist is already set up.",
@@ -273,6 +278,7 @@
         "invalid_auth": "The provider rejected the login, or the account is not active ({reason}).",
         "invalid_playlist": "That URL did not return an M3U playlist ({reason}).",
         "invalid_epg": "That programme guide link didn't work ({reason}). Check it, or leave the field empty.",
+        "invalid_mac": "That isn't a MAC address. Use 12 hex digits, for example b0:b3:69:33:b8:eb.",
         "unknown": "Unexpected error, see the Home Assistant log.",
         "password_required": "Enter the password for this server and username.",
         "already_configured": "This playlist is already set up.",
@@ -318,11 +324,15 @@
           "data": {
             "volume_player": "Volume device",
             "play_method": "How to change the channel",
-            "follow_app": "Follow channel changes made in the app"
+            "follow_app": "Follow channel changes made in the app",
+            "wake_mac": "Wake-on-LAN MAC address (optional)",
+            "wake_volume_device": "Also switch on the volume device"
           },
           "data_description": {
             "play_method": "Auto: Android TV players use the IPTV app chosen before; Kodi, Chromecast, VLC and others get the stream link directly.",
-            "follow_app": "Every 15 seconds while the app is open, read which channel it plays (from the app's log over ADB), so the dropdown, programme info, watch time and the channel changed event also follow the remote and the app's guide."
+            "follow_app": "Every 15 seconds while the app is open, read which channel it plays (from the app's log over ADB), so the dropdown, programme info, watch time and the channel changed event also follow the remote and the app's guide.",
+          "wake_mac": "Sent before tuning, opening an app or pressing power when the box is off or Home Assistant can't reach it. Leave empty to not use Wake-on-LAN. Home Assistant knows this box as: {mac}. Many boxes only wake over Ethernet.",
+          "wake_volume_device": "Before tuning, switch on the volume device chosen above (TV or soundbar) if it is off: with its own turn on, or with Wake-on-LAN to the MAC Home Assistant knows for it. For TVs that don't come on with the box (HDMI-CEC off)."
           }
         },
         "tv_playlists": {
@@ -476,7 +486,8 @@
           "cannot_connect": "Could not reach the server or download the playlist ({reason}).",
           "invalid_auth": "The provider rejected the login, or the account is not active ({reason}).",
           "invalid_playlist": "That URL did not return an M3U playlist ({reason}).",
-          "invalid_epg": "That programme guide link didn't work ({reason}). Check it, or leave the field empty."
+          "invalid_epg": "That programme guide link didn't work ({reason}). Check it, or leave the field empty.",
+          "invalid_mac": "That isn't a MAC address. Use 12 hex digits, for example b0:b3:69:33:b8:eb."
         },
         "abort": {
           "playlist_gone": "This playlist no longer exists."
@@ -507,7 +518,8 @@
           "cannot_connect": "Could not reach the server or download the playlist ({reason}).",
           "invalid_auth": "The provider rejected the login, or the account is not active ({reason}).",
           "invalid_playlist": "That URL did not return an M3U playlist ({reason}).",
-          "invalid_epg": "That programme guide link didn't work ({reason}). Check it, or leave the field empty."
+          "invalid_epg": "That programme guide link didn't work ({reason}). Check it, or leave the field empty.",
+          "invalid_mac": "That isn't a MAC address. Use 12 hex digits, for example b0:b3:69:33:b8:eb."
         },
         "abort": {
           "playlist_gone": "This playlist no longer exists."

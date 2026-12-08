@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable, Mapping
 from datetime import timedelta
 import logging
 from typing import Any
 
+from homeassistant.components.media_player import MediaPlayerEntityFeature
 from homeassistant.config_entries import ConfigSubentry
 from homeassistant.core import CALLBACK_TYPE, Context, HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.event import (
     async_track_point_in_utc_time,
     async_track_state_change_event,
@@ -29,6 +32,8 @@ from .const import (
     CONF_PLAYER,
     CONF_PLAYLISTS,
     CONF_VOLUME_PLAYER,
+    CONF_WAKE_MAC,
+    CONF_WAKE_VOLUME,
     DEFAULT_APP_LAUNCH_DELAY,
     EVENT_CHANNEL_CHANGED,
     SOURCE_ACTION,
@@ -45,9 +50,12 @@ from .coordinator import IPTVData, PlaylistCoordinator, channel_label
 from .discovery import app_display_name, get_app
 from .models import Channel
 from .limits import async_check, channel_blocked
-from .player import async_play_on_player
+from .player import async_play_on_player, async_wake_on_lan, device_mac, normalize_mac
 
 _LOGGER = logging.getLogger(__name__)
+
+ASLEEP = ("off", "standby", "unavailable", "unknown")
+WAKE_WAIT = 30  # seconds to wait for a box woken by Wake-on-LAN to come back
 
 
 class TVStateStore:
@@ -316,6 +324,20 @@ class TV:
         )
 
     @property
+    def wake_mac(self) -> str | None:
+        """Wake-on-LAN MAC address of the box, if set."""
+        return normalize_mac(self.settings.get(CONF_WAKE_MAC))
+
+    @property
+    def wakes_volume_device(self) -> bool:
+        return bool(self.settings.get(CONF_WAKE_VOLUME)) and self.volume_player is not None
+
+    @property
+    def is_asleep(self) -> bool:
+        state = self.hass.states.get(self.player)
+        return state is None or state.state in ASLEEP
+
+    @property
     def volume_player(self) -> str | None:
         return self.settings.get(CONF_VOLUME_PLAYER) or None
 
@@ -433,6 +455,10 @@ class TV:
         logbook and automations know which user or automation started it).
         """
         await async_check(self, self._data.limits, channel, source, context)
+        try:
+            await self.async_wake()
+        except HomeAssistantError as err:
+            _LOGGER.warning("%s: wake before tuning failed: %s", self.name, err)
         previous = self.now_playing
         package = self.default_app if app_package is None else app_package
         self.app_watch.own_tune()
@@ -461,6 +487,62 @@ class TV:
         self.now_playing = channel
         self.async_update_listeners()
         await self._async_fire_changed(channel, previous, SOURCE_APP, None)
+
+    # ------------------------------------------------------------------- wake
+    async def async_wake(self, power_on: bool = False) -> bool:
+        """Wake the TV before using it: the volume device (TV / soundbar) if set, then the
+        box by Wake-on-LAN if it's asleep. Returns True if the box was asleep.
+
+        power_on also sends turn_on to the box (the power key); tuning doesn't need it,
+        because opening the IPTV app already turns the box on.
+        """
+        if self.wakes_volume_device:
+            await self._async_wake_volume_device()
+        if not self.is_asleep:
+            return False
+        state = self.hass.states.get(self.player)
+        if (mac := self.wake_mac) is not None:
+            await async_wake_on_lan(self.hass, mac)
+            if state is None or state.state in ("unavailable", "unknown"):
+                # Home Assistant lost the box: wait for its integration to reconnect.
+                await self._async_wait_until_reachable()
+        if power_on:
+            state = self.hass.states.get(self.player)
+            if state is not None and state.state in ("off", "standby"):
+                await self.hass.services.async_call(
+                    "media_player", "turn_on", {"entity_id": self.player}, blocking=True
+                )
+        return True
+
+    async def _async_wait_until_reachable(self) -> None:
+        for _ in range(WAKE_WAIT):
+            await asyncio.sleep(1)
+            state = self.hass.states.get(self.player)
+            if state is not None and state.state not in ("unavailable", "unknown"):
+                return
+        _LOGGER.warning("%s: still unreachable %d s after Wake-on-LAN", self.name, WAKE_WAIT)
+
+    async def _async_wake_volume_device(self) -> None:
+        """Switch the volume device on: turn_on if it supports it, else Wake-on-LAN to the
+        MAC Home Assistant knows for it (a Samsung TV without a configured MAC, say)."""
+        entity_id = self.volume_player
+        if entity_id is None:
+            return
+        state = self.hass.states.get(entity_id)
+        if state is not None and state.state not in ASLEEP:
+            return
+        features = int(state.attributes.get("supported_features", 0)) if state is not None else 0
+        try:
+            if state is not None and state.state != "unavailable" and features & MediaPlayerEntityFeature.TURN_ON:
+                await self.hass.services.async_call(
+                    "media_player", "turn_on", {"entity_id": entity_id}, blocking=True
+                )
+            elif (mac := device_mac(self.hass, entity_id)) is not None:
+                await async_wake_on_lan(self.hass, mac)
+            else:
+                _LOGGER.warning("%s: can't switch on %s (no turn on, no MAC known)", self.name, entity_id)
+        except HomeAssistantError as err:
+            _LOGGER.warning("%s: couldn't switch on %s: %s", self.name, entity_id, err)
 
     async def _async_fire_changed(
         self, channel: Channel, previous: Channel | None, source: str, context: Context | None

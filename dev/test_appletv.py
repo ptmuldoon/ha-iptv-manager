@@ -24,7 +24,11 @@ class Reg:
     def async_get(s, eid): return ENTRIES.get(eid)
 er = mod("homeassistant.helpers.entity_registry", async_get=lambda hass: Reg(),
          async_entries_for_device=lambda reg, dev: [e for e in ENTRIES.values() if e.device_id == dev])
-mod("homeassistant.helpers", entity_registry=er)
+class _Dev:
+    connections = {("mac", "B0-B3-69-33-B8-EB")}
+drm = mod("homeassistant.helpers.device_registry", CONNECTION_NETWORK_MAC="mac",
+          async_get=lambda hass: types.SimpleNamespace(async_get=lambda dev_id: _Dev()))
+mod("homeassistant.helpers", entity_registry=er, device_registry=drm)
 # --- load package ---
 spec = importlib.util.spec_from_file_location("iptv", f"{PKG}/__init__.py", submodule_search_locations=[PKG])
 pkg = importlib.util.module_from_spec(spec); sys.modules["iptv"] = pkg  # don't exec __init__
