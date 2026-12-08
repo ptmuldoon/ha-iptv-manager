@@ -524,8 +524,6 @@ response_variable: guide
 # guide.programs = [{title, start, end}, ...] (now, then next)
 ```
 
-To preview the card without Home Assistant, open `dev/card_preview.html` in a browser.
-
 ## Event: channel changed
 
 Every time IPTV Manager tunes a TV, it fires the **`iptv_manager_channel_changed`** event. That covers the remote card, `play_channel`, the channel dropdown, next/previous, channel up/down and voice. Use it in automations for logs, notifications or limits.
@@ -666,15 +664,3 @@ entities:
     logs:
       custom_components.iptv_manager: debug
   ```
-
-## Development
-
-Run these from the repository root (the `dev` folder isn't installed into Home Assistant):
-```
-python dev/test_models.py                                              # playlist parser tests, plain Python
-python dev/test_appletv.py                                             # Apple TV routing, Home Assistant stubbed out
-python dev/ascii_js.py custom_components/iptv_manager/frontend/iptv-remote-card.js   # keep the card ASCII-only
-python dev/make_icon.py custom_components/iptv_manager/brand           # redraw the brand images
-```
-
-When releasing, bump the version in `manifest.json`, `CARD_VERSION` in `const.py` and `CARD_VERSION` in the card, then publish a GitHub release tagged `vX.Y.Z`.
