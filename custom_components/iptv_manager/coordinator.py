@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 import hashlib
+from urllib.parse import urlencode
 import logging
 from typing import TYPE_CHECKING, Any
 
@@ -33,6 +34,7 @@ from .const import (
     CONF_CHANNEL_FILTER,
     CONF_EPG_INTERVAL,
     CONF_EPG_URL,
+    CONF_FULL_GUIDE,
     CONF_HIDDEN_GROUPS,
     CONF_HIDE_ADULT,
     CONF_KNOWN_GROUPS,
@@ -52,7 +54,7 @@ from .const import (
     SOURCE_XTREAM,
     STORAGE_VERSION,
 )
-from .epg import Guide, XmltvReader, header_epg_urls, split_urls
+from .epg import Guide, XmltvReader, header_epg_urls, split_urls, title_words
 from .issues import PROBLEM_EXPIRED, PROBLEM_LOGIN, async_update_epg_issue, async_update_issues
 from .limits import Limit
 from .models import (
@@ -153,6 +155,7 @@ class PlaylistCoordinator(DataUpdateCoordinator[Playlist]):
         self.epg_error: str | None = None
         self._epg_attempt: datetime | None = None
         self._epg_task: asyncio.Task | None = None
+        self._owners: tuple[Any, dict[str, Channel]] | None = None
         self.header_epg: list[str] = []
 
     # ----------------------------------------------------------------- config
@@ -182,7 +185,7 @@ class PlaylistCoordinator(DataUpdateCoordinator[Playlist]):
         fresh cache avoids downloading every provider again each time.
         """
         await self._async_load_cache()
-        if self.source_type != SOURCE_XTREAM:
+        if self.epg_urls or self.source_type != SOURCE_XTREAM:
             await self._async_load_guide()
             self.config_entry.async_on_unload(
                 async_track_time_interval(self.hass, self._epg_tick, timedelta(minutes=30))
@@ -228,7 +231,12 @@ class PlaylistCoordinator(DataUpdateCoordinator[Playlist]):
     def epg_urls(self) -> list[str]:
         """M3U guide links: from the settings, else the ones the playlist names."""
         if self.source_type == SOURCE_XTREAM:
-            return []
+            # The provider's whole guide, only when asked for (it can be large).
+            if not self.settings.get(CONF_FULL_GUIDE):
+                return []
+            data = self.settings
+            query = urlencode({"username": data[CONF_USERNAME], "password": data[CONF_PASSWORD]})
+            return [f"{data[CONF_SERVER]}/xmltv.php?{query}"]
         return split_urls(self.settings.get(CONF_EPG_URL)) or self.header_epg
 
     @property
@@ -241,7 +249,7 @@ class PlaylistCoordinator(DataUpdateCoordinator[Playlist]):
     def epg_source(self) -> str | None:
         """Where the guide links come from: "settings", "playlist" or None."""
         if self.source_type == SOURCE_XTREAM:
-            return None
+            return "xtream" if self.settings.get(CONF_FULL_GUIDE) else None
         if split_urls(self.settings.get(CONF_EPG_URL)):
             return "settings"
         return "playlist" if self.header_epg else None
@@ -289,7 +297,8 @@ class PlaylistCoordinator(DataUpdateCoordinator[Playlist]):
         urls = self.epg_urls
         if not urls or self.data is None:
             return
-        channels = self.data.channels
+        # Xtream guides cover every channel the provider has: keep only the visible ones.
+        channels = self.visible_channels if self.source_type == SOURCE_XTREAM else self.data.channels
         ids = [ch.tvg_id for ch in channels if ch.tvg_id]
         names = [ch.name for ch in channels]
         now = dt_util.utcnow().timestamp()
@@ -374,6 +383,36 @@ class PlaylistCoordinator(DataUpdateCoordinator[Playlist]):
     def has_epg(self) -> bool:
         """Programme info is available (Xtream, or an M3U playlist with a guide link)."""
         return self.source_type == SOURCE_XTREAM or bool(self.epg_urls)
+
+    def _guide_owners(self) -> dict[str, Channel]:
+        """Guide channel -> the first visible playlist channel it belongs to (cached)."""
+        guide = self.guide
+        if guide is None or self.data is None:
+            return {}
+        key = (id(self.data), id(guide), id(self.visible_channels))
+        if self._owners is not None and self._owners[0] == key:
+            return self._owners[1]
+        owners: dict[str, Channel] = {}
+        for ch in self.visible_channels:
+            if (gkey := guide.channel_key(ch.tvg_id, ch.name)) is not None:
+                owners.setdefault(gkey, ch)
+        self._owners = (key, owners)
+        return owners
+
+    def find_programs(self, text: str, ahead: float = 26 * 3600) -> list[tuple[Channel, dict[str, Any]]]:
+        """Programs whose title has every word of `text` (on now or starting within `ahead`
+        seconds) on a visible channel, best first: on now, starting soonest, lowest number."""
+        words = title_words(text)
+        if self.guide is None or not words:
+            return []
+        now = dt_util.utcnow().timestamp()
+        owners = self._guide_owners()
+        found = []
+        for gkey, start, end, title in self.guide.search(words, now, ahead):
+            if (channel := owners.get(gkey)) is not None:
+                found.append((channel, {"title": title, "start": start, "end": end}))
+        found.sort(key=lambda hit: (hit[1]["start"] > now, max(hit[1]["start"], now), hit[0].number or 0))
+        return found
 
     async def async_programmes(self, channel: Channel) -> list[dict[str, Any]]:
         """Current and next programmes of a channel ([] when unknown). Cached until the

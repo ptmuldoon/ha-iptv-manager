@@ -33,6 +33,12 @@ check(es.strip_leading(["la", "lista"]) == ["lista"] and es.strip_leading(["the"
 check(es.words("channel_words") == {"channel"}, "missing word list falls back to English")
 del vt.VOICE["es"]
 
+# Guide answers
+check(en.say("guide_tuned", title="NHL Hockey", channel="MSG") == "Putting on NHL Hockey on MSG", "guide tuned")
+check(en.say("guide_later", title="NHL Hockey", time="7:00 PM", channel="MSG") == "NHL Hockey starts at 7:00 PM on MSG", "guide later")
+check(en.say("guide_later_day", title="X", day="Tuesday", time="7:00 PM", channel="MSG") == "X starts Tuesday at 7:00 PM on MSG", "guide later day")
+check({"game", "match"} <= en.words("event_words") and en.text("day_format") == "%A", "event words, day format")
+
 # Spoken text: no superscript tags or emoji, tidy colons
 check(vt.speakable("NFL Football : Dallas at Seattle \u1d38\u1da6\u1d5b\u1d49") == "NFL Football: Dallas at Seattle", "superscript Live tag")
 check(vt.speakable("USA | Sports \u26bd") == "USA | Sports" and vt.speakable("US: ESPN FHD") == "US: ESPN FHD", "emoji / plain text")

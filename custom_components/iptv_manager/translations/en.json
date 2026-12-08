@@ -45,12 +45,14 @@
           "name": "Playlist name",
           "update_interval": "Update the playlist every",
           "epg_update_interval": "Update the program guide every",
+          "full_guide": "Download the full program guide (for voice search)",
           "live_only": "Live TV only (skip movies and series)",
           "user_agent": "App identity (User-Agent)"
         },
         "data_description": {
           "name": "Shown on the TV's playlist select, the remote card's playlist picker and entity names. Entity IDs don't change.",
-          "epg_update_interval": "M3U playlists with a program guide only. The guide keeps programs until the next download plus 18 hours, so longer intervals store more. Refresh playlist also downloads the guide.",
+          "full_guide": "Xtream: also download the provider's whole guide (xmltv.php) on the schedule below, so voice can find shows and games by name (\"put on the Sabres game\"). Only your visible categories are kept, but the download can be large.",
+          "epg_update_interval": "M3U playlists with a program guide, and Xtream playlists with the full guide. The guide keeps programs until the next download plus 18 hours, so longer intervals store more. Refresh playlist also downloads the guide.",
           "user_agent": "Some providers only answer IPTV apps. Keep IPTVSmartersPlayer unless your provider needs another (e.g. okhttp/4.12.0 or TiviMate/5.1.6)."
         }
       },
@@ -202,14 +204,14 @@
             "name": "Playlist name",
             "update_interval": "Update the playlist every",
             "epg_update_interval": "Update the program guide every",
-          "epg_update_interval": "Update the program guide every",
+            "full_guide": "Download the full program guide (for voice search)",
             "live_only": "Live TV only (skip movies and series)",
             "user_agent": "App identity (User-Agent)"
           },
           "data_description": {
             "name": "Shown on the TV's playlist select, the remote card's playlist picker and entity names. Entity IDs don't change.",
-            "epg_update_interval": "M3U playlists with a program guide only. The guide keeps programs until the next download plus 18 hours, so longer intervals store more. Refresh playlist also downloads the guide.",
-          "epg_update_interval": "M3U playlists with a program guide only. The guide keeps programs until the next download plus 18 hours, so longer intervals store more. Refresh playlist also downloads the guide.",
+            "full_guide": "Xtream: also download the provider's whole guide (xmltv.php) on the schedule below, so voice can find shows and games by name (\"put on the Sabres game\"). Only your visible categories are kept, but the download can be large.",
+            "epg_update_interval": "M3U playlists with a program guide, and Xtream playlists with the full guide. The guide keeps programs until the next download plus 18 hours, so longer intervals store more. Refresh playlist also downloads the guide.",
             "user_agent": "Some providers only answer IPTV apps. Keep IPTVSmartersPlayer unless your provider needs another (e.g. okhttp/4.12.0 or TiviMate/5.1.6)."
           }
         },
@@ -331,8 +333,8 @@
           "data_description": {
             "play_method": "Auto: Android TV players use the IPTV app chosen before; Kodi, Chromecast, VLC and others get the stream link directly.",
             "follow_app": "Every 15 seconds while the app is open, read which channel it plays (from the app's log over ADB), so the dropdown, program info, watch time and the channel changed event also follow the remote and the app's guide.",
-          "wake_mac": "Sent before tuning, opening an app or pressing power when the box is off or Home Assistant can't reach it. Leave empty to not use Wake-on-LAN. Home Assistant knows this box as: {mac}. Many boxes only wake over Ethernet.",
-          "wake_volume_device": "Before tuning, switch on the volume device chosen above (TV or soundbar) if it is off: with its own turn on, or with Wake-on-LAN to the MAC Home Assistant knows for it. For TVs that don't come on with the box (HDMI-CEC off)."
+            "wake_mac": "Sent before tuning, opening an app or pressing power when the box is off or Home Assistant can't reach it. Leave empty to not use Wake-on-LAN. Home Assistant knows this box as: {mac}. Many boxes only wake over Ethernet.",
+            "wake_volume_device": "Before tuning, switch on the volume device chosen above (TV or soundbar) if it is off: with its own turn on, or with Wake-on-LAN to the MAC Home Assistant knows for it. For TVs that don't come on with the box (HDMI-CEC off)."
           }
         },
         "tv_playlists": {
@@ -528,7 +530,7 @@
     },
     "epg_failed": {
       "title": "IPTV playlist {playlist}: program guide not loaded",
-      "description": "The program guide for **{playlist}** couldn't be loaded ({reason}). Channels still work; only what's on now and next is missing. Check the guide link in the playlist's ✎ → M3U on the IPTV Manager page. IPTV Manager tries again every hour."
+      "description": "The program guide for **{playlist}** couldn't be loaded ({reason}). Channels still work; only what's on now and next is missing. Check the guide link (M3U) or the full guide setting (Xtream) in the playlist's ✎ on the IPTV Manager page. IPTV Manager tries again every hour."
     },
     "account_expiring": {
       "title": "IPTV playlist {playlist}: subscription ends soon",

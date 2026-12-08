@@ -82,6 +82,7 @@ from .const import (
     CONF_KNOWN_GROUPS,
     CONF_LIVE_ONLY,
     CONF_EPG_URL,
+    CONF_FULL_GUIDE,
     CONF_M3U_URL,
     CONF_OUTPUT_FORMAT,
     CONF_PLAY_METHOD,
@@ -304,18 +305,19 @@ class _PlaylistSteps:
 
         title = self._current_title()
         name_field = {vol.Required(CONF_NAME, default=title): TextSelector()} if title is not None else {}
-        # Only M3U playlists download a whole guide; Xtream asks per channel.
-        epg_field = (
-            {
-                vol.Required(CONF_EPG_INTERVAL, default=DEFAULT_EPG_INTERVAL): NumberSelector(
-                    NumberSelectorConfig(
-                        min=1, max=168, step=1, mode=NumberSelectorMode.BOX, unit_of_measurement="h"
-                    )
+        # M3U playlists download a whole guide when they have one; Xtream asks per channel
+        # unless the full guide (for voice search) is switched on.
+        interval = {
+            vol.Required(CONF_EPG_INTERVAL, default=DEFAULT_EPG_INTERVAL): NumberSelector(
+                NumberSelectorConfig(
+                    min=1, max=168, step=1, mode=NumberSelectorMode.BOX, unit_of_measurement="h"
                 )
-            }
-            if self._pl.get(CONF_SOURCE_TYPE) == SOURCE_M3U
-            else {}
-        )
+            )
+        }
+        if self._pl.get(CONF_SOURCE_TYPE) == SOURCE_M3U:
+            epg_field = interval
+        else:
+            epg_field = {vol.Required(CONF_FULL_GUIDE, default=False): BooleanSelector(), **interval}
         schema = vol.Schema(
             {
                 **name_field,

@@ -115,7 +115,8 @@ Add the integration once (*Add integration → IPTV Manager*). It asks for your 
 1. Choose **M3U playlist URL** or **Xtream Codes login** and give the playlist a name. The login or URL is checked before saving.
 2. **Playlist settings**:
    - **Update the playlist every**: hours between downloads (default 24)
-   - **Update the program guide every** (M3U playlists only): hours between guide downloads (default 12; see [Program guide for M3U playlists](#program-guide-for-m3u-playlists))
+   - **Download the full program guide (for voice search)** (Xtream playlists only, off by default): also downloads the provider's whole guide (`xmltv.php`), keeping only your visible categories, so voice can find shows and games by name. It can be big: about 190 MB per download for a provider with 41,000 channels, stored as a 27 MB cache.
+   - **Update the program guide every** (M3U playlists, and Xtream with the full guide): hours between guide downloads (default 12; see [Program guide for M3U playlists](#program-guide-for-m3u-playlists))
    - **Live TV only**: skip `/movie/` and `/series/` entries (M3U only; Xtream always loads live streams)
    - **App identity (User-Agent)**: what the plugin calls itself when it talks to the provider (default `IPTVSmartersPlayer`, also on the first page). Many providers only answer IPTV apps; others get a redirect or a web page. If a login you know is good is refused, try another, e.g. `okhttp/4.12.0` or `TiviMate/5.1.6`.
 3. **Channel filter**: which channels show up in the channel dropdowns, the card's search, next/previous, `play_channel` by name and the media browser. The filter belongs to the playlist, so every TV using it sees the same categories.
@@ -634,6 +635,7 @@ IPTV Manager adds two intents:
 
 How it works:
 
+- **Shows and games:** "put on the Buffalo Sabres game", "watch Monday Night Football". IPTV Manager looks for the channel in this order: a channel number; a channel named exactly what you said ("ESPN", "Buffalo Sabres"); then the **program guide**, by title; then channel names. A program on now (or starting within 15 minutes) is tuned and Assist says "Putting on NHL Hockey: Sabres at Bruins on MSG". One that starts later isn't tuned; Assist says when and where ("Sabres Live starts Tuesday at 12:00 PM on MSG Western New York"). Words like *game*, *match* and *show* at the end are ignored. Say team names in full: "Bills" alone also matches unrelated titles. Guide search needs a full guide: M3U playlists with a [program guide](#program-guide-for-m3u-playlists), or Xtream playlists with **Download the full program guide** switched on.
 - **Channel:** any name in the TV's active playlist, found with the same ranking as the channel search ("espn" finds "US: ESPN HD" before "NCAAF 01: ESPN"), or a channel number. "The" and a trailing "channel" are dropped if needed ("the golf channel" finds "Golf").
 - **Which TV:** the one in the room you name ("in the bedroom"); otherwise the TV in the same area as the voice device you're talking to; otherwise the only TV. With several TVs and no room, Assist asks which one. A TV's room is its media player's area (or its device's area).
 - **Playlist:** said by its name in IPTV Manager (capitals don't matter; "the" and a trailing "playlist" are fine). Only the TV's own playlists count. The playlist sentences need the word *playlist*, so they're never mistaken for a channel. Switching playlist doesn't change the app on the TV, which needs the same provider loaded.
