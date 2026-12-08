@@ -38,3 +38,4 @@ jobs:
       - run: python dev/test_limits.py
       - run: python dev/test_app_watch.py
       - run: python dev/test_epg.py
+      - run: python dev/test_voice.py
