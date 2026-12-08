@@ -239,6 +239,16 @@ def async_setup_services(hass: HomeAssistant) -> None:
                     1 if key == "CHANNEL_UP" else -1, context=call.context
                 )
                 continue
+            if (
+                key in ("POWER", "WAKEUP")
+                and tv is not None
+                and (tv.wake_mac or tv.wakes_volume_device)
+                and tv.is_asleep
+            ):
+                # Power on with Wake-on-LAN / the volume device, instead of a key the
+                # sleeping box may not get (and that would toggle it back off).
+                await tv.async_wake(power_on=True)
+                continue
             volume = tv.volume_player if tv is not None and key in VOLUME_KEYS else None
             await async_send_key(hass, entity_id, key, volume, hold=call.data[ATTR_HOLD])
 
@@ -250,6 +260,8 @@ def async_setup_services(hass: HomeAssistant) -> None:
                 package = tv.default_app
             if not package:
                 raise ServiceValidationError(f"No app given and no IPTV app is set for {entity_id}")
+            if (tv := tvs.get(entity_id)) is not None:
+                await tv.async_wake(power_on=True)
             await async_launch_app(hass, entity_id, package)
 
     async def set_active_playlist(call: ServiceCall) -> None:

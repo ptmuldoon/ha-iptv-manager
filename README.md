@@ -241,6 +241,15 @@ Each TV gets, on its own device page: an **IPTV channel** dropdown, a **Channel 
 
 **Changing a TV later:** its ✎ offers *Active playlist* (switches at once) or *Settings* (the IPTV app, volume, play method and playlists).
 
+### Waking the TV (Wake-on-LAN)
+
+Two optional TV settings (the TV's ✎ → *Settings*, on the *Volume and channel changes* page), both off unless you set them:
+
+- **Wake-on-LAN MAC address:** when the box is off, or Home Assistant can't reach it (deep sleep, ADB disconnected), IPTV Manager sends a Wake-on-LAN packet before tuning, opening an app or pressing power on the remote card. If Home Assistant had lost the box, it waits up to 30 seconds for it to come back, then carries on. The form shows the MAC Home Assistant already knows for the box, so you can copy it. Many Android TV boxes only wake over **Ethernet**, not Wi-Fi. Check that Wake-on-LAN (or *Network standby*) is allowed in the box's settings, if it has the option.
+- **Also switch on the volume device:** before tuning, the volume device (your TV or soundbar, chosen on the same page) is switched on if it's off. IPTV Manager uses its own *turn on* when its integration supports that, and otherwise sends Wake-on-LAN to the MAC Home Assistant knows for it (Samsung and LG TVs, for example). Use this when the TV doesn't come on with the box over HDMI-CEC.
+
+The packet is sent by IPTV Manager itself, as a broadcast on your Home Assistant's network, so Home Assistant's own *Wake on LAN* integration isn't needed. It doesn't cross VLANs or subnets. Power **off** isn't changed: the power key still sends the box's own power key.
+
 ### Several playlists on one TV
 
 - **Active playlist:** each TV uses one playlist at a time for its channel list, search, number pad, `play_channel`, next/previous and dropdowns. Switch it with the TV's **IPTV playlist** select, the **playlist picker** at the top of the remote card, the TV's ✎ → *Active playlist*, or the `iptv_manager.set_active_playlist` action. Tuning a channel from another playlist (`play_channel` with `playlist:`) also makes it active. The choice is kept across restarts. Switching resets the channel group to *All channels*.

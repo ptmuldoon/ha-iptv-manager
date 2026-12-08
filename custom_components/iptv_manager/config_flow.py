@@ -76,6 +76,8 @@ from .const import (
     CONF_HIDDEN_GROUPS,
     CONF_HIDE_ADULT,
     CONF_FOLLOW_APP,
+    CONF_WAKE_MAC,
+    CONF_WAKE_VOLUME,
     CONF_IPTV_APP,
     CONF_KNOWN_GROUPS,
     CONF_LIVE_ONLY,
@@ -124,7 +126,7 @@ from .discovery import (
 from .entity import player_name, tv_title
 from .models import is_adult_group, visible_groups
 from .app_watch import can_follow
-from .player import player_platform
+from .player import device_mac, normalize_mac, player_platform
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -607,8 +609,18 @@ class _TVSteps:
 
     # ---------------------------------------------------- volume, play method
     async def async_step_tv_options(self, user_input: dict[str, Any] | None = None) -> FlowResult:
-        """Volume device and how the channel is changed."""
+        """Volume device, how the channel is changed, following the app, waking up."""
+        errors: dict[str, str] = {}
         if user_input is not None:
+            mac_text = str(user_input.get(CONF_WAKE_MAC) or "").strip()
+            if mac_text and normalize_mac(mac_text) is None:
+                errors[CONF_WAKE_MAC] = "invalid_mac"
+        if user_input is not None and not errors:
+            if mac := normalize_mac(user_input.get(CONF_WAKE_MAC)):
+                self._tv[CONF_WAKE_MAC] = mac
+            else:
+                self._tv.pop(CONF_WAKE_MAC, None)
+            self._tv[CONF_WAKE_VOLUME] = bool(user_input.get(CONF_WAKE_VOLUME, False))
             volume = user_input.get(CONF_VOLUME_PLAYER)
             if volume and volume != self._tv[CONF_PLAYER]:
                 self._tv[CONF_VOLUME_PLAYER] = volume
@@ -637,11 +649,19 @@ class _TVSteps:
         if can_follow(self.hass, self._tv[CONF_PLAYER], package):
             # Only shown where it works: Android TV (ADB) with an app that logs its tunes.
             fields[vol.Required(CONF_FOLLOW_APP, default=self._tv.get(CONF_FOLLOW_APP, True))] = bool
+        # Wake-on-LAN: off unless a MAC is entered (the one Home Assistant knows is shown).
+        fields[vol.Optional(CONF_WAKE_MAC, description={"suggested_value": self._tv.get(CONF_WAKE_MAC)})] = str
+        fields[vol.Required(CONF_WAKE_VOLUME, default=self._tv.get(CONF_WAKE_VOLUME, False))] = bool
+        known_mac = device_mac(self.hass, self._tv[CONF_PLAYER])
         schema = vol.Schema(fields)
         return self.async_show_form(
             step_id="tv_options",
+            errors=errors,
             data_schema=schema,
-            description_placeholders={"player": player_name(self.hass, self._tv[CONF_PLAYER])},
+            description_placeholders={
+                "player": player_name(self.hass, self._tv[CONF_PLAYER]),
+                "mac": known_mac or "not known",
+            },
         )
 
     # -------------------------------------------------------------- playlists

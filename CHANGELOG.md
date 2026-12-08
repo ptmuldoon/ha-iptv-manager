@@ -17,5 +17,6 @@ Tested on an onn 4K Pro with the Android TV (ADB) integration. Other devices are
 - **Per-user limits** (*Add limit*): block adult channels or chosen groups, allowed hours and a daily limit for chosen Home Assistant users and voice speakers, checked before every tune, with an `iptv_manager_channel_blocked` event.
 - **`iptv_manager_channel_changed` event** on every tune, with the TV, channel, playlist, source (card/action, dropdown, next/previous, voice, app) and Home Assistant user.
 - **Follows channel changes made in the app** (Android TV ADB with TvLok, Xtream playlists): the TV's remote and the app's guide update the dropdown, now playing, programme info, watch time and the channel changed event (`source: app`). Read from the app's log every 15 seconds; links are removed on the device.
+- **Wake-on-LAN** (optional, per TV): wake the box before tuning, opening an app or pressing power when it's off or unreachable, and optionally switch on the volume device (TV or soundbar) with its own turn on or Wake-on-LAN.
 - **Diagnostics download** for bug reports, with logins and playlist links removed.
 - **Media browser:** Media → IPTV → playlist → group → channel.

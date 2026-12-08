@@ -24,7 +24,11 @@ class Reg:
     entities = ENTRIES
     def async_get(s, eid): return ENTRIES.get(eid)
 er = mod("homeassistant.helpers.entity_registry", async_get=lambda hass: Reg(), async_entries_for_device=lambda r, d: [])
-mod("homeassistant.helpers", entity_registry=er)
+class _Dev:
+    connections = {("mac", "B0-B3-69-33-B8-EB")}
+drm = mod("homeassistant.helpers.device_registry", CONNECTION_NETWORK_MAC="mac",
+          async_get=lambda hass: types.SimpleNamespace(async_get=lambda dev_id: _Dev()))
+mod("homeassistant.helpers", entity_registry=er, device_registry=drm)
 spec = importlib.util.spec_from_file_location("iptv", f"{PKG}/__init__.py", submodule_search_locations=[PKG])
 sys.modules["iptv"] = importlib.util.module_from_spec(spec)
 def load(name):
@@ -126,4 +130,25 @@ async def run():
     await w._async_check_once()
     check(tv.changes[-1] == "BBC", tv.changes)
 asyncio.run(run())
+
+# Wake-on-LAN helpers (player.py)
+player = sys.modules["iptv.player"]
+check(player.normalize_mac("B0-B3-69-33-B8-EB") == "b0:b3:69:33:b8:eb", "dashes, upper case")
+check(player.normalize_mac("b0b3.6933.b8eb") == "b0:b3:69:33:b8:eb", "dotted")
+check(player.normalize_mac("b0:b3:69:33:b8") is None and player.normalize_mac("") is None and player.normalize_mac("zz:b3:69:33:b8:eb") is None, "invalid MACs")
+check(player.device_mac(Hass(), "media_player.adb") == "b0:b3:69:33:b8:eb", "MAC from the device registry")
+sent = []
+class FakeSock:
+    def __init__(s, *a): pass
+    def __enter__(s): return s
+    def __exit__(s, *a): return False
+    def setsockopt(s, *a): sent.append(("opt", a))
+    def sendto(s, data, addr): sent.append((data, addr))
+real = player.socket.socket; player.socket.socket = FakeSock
+player._send_magic_packet("b0:b3:69:33:b8:eb")
+player.socket.socket = real
+packets = [x for x in sent if x[0] != "opt"]
+check(len(packets) == 2 and {a for _, a in packets} == {("255.255.255.255", 9), ("255.255.255.255", 7)}, packets)
+data = packets[0][0]
+check(len(data) == 102 and data[:6] == b"\xff" * 6 and data[6:12] == bytes.fromhex("b0b36933b8eb") and data[-6:] == bytes.fromhex("b0b36933b8eb"), "magic packet layout")
 print(f"app_watch: {ok} checks passed")
