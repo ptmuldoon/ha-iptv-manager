@@ -290,6 +290,7 @@ Make a Home Assistant backup before updating. Actions that used `config_entry_id
 
 | App | Package | How it's tuned |
 |---|---|---|
+| TvLok | `com.tvlok.app` | channel number. Tested on an onn 4K Pro. On Android TV (ADB), IPTV Manager also follows channel changes made in TvLok ([details](#following-channel-changes-made-in-the-app)) |
 | TiviMate | `ar.tvplayer.tv` | channel number |
 | OTT Navigator | `studio.scillarium.ottnavigator` | channel number |
 | Sparkle TV | `se.hedekonsult.sparkle` | channel number |
