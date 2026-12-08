@@ -421,8 +421,8 @@ class TV:
 
     def channel_options(self) -> dict[str, Channel]:
         """Label -> channel for the channel select (current group, capped). The channel
-        playing is added when the cap leaves it out (channel 26206 in All channels), so the
-        dropdown still shows it."""
+        playing is added at the end when the list leaves it out (another category, or past
+        the cap), so the dropdown always shows it."""
         active = self.active
         playing = self.now_playing
         key = (
@@ -446,12 +446,7 @@ class TV:
         channels = self.current_channels
         for ch in channels[:MAX_SELECT_OPTIONS]:
             add(ch)
-        if (
-            playing is not None
-            and len(channels) > MAX_SELECT_OPTIONS
-            and not any(ch is playing for ch in options.values())
-            and any(ch is playing for ch in channels)
-        ):
+        if playing is not None and not any(ch is playing for ch in options.values()):
             add(playing)
         self._options_cache = (*key, options)
         return options
