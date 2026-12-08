@@ -41,6 +41,20 @@ def loose_name(name: str) -> str:
     return _NAME_JUNK_RE.sub("", _QUALITY_RE.sub(" ", text))
 
 
+_WORD_RE = re.compile(r"[0-9a-z]+")
+
+
+def title_words(text: str) -> list[str]:
+    """Words of a title or spoken request, lower case, letters and digits only."""
+    return _WORD_RE.findall(text.casefold())
+
+
+def title_matches(query_words: list[str], title: str) -> bool:
+    """Every query word starts a word of the title ("sabre" matches "Sabres")."""
+    words = title_words(title)
+    return bool(query_words) and all(any(w.startswith(q) for w in words) for q in query_words)
+
+
 def norm_id(tvg_id: str) -> str:
     return tvg_id.strip().casefold()
 
@@ -109,6 +123,20 @@ class Guide:
             for start, end, title in self.programmes.get(key, [])
             if end > now
         ][:limit]
+
+    def search(self, query_words: list[str], now: float, ahead: float) -> list[tuple[str, float, float, str]]:
+        """Programs whose title has every query word, on now or starting within `ahead`
+        seconds: [(guide channel, start, end, title)]."""
+        found: list[tuple[str, float, float, str]] = []
+        if not query_words:
+            return found
+        for key, items in self.programmes.items():
+            for start, end, title in items:
+                if end <= now or start > now + ahead:
+                    continue
+                if title_matches(query_words, title):
+                    found.append((key, start, end, title))
+        return found
 
     def merge(self, other: Guide) -> None:
         """Add another file's channels (the first file wins for a channel both have)."""

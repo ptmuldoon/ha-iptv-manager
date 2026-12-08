@@ -31,6 +31,7 @@ except ImportError:  # older versions
     import voluptuous as _schema
 
 from .const import CONF_ABSORBED, DOMAIN, SOURCE_VOICE
+from .epg import loose_name, norm_name
 from .models import search_channels
 from .voice_text import Voice, speakable
 
@@ -105,6 +106,8 @@ def _find(playlist, query: str, voice: Voice):
         tries.append(" ".join(words))
     if len(words) > 1 and (shorter := voice.strip_trailing(words, "channel_words")) != words:
         tries.append(" ".join(shorter))
+    if len(words) > 1 and (shorter := voice.strip_trailing(words, "event_words")) != words:
+        tries.append(" ".join(shorter))  # "buffalo sabres game" -> "buffalo sabres"
     for text in tries:
         if not text:
             continue
@@ -116,6 +119,41 @@ def _find(playlist, query: str, voice: Voice):
         if found := search_channels(playlist.channels_in_group(None), text, 1):
             return found[0]
     return None
+
+
+def _request_words(query: str, voice: Voice) -> list[str]:
+    """A spoken request without a leading article or a trailing channel / event word
+    ("the Buffalo Sabres game" -> ["Buffalo", "Sabres"])."""
+    words = voice.strip_leading(query.split())
+    if len(words) > 1:
+        words = voice.strip_trailing(voice.strip_trailing(words, "event_words"), "channel_words")
+    return words
+
+
+def _exact_channel(playlist, text: str):
+    """A visible channel whose name is exactly the request ("espn" -> "US: ESPN HD" via the
+    loose name), so plain channel requests never turn into a guide search."""
+    wanted, loose = norm_name(text), loose_name(text)
+    if not wanted:
+        return None
+    by_loose = None
+    for ch in playlist.channels_in_group(None):
+        if norm_name(ch.name) == wanted:
+            return ch
+        if by_loose is None and loose and loose_name(ch.name) == loose:
+            by_loose = ch
+    return by_loose
+
+
+def _when(voice: Voice, timestamp: float) -> tuple[str, str | None]:
+    """(local time, day name or None when it's today) for a reply."""
+    local = dt_util.as_local(dt_util.utc_from_timestamp(timestamp))
+    time = local.strftime(voice.text("time_format")).lstrip("0")
+    today = dt_util.as_local(dt_util.utcnow()).date()
+    return time, None if local.date() == today else local.strftime(voice.text("day_format"))
+
+
+GUIDE_SOON = 15 * 60  # a program starting within 15 minutes is tuned now
 
 
 def _spoken_error(intent_obj: intent.Intent, err: intent.IntentHandleError) -> intent.IntentResponse:
@@ -219,15 +257,39 @@ class PlayChannelIntent(intent.IntentHandler):
             playlist = named or playlist
         if playlist is None or playlist.data is None:
             raise intent.IntentHandleError(voice.say("no_playlist_loaded", tv=tv.name))
-        if (channel := _find(playlist, query, voice)) is None:
+
+        # 1. a number, 2. a channel named exactly that, 3. the program guide ("the Sabres
+        # game"), 4. the channel name search.
+        response = intent_obj.create_response()
+        speech: str | None = None
+        words = _request_words(query, voice)
+        channel = None
+        if query.isdigit():
+            channel = playlist.find_channel(query)
+        elif words:
+            channel = _exact_channel(playlist, " ".join(words))
+            if channel is None and (hits := playlist.find_programs(" ".join(words))):
+                channel, program = hits[0]
+                title = speakable(program["title"])
+                now = dt_util.utcnow().timestamp()
+                if program["start"] > now + GUIDE_SOON:
+                    # Later today or another day: say when and where, don't tune.
+                    time, day = _when(voice, program["start"])
+                    key = "guide_later_day" if day else "guide_later"
+                    response.response_type = intent.IntentResponseType.QUERY_ANSWER
+                    response.async_set_speech(
+                        voice.say(key, title=title, time=time, day=day, channel=speakable(channel.name))
+                    )
+                    return response
+                speech = voice.say("guide_tuned", title=title, channel=speakable(channel.name))
+        if channel is None and (channel := _find(playlist, query, voice)) is None:
             raise intent.IntentHandleError(voice.say("channel_not_found", channel=query, playlist=playlist.title))
         try:
             await tv.async_play(channel, playlist, source=SOURCE_VOICE, context=intent_obj.context)
         except HomeAssistantError as err:
             raise intent.IntentHandleError(voice.say("tune_failed", tv=tv.name, error=err)) from err
 
-        response = intent_obj.create_response()
-        response.async_set_speech(voice.say("tuned", tv=tv.name, channel=channel.name))
+        response.async_set_speech(speech or voice.say("tuned", tv=tv.name, channel=channel.name))
         return response
 
 
@@ -352,8 +414,7 @@ class WhatsOnIntent(intent.IntentHandler):
             return response
 
         def when(timestamp: float) -> str:
-            local = dt_util.as_local(dt_util.utc_from_timestamp(timestamp))
-            return local.strftime(voice.text("time_format")).lstrip("0")
+            return _when(voice, timestamp)[0]
 
         current = programs[0]
         name, title = speakable(channel.name), speakable(current["title"])

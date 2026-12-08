@@ -27,10 +27,14 @@ VOICE: dict[str, dict[str, Any]] = {
         "next_words": ["next", "other", "another"],
         # Words between a channel and a playlist name ("ESPN on Backup", "205 from Home").
         "from_words": ["on", "from"],
+        # Words dropped from the end of a request for a show or event ("the Sabres game").
+        "event_words": ["game", "match", "fight", "race", "event", "show", "live"],
         # "Channel" names that mean the channel playing now ("what's on the TV").
         "now_words": ["tv", "television", "now", "this", "here"],
         # strftime format for times in replies ("8:30 PM").
         "time_format": "%-I:%M %p",
+        # strftime format for a day other than today ("Tuesday").
+        "day_format": "%A",
         "replies": {
             "tuned": "Switching {tv} to {channel}",
             "playlist_now": "{tv} is now using {playlist}",
@@ -45,6 +49,9 @@ VOICE: dict[str, dict[str, Any]] = {
             "one_playlist": "{tv} only has one playlist",
             "channel_not_found": "I couldn't find {channel} in {playlist}",
             "tune_failed": "Couldn't change {tv}: {error}",
+            "guide_tuned": "Putting on {title} on {channel}",
+            "guide_later": "{title} starts at {time} on {channel}",
+            "guide_later_day": "{title} starts {day} at {time} on {channel}",
             "whats_on": "{channel} is showing {title} until {end}, then {next}",
             "whats_on_no_next": "{channel} is showing {title} until {end}",
             "whats_on_no_end": "{channel} is showing {title}",

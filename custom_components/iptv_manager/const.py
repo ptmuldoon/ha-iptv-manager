@@ -33,6 +33,7 @@ SOURCE_XTREAM = "xtream"
 
 CONF_M3U_URL = "url"
 CONF_EPG_URL = "epg_url"  # M3U: programme guide (XMLTV) link(s); empty = the one the playlist names
+CONF_FULL_GUIDE = "full_guide"  # Xtream: also download the whole guide (xmltv.php), for voice search
 CONF_SERVER = "server"
 CONF_OUTPUT_FORMAT = "output_format"
 OUTPUT_FORMATS = ["ts", "m3u8"]
