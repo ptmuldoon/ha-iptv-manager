@@ -22,6 +22,7 @@ from homeassistant.util import dt as dt_util
 
 from .const import (
     ALL_GROUPS,
+    DOMAIN,
     APP_NONE,
     CONF_ANDROID_PACKAGE,
     CONF_APP_LAUNCH_DELAY,
@@ -47,7 +48,7 @@ from .const import (
 )
 from .app_watch import AppChannelWatcher, can_follow
 from .coordinator import IPTVData, PlaylistCoordinator, channel_label
-from .discovery import app_display_name, get_app
+from .discovery import app_display_name, async_installed_packages, get_app, looks_like_iptv
 from .models import Channel
 from .limits import async_check, channel_blocked
 from .player import (
@@ -331,6 +332,36 @@ class TV:
         if (package := self.default_app) is None:
             return None
         return app_display_name(package, self.settings.get(CONF_APP_NAMES))
+
+    async def async_iptv_apps(self) -> list[str] | None:
+        """Packages of the IPTV apps installed on the box (the current app included), or
+        None when the box can't list its apps (asleep, ADB off, not an ADB player)."""
+        installed = await async_installed_packages(self.hass, self.player)
+        if installed is None:
+            return None
+        names = self.settings.get(CONF_APP_NAMES) or {}
+        apps = [p for p in installed if looks_like_iptv(p, names.get(p))]
+        if (current := self.default_app) is not None and current not in apps:
+            apps.append(current)
+        return apps
+
+    async def async_set_app(self, package: str) -> bool:
+        """Make another app the TV's IPTV app, as the settings form does; True if changed.
+
+        The play method goes back to automatic (each app has its own); the rest stays.
+        Saving reloads IPTV Manager, like any settings change.
+        """
+        if not package or package == self.default_app:
+            return False
+        data = {**self.settings, CONF_IPTV_APP: package, CONF_PLAY_METHOD: METHOD_AUTO}
+        data.pop(CONF_ANDROID_PACKAGE, None)
+        entry = next(
+            (e for e in self.hass.config_entries.async_entries(DOMAIN) if self.subentry_id in e.subentries),
+            None,
+        )
+        if entry is None:
+            return False
+        return self.hass.config_entries.async_update_subentry(entry, self.subentry, data=data)
 
     @property
     def follows_app(self) -> bool:

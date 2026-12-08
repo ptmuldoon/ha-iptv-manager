@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass, field
 import logging
+import re
 import time
 
 from homeassistant.core import HomeAssistant
@@ -182,8 +183,10 @@ def discover_players(hass: HomeAssistant) -> list[DiscoveredPlayer]:
 
 
 # Words that suggest an app is an IPTV app (used to sort apps we don't know).
+# A word of the package or app name must start with one ("tivimate", "ottnavigator"), so
+# "connectivity" isn't TiviMate; "iptv" may sit anywhere in a word ("myiptvonline").
 IPTV_HINTS = (
-    "iptv", "tivi", "ott", "tv.player", "tvplayer", "nobuffr", "smarters",
+    "iptv", "tivi", "ott", "tvplayer", "nobuffr", "smarters",
     "xtream", "m3u", "sparkle", "televizo", "purple", "perfectplayer",
 )
 # Home screens and system apps that are never the IPTV app.
@@ -194,8 +197,14 @@ def looks_like_iptv(package: str, name: str | None = None) -> bool:
     """Known IPTV app, or a package/app name containing an IPTV-ish word."""
     if package in KNOWN_APPS:
         return KNOWN_APPS[package].mode == METHOD_CHANNEL_NUMBER
-    text = f"{package} {name or ''}".lower()
-    return any(hint in text for hint in IPTV_HINTS)
+    if package in ROKU_APP_NAMES:
+        return False  # a known streaming service (Paramount+ is com.cbs.ott)
+    words = re.split(r"[^a-z0-9]+", f"{package} {name or ''}".lower())
+    return any(
+        word.startswith(hint) or (hint == "iptv" and hint in word)
+        for word in words
+        for hint in IPTV_HINTS
+    )
 
 
 @dataclass(slots=True)

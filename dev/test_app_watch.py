@@ -216,4 +216,10 @@ async def reclaim_cases():
     await t._async_reclaim_input()  # logs, doesn't raise
     check(True, "claim failure is only logged")
 asyncio.run(reclaim_cases())
+# Which installed apps count as IPTV apps (the IPTV app select and the settings form).
+disc = sys.modules["iptv.discovery"]
+for pkg in ("com.tvlok.app", "ar.tvplayer.tv", "com.nobuffr.app", "com.myiptvonline.implayer", "studio.scillarium.ottnavigator"):
+    check(disc.looks_like_iptv(pkg), f"{pkg} is an IPTV app")
+for pkg in ("com.android.connectivity.resources", "com.cbs.ott", "com.netflix.ninja", "org.videolan.vlc"):
+    check(not disc.looks_like_iptv(pkg), f"{pkg} is not an IPTV app")
 print(f"app_watch: {ok} checks passed")
