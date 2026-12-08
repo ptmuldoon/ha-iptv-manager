@@ -29,6 +29,9 @@ VOICE: dict[str, dict[str, Any]] = {
         "from_words": ["on", "from"],
         # Words dropped from the end of a request for a show or event ("the Sabres game").
         "event_words": ["game", "match", "fight", "race", "event", "show", "live"],
+        # Spoken forms of "24/7" before a show ("put on twenty four seven Seinfeld"): only that
+        # show's 24/7 channel. Digit forms (24/7, 24-7, 24 7, 247) are understood in any language.
+        "loop_words": ["twenty four seven", "twenty-four seven", "24 seven"],
         # "Channel" names that mean the channel playing now ("what's on the TV").
         "now_words": ["tv", "television", "now", "this", "here"],
         # strftime format for times in replies ("8:30 PM").
@@ -55,6 +58,7 @@ VOICE: dict[str, dict[str, Any]] = {
             "program_on_now": "{title} is on {channel} now, until {end}",
             "program_on_now_no_end": "{title} is on {channel} now",
             "program_channel": "The guide has no program for it, but there's a channel: {channel}",
+            "loop_channel": "That's on {channel}",
             "program_not_found": "I couldn't find {title} in the program guide for the next day",
             "no_guide": "{playlist} has no program guide to search",
             "whats_on": "{channel} is showing {title} until {end}, then {next}",

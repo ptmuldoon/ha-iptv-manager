@@ -148,6 +148,23 @@ def _exact_channel(playlist, text: str):
     return by_loose
 
 
+_LOOP_SPOKEN_RE = re.compile(r"^24\s*(?:/|-|\s)?\s*7\b\s*:?\s*")
+
+
+def _spoken_loop(words: list[str], voice: Voice) -> tuple[list[str], bool]:
+    """Request words without a leading "24/7" and whether it was said. Speech-to-text writes
+    it as "24/7", "24-7", "24 7", "247" or in words ("twenty four seven")."""
+    text = " ".join(words)
+    if (m := _LOOP_SPOKEN_RE.match(text)) and m.end() < len(text):
+        return text[m.end():].split(), True
+    lowered = " ".join(title_words(text))
+    for phrase in sorted(voice.words("loop_words"), key=len, reverse=True):
+        said = " ".join(title_words(phrase))
+        if lowered.startswith(said + " "):
+            return lowered[len(said) + 1 :].split(), True
+    return words, False
+
+
 def _loop_channel(playlist, text: str):
     """A visible 24/7 channel whose show has every word of the request ("star wars" ->
     "24/7: Star Wars Saga"), the closest name first. The guide search skips 24/7 channels,
@@ -278,9 +295,10 @@ class PlayChannelIntent(intent.IntentHandler):
         if playlist is None or playlist.data is None:
             raise intent.IntentHandleError(voice.say("no_playlist_loaded", tv=tv.name))
 
-        # 1. a number, 2. a channel named exactly that, 3. a 24/7 channel of that show ("Big
-        # Bang Theory"), 4. the program guide ("the Sabres game", 24/7 channels skipped),
-        # 5. the channel name search.
+        # 1. a number; 2. a channel named exactly that; 3. "24/7 <show>": that show's 24/7
+        # channel; 4. the program guide (24/7 channels skipped): tuned when on now or soon;
+        # 5. a 24/7 channel of the show ("Big Bang Theory"); 6. a later program in the guide:
+        # say when and where; 7. the channel name search.
         response = intent_obj.create_response()
         speech: str | None = None
         words = _request_words(query, voice)
@@ -288,21 +306,32 @@ class PlayChannelIntent(intent.IntentHandler):
         if query.isdigit():
             channel = playlist.find_channel(query)
         elif words:
-            channel = _exact_channel(playlist, " ".join(words)) or _loop_channel(playlist, " ".join(words))
-            if channel is None and (hits := playlist.find_programs(" ".join(words))):
-                channel, program = hits[0]
-                title = speakable(program["title"])
+            channel = _exact_channel(playlist, " ".join(words))
+            show_words, said_loop = _spoken_loop(words, voice)
+            show = " ".join(_request_words(" ".join(show_words), voice))
+            if channel is None and said_loop and (channel := _loop_channel(playlist, show)) is None:
+                show = " ".join(words)  # no such 24/7 channel ("247 Sports"): search it all
+            if channel is None:
+                hits = playlist.find_programs(show)
                 now = dt_util.utcnow().timestamp()
-                if program["start"] > now + GUIDE_SOON:
-                    # Later today or another day: say when and where, don't tune.
+                if hits and hits[0][1]["start"] <= now + GUIDE_SOON:
+                    channel, program = hits[0]
+                    speech = voice.say(
+                        "guide_tuned", title=speakable(program["title"]), channel=speakable(channel.name)
+                    )
+                elif (channel := _loop_channel(playlist, show)) is None and hits:
+                    # Later today or another day, and no 24/7 channel: say when and where.
+                    later, program = hits[0]
                     time, day = _when(voice, program["start"])
                     key = "guide_later_day" if day else "guide_later"
                     response.response_type = intent.IntentResponseType.QUERY_ANSWER
                     response.async_set_speech(
-                        voice.say(key, title=title, time=time, day=day, channel=speakable(channel.name))
+                        voice.say(
+                            key, title=speakable(program["title"]), time=time, day=day,
+                            channel=speakable(later.name),
+                        )
                     )
                     return response
-                speech = voice.say("guide_tuned", title=title, channel=speakable(channel.name))
         if channel is None and (channel := _find(playlist, query, voice)) is None:
             raise intent.IntentHandleError(voice.say("channel_not_found", channel=query, playlist=playlist.title))
         try:
@@ -497,12 +526,21 @@ class FindProgramIntent(intent.IntentHandler):
         playlists = [p for p in playlists if p is not None and p.data is not None]
         if not playlists:
             raise intent.IntentHandleError(voice.say("no_playlist_loaded", tv=tv.name))
+        words, said_loop = _spoken_loop(_request_words(query, voice), voice)
+        spoken = " ".join(_request_words(" ".join(words), voice)) or query
+        # "what channel is 24/7 Seinfeld on": the 24/7 channel, no guide needed.
+        loop = next((ch for p in playlists if (ch := _loop_channel(p, spoken)) is not None), None) if said_loop else None
+        if said_loop and loop is None:
+            spoken = " ".join(_request_words(query, voice)) or query  # no such 24/7 channel
+        if loop is not None:
+            response = intent_obj.create_response()
+            response.response_type = intent.IntentResponseType.QUERY_ANSWER
+            response.async_set_speech(voice.say("loop_channel", channel=speakable(loop.name)))
+            return response
         with_guide = [p for p in playlists if p.guide is not None]
         if not with_guide:
             raise intent.IntentHandleError(voice.say("no_guide", playlist=playlists[0].title))
 
-        words = _request_words(query, voice)
-        spoken = " ".join(words) or query
         hits = next((h for p in with_guide if (h := p.find_programs(spoken))), [])
         response = intent_obj.create_response()
         response.response_type = intent.IntentResponseType.QUERY_ANSWER
