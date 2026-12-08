@@ -295,7 +295,7 @@ Make a Home Assistant backup before updating. Actions that used `config_entry_id
 |---|---|---|
 | TvLok | `com.tvlok.app` | channel number. Tested on an onn 4K Pro. On Android TV (ADB), IPTV Manager also follows channel changes made in TvLok ([details](#following-channel-changes-made-in-the-app)) |
 | TiviMate | `ar.tvplayer.tv` | channel number |
-| Nobuffr | `com.nobuffr.app` | channel number |
+| Nobuffr | `com.nobuffr.app` | channel number. Tested on an onn 4K Pro: the app must have the same playlist loaded, with the same channel numbers. IPTV Manager can't read back which channel Nobuffr plays (Nobuffr shows it only in its own web dashboard, which has no API) |
 | OTT Navigator | `studio.scillarium.ottnavigator` | channel number |
 | Sparkle TV | `se.hedekonsult.sparkle` | channel number |
 | IPTV Smarters Pro | `com.nst.iptvsmarterstvbox` | channel number |
@@ -363,7 +363,7 @@ Changing channels works with TiviMate and the other IPTV apps (see [Known apps](
 - A channel counts once it has played for about 10 seconds, so flicking through channels doesn't log every one you pass. The change shows up 10 to 25 seconds after you switch.
 - It reads the app's own Android log over ADB. The device filters the lines and removes the stream links (they contain your login) before anything is sent to Home Assistant.
 - Limits can't stop a channel picked in the app, because it's already playing by then. Its watch time still counts.
-- **Reading the channel back works with TvLok only.** IPTV Manager still changes channels in TiviMate and the other apps as usual, but it can't see changes made inside them: they don't report the channel they play in a way IPTV Manager can read (TiviMate was checked: it logs nothing about channel changes and shows the channel only in its few-second banner). With those apps, and on Android TV Remote, Roku and Apple TV, IPTV Manager knows the channels it tuned itself.
+- **Reading the channel back works with TvLok only.** IPTV Manager still changes channels in TiviMate and the other apps as usual, but it can't see changes made inside them: they don't report the channel they play in a way IPTV Manager can read (TiviMate was checked: it logs nothing about channel changes and shows the channel only in its few-second banner. Nobuffr was checked too: it reports the channel only to its own web dashboard, which has no API, and its terms don't allow automated access). With those apps, and on Android TV Remote, Roku and Apple TV, IPTV Manager knows the channels it tuned itself.
 
 ### Favorites
 
