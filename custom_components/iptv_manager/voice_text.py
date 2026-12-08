@@ -11,7 +11,9 @@ Word lists are compared in lower case. Replies are str.format templates; keep th
 
 from __future__ import annotations
 
+import re
 from typing import Any
+import unicodedata
 
 VOICE: dict[str, dict[str, Any]] = {
     "en": {
@@ -25,6 +27,10 @@ VOICE: dict[str, dict[str, Any]] = {
         "next_words": ["next", "other", "another"],
         # Words between a channel and a playlist name ("ESPN on Backup", "205 from Home").
         "from_words": ["on", "from"],
+        # "Channel" names that mean the channel playing now ("what's on the TV").
+        "now_words": ["tv", "television", "now", "this", "here"],
+        # strftime format for times in replies ("8:30 PM").
+        "time_format": "%-I:%M %p",
         "replies": {
             "tuned": "Switching {tv} to {channel}",
             "playlist_now": "{tv} is now using {playlist}",
@@ -39,9 +45,24 @@ VOICE: dict[str, dict[str, Any]] = {
             "one_playlist": "{tv} only has one playlist",
             "channel_not_found": "I couldn't find {channel} in {playlist}",
             "tune_failed": "Couldn't change {tv}: {error}",
+            "whats_on": "{channel} is showing {title} until {end}, then {next}",
+            "whats_on_no_next": "{channel} is showing {title} until {end}",
+            "whats_on_no_end": "{channel} is showing {title}",
+            "no_program_info": "There's no program info for {channel}",
+            "nothing_playing": "I don't know what {tv} is playing. Ask about a channel, for example what's on ESPN",
         },
     },
 }
+
+
+def speakable(text: str) -> str:
+    """Text for a speaker: without decoration such as superscript tags ("ᴸᶦᵛᵉ", "ᴺᵉʷ") and
+    emoji, with tidy spacing ("NFL Football : Dallas" -> "NFL Football: Dallas")."""
+    kept = "".join(
+        " " if unicodedata.category(ch) in ("Lm", "So", "Sk", "Cf") else ch for ch in text
+    )
+    kept = re.sub(r"\s+([:,.!?])", r"\1", kept)
+    return re.sub(r"\s{2,}", " ", kept).strip(" -|·")
 
 
 class Voice:
@@ -57,6 +78,10 @@ class Voice:
             if key in table:
                 return table[key]
         raise KeyError(key)
+
+    def text(self, key: str) -> str:
+        """A plain setting such as time_format."""
+        return str(self._get(key))
 
     def words(self, key: str) -> set[str]:
         return {w.casefold() for w in self._get(key)}

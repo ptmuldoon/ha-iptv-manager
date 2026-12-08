@@ -30,7 +30,7 @@ A custom integration that loads an IPTV channel list from an **M3U URL** or an *
 
 > **How IPTV Manager talks to your devices:** it doesn't connect to them itself. It sends commands through the Home Assistant integration that controls each device (Android TV, Roku, Apple TV...), and reads only what that integration already reports, such as whether the TV is on and which app is open, plus the list of installed apps on ADB devices. It can't see inside most IPTV apps; on Android TV (ADB) devices with TvLok it reads which channel the app is playing from the app's log, so changes made with the TV's remote are followed too (see [Following channel changes made in the app](#following-channel-changes-made-in-the-app)). Apart from downloading your playlist and program guide from your provider, nothing leaves your home.
 
-> **Voice control (optional):** say "watch ESPN", "put on channel 205", "switch to Sky Sports in the bedroom", or switch provider with "use the My IPTV playlist".
+> **Voice control (optional):** say "watch ESPN", "put on channel 205", "switch to Sky Sports in the bedroom", ask "what's on ESPN?", or switch provider with "use the My IPTV playlist".
 > - **AI conversation agents** (with *Control Home Assistant* turned on) work with no setup.
 > - **Home Assistant's built-in Assist** needs one file: copy [`examples/custom_sentences/en/iptv_manager.yaml`](https://github.com/ptmuldoon/ha-iptv-manager/blob/main/examples/custom_sentences/en/iptv_manager.yaml) to `custom_sentences/en/iptv_manager.yaml` in your Home Assistant config folder, then restart Home Assistant.
 > - To pick the right TV by voice, put each TV's media player (or its device) in the same **area** as the voice device in that room. Voice speaker setup: see [Voice speakers](#voice-speakers-home-assistant-voice-preview-edition-and-others).
@@ -420,7 +420,8 @@ type: custom:iptv-remote-card
 entity: media_player.living_room_onn_4k
 style: auto        # auto | onn | onn_pro | firetv | streamer | appletv | shield | roku | classic
 name: Living Room  # optional title
-show_now_playing: true  # the channel / open-app box (with what's on now and a favorite star); false hides it
+show_remote: true       # false: no remote, just now playing, favorites, dropdowns and search (a compact now-playing card)
+show_now_playing: true  # the channel / open-app box (what's on now with a progress bar, what's next, a favorite star); false hides it
 show_favorites: true    # buttons for the TV's favorite channels
 show_numpad: true  # channel number pad
 show_dropdowns: true  # category and channel dropdowns (the TV's Channel group and IPTV channel selects)
@@ -527,7 +528,7 @@ response_variable: guide
 
 ### Now playing card
 
-A small card that shows the channel playing, with its logo, the program on now (until when) and what's next. It's a standard Markdown card, so there's nothing to install: edit a dashboard → **Add card** → **Markdown**, switch to the code editor and paste this. Replace the entity with your TV's **IPTV channel** select (on the TV's device page).
+The remote card with `show_remote: false` is a ready-made version of this: now playing with a progress bar, favorites, the dropdowns and search. Or use a standard Markdown card that shows the channel playing, with its logo, the program on now (until when) and what's next, so there's nothing to install: edit a dashboard → **Add card** → **Markdown**, switch to the code editor and paste this. Replace the entity with your TV's **IPTV channel** select (on the TV's device page).
 
 ```yaml
 type: markdown
@@ -625,6 +626,7 @@ actions:
 IPTV Manager adds two intents:
 
 - **`IPTVPlayChannel`**: "watch ESPN", "put on channel 205", "switch to Sky Sports in the bedroom", and "watch ESPN on My IPTV" (or "… on the My IPTV playlist") to take the channel from that playlist, which then becomes the TV's active playlist.
+- **`IPTVWhatsOn`**: "what's on ESPN", "what's on channel 205", "what's on the TV" / "what am I watching" (the channel playing now), with an optional room. Assist answers from the program guide: "US: ESPN is showing Monday Night Football until 11:15 PM, then SportsCenter". Decorative tags such as ᴸᶦᵛᵉ and emoji are left out of the spoken answer.
 - **`IPTVSetPlaylist`**: "use the My IPTV playlist", "switch to the Backup IPTV playlist in the bedroom", "change the playlist to My IPTV", and "next playlist" / "switch to the other playlist" / "change the playlist" to move to the TV's next playlist.
 
 - **AI conversation agents** (OpenAI, Anthropic, Google and others with *Control Home Assistant* turned on) can use it straight away; there's nothing to set up.
