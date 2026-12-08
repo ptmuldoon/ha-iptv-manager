@@ -486,6 +486,11 @@ button { font: inherit; -webkit-tap-highlight-color: transparent; touch-action: 
 .now .p .nx { display: block; font-size: .78rem; color: var(--secondary-text-color); overflow: hidden; text-overflow: ellipsis; }
 .now .fav { flex: none; background: none; border: 0; padding: 6px; border-radius: 50%; color: var(--secondary-text-color); cursor: pointer; }
 .now .fav.on { color: #f5b301; }
+.now .bar { height: 3px; border-radius: 2px; background: var(--divider-color); margin: 4px 0 3px; overflow: hidden; }
+.now .bar span { display: block; height: 100%; background: var(--primary-color); border-radius: 2px; }
+/* show_remote: false - the panel alone, full width */
+.wrap.compact { padding: 14px 14px; }
+.wrap.compact .panel { max-width: none; flex-basis: 100%; }
 .favs { display: flex; flex-wrap: wrap; gap: 6px; }
 .favs:empty { display: none; }
 .favs button { border: 1px solid var(--divider-color); background: var(--card-background-color); color: var(--primary-text-color);
@@ -528,10 +533,22 @@ class IPTVRemoteCard extends HTMLElement {
     if (config.style && config.style !== "auto" && !SKINS[config.style]) {
       throw new Error(`Unknown style '${config.style}'. Use auto, ${Object.keys(SKINS).join(", ")}`);
     }
-    this._config = { show_now_playing: true, show_favorites: true, show_numpad: true, show_dropdowns: true, show_search: true, show_playlist_picker: true, ...config };
+    this._config = { show_remote: true, show_now_playing: true, show_favorites: true, show_numpad: true, show_dropdowns: true, show_search: true, show_playlist_picker: true, ...config };
     this._rendered = false;
     if (this._hass) this._render();
   }
+
+  connectedCallback() {
+    // Move the program progress bar on every minute.
+    clearInterval(this._tick);
+    this._tick = setInterval(() => {
+      if (!this._hass || !this._rendered) return;
+      this._lastNow = undefined;
+      this._updateNowPlaying();
+    }, 60000);
+  }
+
+  disconnectedCallback() { clearInterval(this._tick); }
 
   set hass(hass) {
     this._hass = hass;
@@ -581,6 +598,7 @@ class IPTVRemoteCard extends HTMLElement {
           },
         },
         { name: "name", selector: { text: {} } },
+        { name: "show_remote", selector: { boolean: {} } },
         { name: "show_numpad", selector: { boolean: {} } },
         { name: "show_now_playing", selector: { boolean: {} } },
         { name: "show_favorites", selector: { boolean: {} } },
@@ -590,7 +608,7 @@ class IPTVRemoteCard extends HTMLElement {
         { name: "hide_missing_apps", selector: { boolean: {} } },
       ],
       computeLabel: (s) =>
-        ({ entity: "Media player", style: "Remote style", name: "Title", show_now_playing: "Show now playing", show_favorites: "Show favorite channels", show_numpad: "Show channel number pad", show_dropdowns: "Show category and channel dropdowns", show_search: "Show channel search", show_playlist_picker: "Show playlist picker (players in several playlists)", hide_missing_apps: "Hide app buttons for apps that aren't installed (ADB, Roku, Apple TV)" }[s.name]),
+        ({ entity: "Media player", style: "Remote style", name: "Title", show_remote: "Show the remote (off: just now playing, favorites, dropdowns and search)", show_now_playing: "Show now playing", show_favorites: "Show favorite channels", show_numpad: "Show channel number pad", show_dropdowns: "Show category and channel dropdowns", show_search: "Show channel search", show_playlist_picker: "Show playlist picker (players in several playlists)", hide_missing_apps: "Hide app buttons for apps that aren't installed (ADB, Roku, Apple TV)" }[s.name]),
     };
   }
 
@@ -797,10 +815,10 @@ class IPTVRemoteCard extends HTMLElement {
 
     root.innerHTML = `<style>${CSS}</style>
       <ha-card>
-        <div class="wrap">
+        <div class="wrap ${this._config.show_remote === false ? "compact" : ""}">
           ${title ? `<div class="title">${esc(title)}</div>` : ""}
           ${picker}
-          <div class="${skin.grid ? "classic" : `remote ${skinName} ${skin.vars["--glow"] ? "lit" : ""}`}" style="${vars}" aria-label="${skin.label} remote">${body}</div>
+          ${this._config.show_remote === false ? "" : `<div class="${skin.grid ? "classic" : `remote ${skinName} ${skin.vars["--glow"] ? "lit" : ""}`}" style="${vars}" aria-label="${skin.label} remote">${body}</div>`}
           ${now || favs || pad || dropdowns || search ? `<div class="panel">${now}${favs}${pad}${dropdowns}${search}</div>` : ""}
         </div>
       </ha-card>`;
@@ -938,6 +956,10 @@ class IPTVRemoteCard extends HTMLElement {
     if (a.channel_name) {
       const time = (iso) => (iso ? new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "");
       const until = time(a.program_end);
+      // How far into the current program we are (moved on every minute by the timer).
+      const t0 = Date.parse(a.program_start || ""), t1 = Date.parse(a.program_end || "");
+      const pct = t1 > t0 ? Math.min(100, Math.max(0, ((Date.now() - t0) / (t1 - t0)) * 100)) : null;
+      const bar = a.program_title && pct !== null ? `<div class="bar" role="progressbar" aria-valuenow="${Math.round(pct)}" aria-valuemin="0" aria-valuemax="100" aria-label="Program progress"><span style="width:${pct.toFixed(1)}%"></span></div>` : "";
       const prog = a.program_title
         ? `<div class="p" title="${esc(a.program_title)}">${esc(a.program_title)}${until ? ` \u00b7 until ${esc(until)}` : ""}${
             a.next_program_title ? `<span class="nx">Next: ${esc(a.next_program_title)}${a.next_program_start ? ` \u00b7 ${esc(time(a.next_program_start))}` : ""}</span>` : ""}</div>`
@@ -946,7 +968,7 @@ class IPTVRemoteCard extends HTMLElement {
         ? `<button class="fav ${a.channel_favorite ? "on" : ""}" title="${a.channel_favorite ? "Remove from favorites" : "Add to favorites"}" aria-label="${a.channel_favorite ? "Remove from favorites" : "Add to favorites"}" aria-pressed="${a.channel_favorite ? "true" : "false"}"><ha-icon icon="${a.channel_favorite ? "mdi:star" : "mdi:star-outline"}"></ha-icon></button>`
         : "";
       box.innerHTML = `${a.channel_logo ? `<img src="${esc(a.channel_logo)}" alt="" referrerpolicy="no-referrer">` : `<div class="ph"><ha-icon icon="mdi:television-classic"></ha-icon></div>`}
-        <div class="info"><div class="t">${esc(a.channel_number)} \u00b7 ${esc(a.channel_name)}</div>${prog}<div class="s">${esc(a.channel_group || "")} \u00b7 ${esc(playerName)}</div></div>${fav}`;
+        <div class="info"><div class="t">${esc(a.channel_number)} \u00b7 ${esc(a.channel_name)}</div>${prog}${bar}<div class="s">${esc(a.channel_group || "")} \u00b7 ${esc(playerName)}</div></div>${fav}`;
       box.querySelector("img")?.addEventListener("error", (e) => e.target.remove());
       box.querySelector(".fav")?.addEventListener("click", () => {
         this._haptic();

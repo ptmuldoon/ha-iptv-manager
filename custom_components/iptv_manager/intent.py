@@ -1,5 +1,6 @@
 """Voice: IPTVPlayChannel ("watch ESPN", "put on channel 205 in the bedroom", "watch ESPN on
-Backup") and IPTVSetPlaylist ("use the Backup playlist", "switch to the next playlist").
+Backup"), IPTVSetPlaylist ("use the Backup playlist", "switch to the next playlist") and
+IPTVWhatsOn ("what's on ESPN", "what's on the TV").
 
 Home Assistant loads this file itself (intent platform). The handler also becomes a tool
 for AI conversation agents. Sentences for the built-in Assist agent ship separately as
@@ -22,6 +23,7 @@ from homeassistant.helpers import (
     entity_registry as er,
     intent,
 )
+from homeassistant.util import dt as dt_util
 
 try:  # Home Assistant 2026.11+ validates slots with probatio
     import probatio as _schema
@@ -30,7 +32,7 @@ except ImportError:  # older versions
 
 from .const import CONF_ABSORBED, DOMAIN, SOURCE_VOICE
 from .models import search_channels
-from .voice_text import Voice
+from .voice_text import Voice, speakable
 
 if TYPE_CHECKING:
     from .coordinator import PlaylistCoordinator
@@ -38,6 +40,7 @@ if TYPE_CHECKING:
 
 INTENT_PLAY_CHANNEL = "IPTVPlayChannel"
 INTENT_SET_PLAYLIST = "IPTVSetPlaylist"
+INTENT_WHATS_ON = "IPTVWhatsOn"
 NEXT_PLAYLIST = "next"  # playlist slot value of "switch to the next / other playlist" (any language)
 
 
@@ -45,6 +48,7 @@ async def async_setup_intents(hass: HomeAssistant) -> None:
     """Register the integration's intents."""
     intent.async_register(hass, PlayChannelIntent())
     intent.async_register(hass, SetPlaylistIntent())
+    intent.async_register(hass, WhatsOnIntent())
 
 
 def _area_id(hass: HomeAssistant, name: str) -> str | None:
@@ -279,4 +283,88 @@ class SetPlaylistIntent(intent.IntentHandler):
         else:
             tv.set_active(playlist)
             response.async_set_speech(voice.say("playlist_now", tv=tv.name, playlist=playlist.title))
+        return response
+
+
+class WhatsOnIntent(intent.IntentHandler):
+    """Say what's on a channel now and next, from the program guide."""
+
+    intent_type = INTENT_WHATS_ON
+    description = (
+        "Tells what program is on a channel now and what's next, from the IPTV program guide. "
+        "Give the channel's name or number, or leave it out for the channel playing on the TV, "
+        "and optionally the room the TV is in."
+    )
+
+    @property
+    def slot_schema(self) -> dict:
+        return {
+            _schema.Optional("channel"): cv.string,
+            _schema.Optional("area"): cv.string,
+            _schema.Optional("playlist"): cv.string,
+        }
+
+    async def async_handle(self, intent_obj: intent.Intent) -> intent.IntentResponse:
+        try:
+            return await self._async_handle(intent_obj)
+        except intent.IntentHandleError as err:
+            return _spoken_error(intent_obj, err)
+
+    async def _async_handle(self, intent_obj: intent.Intent) -> intent.IntentResponse:
+        hass = intent_obj.hass
+        voice = Voice(intent_obj.language)
+        slots = self.async_validate_slots(intent_obj.slots)
+        query = str(slots.get("channel", {}).get("value") or "").strip()
+        if re.fullmatch(r"\d+\.0", query):
+            query = query[:-2]
+        area_name = slots.get("area", {}).get("value")
+        spoken_playlist = slots.get("playlist", {}).get("value")
+        tv = _pick_tv(hass, voice, _hub_tvs(hass, voice), area_name, intent_obj.device_id)
+
+        # "what's on the TV" / no channel: the channel playing now.
+        bare = " ".join(voice.strip_leading(query.split())).casefold()
+        if not bare or bare in voice.words("now_words"):
+            channel, playlist = tv.now_playing, tv.active
+            if channel is None:
+                raise intent.IntentHandleError(voice.say("nothing_playing", tv=tv.name))
+        else:
+            playlist = tv.active
+            if spoken_playlist:
+                if (playlist := _tv_playlist(tv, spoken_playlist, voice)) is None:
+                    raise intent.IntentHandleError(
+                        voice.say("no_such_playlist", tv=tv.name, playlist=spoken_playlist)
+                    )
+            else:
+                query, named = _split_on_playlist(tv, query, voice)
+                playlist = named or playlist
+            if playlist is None or playlist.data is None:
+                raise intent.IntentHandleError(voice.say("no_playlist_loaded", tv=tv.name))
+            if (channel := _find(playlist, query, voice)) is None:
+                raise intent.IntentHandleError(
+                    voice.say("channel_not_found", channel=query, playlist=playlist.title)
+                )
+
+        programs = await playlist.async_programmes(channel) if playlist and playlist.has_epg else []
+        response = intent_obj.create_response()
+        response.response_type = intent.IntentResponseType.QUERY_ANSWER
+        if not programs:
+            response.async_set_speech(voice.say("no_program_info", channel=speakable(channel.name)))
+            return response
+
+        def when(timestamp: float) -> str:
+            local = dt_util.as_local(dt_util.utc_from_timestamp(timestamp))
+            return local.strftime(voice.text("time_format")).lstrip("0")
+
+        current = programs[0]
+        name, title = speakable(channel.name), speakable(current["title"])
+        if len(programs) > 1:
+            speech = voice.say(
+                "whats_on", channel=name, title=title,
+                end=when(current["end"]), next=speakable(programs[1]["title"]),
+            )
+        elif current.get("end"):
+            speech = voice.say("whats_on_no_next", channel=name, title=title, end=when(current["end"]))
+        else:
+            speech = voice.say("whats_on_no_end", channel=name, title=title)
+        response.async_set_speech(speech)
         return response

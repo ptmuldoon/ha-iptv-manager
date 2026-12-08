@@ -11,6 +11,7 @@
 # {iptv_playlist:playlist} is a playlist (provider) name as shown in IPTV Manager. The
 # word "playlist" is required in the playlist sentences, so they can't be mistaken for
 # a channel. "watch ESPN on Backup" tunes ESPN from the Backup playlist and makes it active.
+# "What's on ESPN" / "what's on the TV" answer from the program guide (IPTVWhatsOn).
 language: "en"
 intents:
   IPTVPlayChannel:
@@ -43,6 +44,19 @@ intents:
           - "next playlist"
         slots:
           playlist: "next"
+  IPTVWhatsOn:
+    data:
+      - sentences:
+          - "(what's|what is|whats) (on|playing on|showing on) channel {iptv_channel_number:channel} [(in|on) [the] {area} [tv]]"
+          - "(what's|what is|whats) (on|playing on|showing on) {iptv_channel:channel} (in|on) [the] {area} [tv]"
+          - "(what's|what is|whats) (on|playing on|showing on) {iptv_channel:channel} (on|from) [the] {iptv_playlist:playlist} playlist"
+          - "(what's|what is|whats) (on|playing on|showing on) {iptv_channel:channel}"
+      - sentences:
+          - "(what's|what is|whats) (on|playing|showing) [now] [on] [the] {area} tv"
+          - "(what's|what is|whats) (on|playing|showing) [now] [on] [the] tv [(in|on) [the] {area}]"
+          - "(what's|what is|whats) (on|playing) now [(in|on) [the] {area}]"
+          - "what am i watching [(in|on) [the] {area}]"
+          - "what (show|program) is (this|on)"
 lists:
   iptv_channel:
     wildcard: true
