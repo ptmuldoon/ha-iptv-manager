@@ -451,10 +451,11 @@ button { font: inherit; -webkit-tap-highlight-color: transparent; touch-action: 
 .remote.lit ha-icon { filter: drop-shadow(0 0 3px rgba(190,210,255,.6)); }
 .remote.lit .app, .remote.lit .ok, .remote.lit .lbl { text-shadow: var(--glow); }
 
-/* playlist picker (only when the player is in more than one playlist) */
-.plbar { width: 100%; display: flex; align-items: center; justify-content: center; gap: 8px; color: var(--primary-text-color); }
+/* playlist and IPTV app pickers (only when there's more than one to choose from) */
+.plbar { width: 100%; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 16px; color: var(--primary-text-color); }
+.plbar label { display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; }
 .plbar ha-icon { --mdc-icon-size: 20px; color: var(--secondary-text-color); }
-.plbar select { height: 36px; min-width: 180px; max-width: 100%; border-radius: 10px; border: 1px solid var(--divider-color);
+.plbar select { height: 36px; min-width: 150px; max-width: 100%; border-radius: 10px; border: 1px solid var(--divider-color);
   background: var(--card-background-color); color: var(--primary-text-color); padding: 0 10px; font: inherit; }
 
 /* classic grid style */
@@ -533,7 +534,7 @@ class IPTVRemoteCard extends HTMLElement {
     if (config.style && config.style !== "auto" && !SKINS[config.style]) {
       throw new Error(`Unknown style '${config.style}'. Use auto, ${Object.keys(SKINS).join(", ")}`);
     }
-    this._config = { show_remote: true, show_now_playing: true, show_favorites: true, show_numpad: true, show_dropdowns: true, show_search: true, show_playlist_picker: true, ...config };
+    this._config = { show_remote: true, show_now_playing: true, show_favorites: true, show_numpad: true, show_dropdowns: true, show_search: true, show_playlist_picker: true, show_app_picker: true, ...config };
     this._rendered = false;
     if (this._hass) this._render();
   }
@@ -557,7 +558,9 @@ class IPTVRemoteCard extends HTMLElement {
     // the new app's name), or when its playlists or active playlist change.
     const a = this._linkedSelect()?.attributes || {};
     const appName = a.iptv_app_name || null;
-    const playlists = `${a.playlist_id || ""}|${(a.playlists || []).map((p) => `${p.id}:${p.name}`).join(",")}`;
+    const appSel = this._appSelect();
+    const playlists = `${a.playlist_id || ""}|${(a.playlists || []).map((p) => `${p.id}:${p.name}`).join(",")}`
+      + `|${appSel ? `${appSel.state}:${(appSel.attributes.options || []).join(",")}` : ""}`;
     if (!this._rendered || appName !== this._appName || playlists !== this._playlists) {
       this._appName = appName;
       this._playlists = playlists;
@@ -605,10 +608,11 @@ class IPTVRemoteCard extends HTMLElement {
         { name: "show_dropdowns", selector: { boolean: {} } },
         { name: "show_search", selector: { boolean: {} } },
         { name: "show_playlist_picker", selector: { boolean: {} } },
+        { name: "show_app_picker", selector: { boolean: {} } },
         { name: "hide_missing_apps", selector: { boolean: {} } },
       ],
       computeLabel: (s) =>
-        ({ entity: "Media player", style: "Remote style", name: "Title", show_remote: "Show the remote (off: just now playing, favorites, dropdowns and search)", show_now_playing: "Show now playing", show_favorites: "Show favorite channels", show_numpad: "Show channel number pad", show_dropdowns: "Show category and channel dropdowns", show_search: "Show channel search", show_playlist_picker: "Show playlist picker (players in several playlists)", hide_missing_apps: "Hide app buttons for apps that aren't installed (ADB, Roku, Apple TV)" }[s.name]),
+        ({ entity: "Media player", style: "Remote style", name: "Title", show_remote: "Show the remote (off: just now playing, favorites, dropdowns and search)", show_now_playing: "Show now playing", show_favorites: "Show favorite channels", show_numpad: "Show channel number pad", show_dropdowns: "Show category and channel dropdowns", show_search: "Show channel search", show_playlist_picker: "Show playlist picker (players in several playlists)", show_app_picker: "Show IPTV app picker (boxes with several IPTV apps)", hide_missing_apps: "Hide app buttons for apps that aren't installed (ADB, Roku, Apple TV)" }[s.name]),
     };
   }
 
@@ -639,6 +643,13 @@ class IPTVRemoteCard extends HTMLElement {
   _linkedSelects() {
     return Object.values(this._hass.states).filter(
       (s) => s.entity_id.startsWith("select.") && s.attributes.media_player === this._config.entity && "channel_name" in s.attributes
+    );
+  }
+
+  /** The TV's IPTV app select (Android boxes), if it has one. */
+  _appSelect() {
+    return Object.values(this._hass.states).find(
+      (s) => s.entity_id.startsWith("select.") && s.attributes.media_player === this._config.entity && Array.isArray(s.attributes.apps)
     );
   }
 
@@ -807,11 +818,21 @@ class IPTVRemoteCard extends HTMLElement {
       : "";
 
     const lists = sel?.attributes.playlists || [];
-    const picker = this._config.show_playlist_picker !== false && lists.length > 1
-      ? `<label class="plbar"><ha-icon icon="mdi:playlist-play"></ha-icon><select aria-label="Playlist">${lists
+    const playlistPicker = this._config.show_playlist_picker !== false && lists.length > 1
+      ? `<label title="Playlist"><ha-icon icon="mdi:playlist-play"></ha-icon><select class="pl" aria-label="Playlist">${lists
           .map((p) => `<option value="${esc(p.id)}" ${p.id === sel.attributes.playlist_id ? "selected" : ""}>${esc(p.name || "Playlist")}</option>`)
           .join("")}</select></label>`
       : "";
+    // IPTV app picker: only when the box has two or more IPTV apps. Switching reloads
+    // IPTV Manager for a few seconds, so it's a dropdown, not a long press.
+    const appSel = this._appSelect();
+    const appOptions = appSel?.attributes.options || [];
+    const appPicker = this._config.show_app_picker !== false && appOptions.length > 1
+      ? `<label title="IPTV app"><ha-icon icon="mdi:application-cog"></ha-icon><select class="app" aria-label="IPTV app">${appOptions
+          .map((o) => `<option value="${esc(o)}" ${o === appSel.state ? "selected" : ""}>${esc(o)}</option>`)
+          .join("")}</select></label>`
+      : "";
+    const picker = playlistPicker || appPicker ? `<div class="plbar">${playlistPicker}${appPicker}</div>` : "";
 
     root.innerHTML = `<style>${CSS}</style>
       <ha-card>
@@ -837,9 +858,16 @@ class IPTVRemoteCard extends HTMLElement {
     });
     this._digits = "";
     root.querySelectorAll("[data-digit]").forEach((el) => this._bind(el, () => this._digit(el.dataset.digit)));
-    root.querySelector(".plbar select")?.addEventListener("change", (ev) => {
+    root.querySelector(".plbar .pl")?.addEventListener("change", (ev) => {
       this._haptic();
       this._call("set_active_playlist", { playlist: ev.target.value });
+    });
+    root.querySelector(".plbar .app")?.addEventListener("change", (ev) => {
+      const app = this._appSelect();
+      if (!app || ev.target.value === app.state) return;
+      this._toast(`Switching the IPTV app to ${ev.target.value}\u2026`);
+      // Redraw afterwards either way, so a failed switch shows the app still in use.
+      this._pick(app.entity_id, ev.target.value).finally(() => { this._playlists = undefined; });
     });
     root.querySelector(".dd .grp")?.addEventListener("change", (ev) => {
       const group = this._groupSelect();
@@ -930,10 +958,12 @@ class IPTVRemoteCard extends HTMLElement {
       : `<option value="" selected disabled>${a.channel_name ? `Playing: ${esc(a.channel_number)} \u00b7 ${esc(a.channel_name)}` : "Choose a channel\u2026"}</option>`;
     box.querySelector(".chn").innerHTML = first + channels.map((c) => opt(c, sel.state)).join("");
     // The entity lists at most 500 channels; channels_in_group is the category's real size.
-    const total = Number(a.channels_in_group) || channels.length;
+    // The channel playing is added past the 500 when it's not among them: don't count it.
+    const listed = Math.min(channels.length, 500);
+    const total = Number(a.channels_in_group) || listed;
     const allChannels = group.state === groups[0];
-    const capped = total > channels.length || (allChannels && channels.length >= 500);
-    const count = total > channels.length ? `${channels.length} of ${total.toLocaleString()}` : `${channels.length}`;
+    const capped = total > listed || (allChannels && listed >= 500);
+    const count = total > listed ? `${listed} of ${total.toLocaleString()}` : `${listed}`;
     box.querySelector(".hint").textContent = !capped ? ""
       : allChannels ? `Showing the first ${count} channels. Pick a category to see all of its channels.`
       : `Showing the first ${count} channels in this category. Use search or the number pad for the rest.`;
