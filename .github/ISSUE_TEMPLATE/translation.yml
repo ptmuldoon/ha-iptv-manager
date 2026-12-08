@@ -1,0 +1,41 @@
+name: Translation (UI or voice)
+description: Offer or request IPTV Manager in another language, or fix a translation.
+labels: [translation]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping. Translations work best from native speakers, so a pull request with the files is ideal, but an issue with the text is fine too.
+
+        - **Settings screens:** copy `custom_components/iptv_manager/strings.json` to `custom_components/iptv_manager/translations/<language>.json` (for example `es.json`) and translate the text values only. Keep the keys and the `{placeholders}` as they are. Anything left out stays in English.
+        - **Voice:** add your language to `VOICE` in `custom_components/iptv_manager/voice_text.py` (filler words like "the" and "channel", and the spoken replies), and add `examples/custom_sentences/<language>/iptv_manager.yaml` with the sentences. Keep the list and slot names (`iptv_channel`, `iptv_channel_number`, `iptv_playlist`, `channel`, `playlist`, `area`).
+  - type: input
+    id: language
+    attributes:
+      label: Language
+      placeholder: "Spanish (es), German (de), French (fr)..."
+    validations:
+      required: true
+  - type: checkboxes
+    id: parts
+    attributes:
+      label: Which part?
+      options:
+        - label: Settings screens (strings.json)
+        - label: Voice commands and replies
+        - label: A fix to an existing translation
+  - type: dropdown
+    id: offer
+    attributes:
+      label: Are you offering to translate?
+      options:
+        - "Yes, I'll send a pull request"
+        - "Yes, the text is below"
+        - "No, I'm asking for this language"
+    validations:
+      required: true
+  - type: textarea
+    id: text
+    attributes:
+      label: Translated text or notes
+      description: Paste translated text here if you're not sending a pull request. Don't paste playlist links or logins.

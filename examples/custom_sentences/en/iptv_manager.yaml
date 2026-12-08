@@ -8,6 +8,9 @@
 # between files: a list called "channel" in another file would replace the wildcard.
 # {area} picks the TV in that room; without it, the TV in the voice device's room is
 # used, or the only TV if there's one.
+# {iptv_playlist:playlist} is a playlist (provider) name as shown in IPTV Manager. The
+# word "playlist" is required in the playlist sentences, so they can't be mistaken for
+# a channel. "watch ESPN on Backup" tunes ESPN from the Backup playlist and makes it active.
 language: "en"
 intents:
   IPTVPlayChannel:
@@ -20,8 +23,30 @@ intents:
           - "(change|switch) [the] {area} [tv] [channel] to {iptv_channel:channel}"
           - "(watch|put on|switch to|tune to|change to|go to) [channel] {iptv_channel:channel}"
           - "(change|switch) [the] channel to {iptv_channel:channel}"
+      - sentences:
+          - "(watch|put on|switch to|tune to|change to|go to) [channel] {iptv_channel_number:channel} (on|from) [the] {iptv_playlist:playlist} playlist [(in|on) [the] {area} [tv]]"
+          - "(watch|put on|switch to|tune to|change to|go to) [channel] {iptv_channel:channel} (on|from) [the] {iptv_playlist:playlist} playlist (in|on) [the] {area} [tv]"
+          - "(watch|put on|switch to|tune to|change to|go to) [channel] {iptv_channel:channel} (on|from) [the] {iptv_playlist:playlist} playlist"
+  IPTVSetPlaylist:
+    data:
+      - sentences:
+          - "(use|switch to|change to|go to) [the] {iptv_playlist:playlist} playlist (in|on) [the] {area} [tv]"
+          - "(use|switch to|change to|go to) [the] {iptv_playlist:playlist} playlist"
+          - "(change|set|switch) [the] {area} [tv] playlist to [the] {iptv_playlist:playlist} [playlist]"
+          - "(change|set|switch) [the] playlist to [the] {iptv_playlist:playlist} [playlist] (in|on) [the] {area} [tv]"
+          - "(change|set|switch) [the] playlist to [the] {iptv_playlist:playlist} [playlist]"
+      - sentences:
+          - "(use|switch to|change to|go to) [the] (next|other) playlist (in|on) [the] {area} [tv]"
+          - "(use|switch to|change to|go to) [the] (next|other) playlist"
+          - "(change|switch) [the] playlist (in|on) [the] {area} [tv]"
+          - "(change|switch) [the] playlist"
+          - "next playlist"
+        slots:
+          playlist: "next"
 lists:
   iptv_channel:
+    wildcard: true
+  iptv_playlist:
     wildcard: true
   iptv_channel_number:
     range:

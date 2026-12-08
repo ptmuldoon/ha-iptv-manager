@@ -1,0 +1,46 @@
+"""Voice words and replies (voice_text.py) checks. Run: python dev/test_voice.py
+
+voice_text.py has no Home Assistant imports, so it's loaded on its own. Also checks that
+every reply the intents use exists in English with the placeholders they pass.
+"""
+import importlib.util, pathlib, re, sys
+
+_here = pathlib.Path(__file__).resolve().parents[1]
+PKG = _here if (_here / "voice_text.py").exists() else _here / "custom_components" / "iptv_manager"
+spec = importlib.util.spec_from_file_location("voice_text", PKG / "voice_text.py")
+vt = importlib.util.module_from_spec(spec); sys.modules["voice_text"] = vt; spec.loader.exec_module(vt)
+
+ok = 0
+def check(cond, msg):
+    global ok
+    assert cond, msg; ok += 1
+
+en = vt.Voice("en")
+check(en.say("tuned", tv="Family Room TV", channel="US: ESPN") == "Switching Family Room TV to US: ESPN", "reply")
+check(vt.Voice("en-GB").say("one_playlist", tv="X") == "X only has one playlist", "regional code falls back to en")
+check(vt.Voice(None).language == "en" and vt.Voice("xx").say("no_tvs") == "IPTV Manager has no TVs set up", "unknown language -> English")
+check(en.strip_leading(["The", "Golf", "Channel"]) == ["Golf", "Channel"], "article")
+check(en.strip_trailing(["Golf", "Channel"], "channel_words") == ["Golf"], "trailing channel")
+check(en.strip_trailing(["Backup", "playlist"], "playlist_words") == ["Backup"], "trailing playlist")
+check({"next", "other", "another"} <= en.words("next_words") and "on" in en.words("from_words"), "word lists")
+
+# A partial language: its own words and one reply, English for the rest.
+vt.VOICE["es"] = {"leading_words": ["el", "la"], "replies": {"tuned": "Cambiando {tv} a {channel}"}}
+es = vt.Voice("es-MX")
+check(es.say("tuned", tv="Sala", channel="ESPN") == "Cambiando Sala a ESPN", "own reply")
+check(es.say("no_tvs") == "IPTV Manager has no TVs set up", "missing reply falls back to English")
+check(es.strip_leading(["la", "lista"]) == ["lista"] and es.strip_leading(["the", "x"]) == ["the", "x"], "own articles replace English")
+check(es.words("channel_words") == {"channel"}, "missing word list falls back to English")
+del vt.VOICE["es"]
+
+# Every reply key intent.py uses exists in English, with the placeholders it passes.
+intent_src = (PKG / "intent.py").read_text()
+used = re.findall(r'voice\.say\(\s*"(\w+)"((?:,\s*\w+=)?[^)]*)\)', intent_src)
+check(len(used) >= 12, f"found {len(used)} replies in intent.py")
+english = vt.VOICE["en"]["replies"]
+for key, args in used:
+    check(key in english, f"reply {key} missing in English")
+    passed = set(re.findall(r"(\w+)=", args))
+    needed = set(re.findall(r"{(\w+)}", english[key]))
+    check(needed <= passed, f"{key}: needs {needed}, intent passes {passed}")
+print(f"voice: {ok} checks passed")

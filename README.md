@@ -30,7 +30,7 @@ A custom integration that loads an IPTV channel list from an **M3U URL** or an *
 
 > **How IPTV Manager talks to your devices:** it doesn't connect to them itself. It sends commands through the Home Assistant integration that controls each device (Android TV, Roku, Apple TV...), and reads only what that integration already reports, such as whether the TV is on and which app is open, plus the list of installed apps on ADB devices. It can't see inside most IPTV apps; on Android TV (ADB) devices with TvLok it reads which channel the app is playing from the app's log, so changes made with the TV's remote are followed too (see [Following channel changes made in the app](#following-channel-changes-made-in-the-app)). Apart from downloading your playlist and programme guide from your provider, nothing leaves your home.
 
-> **Voice control (optional):** say "watch ESPN", "put on channel 205" or "switch to Sky Sports in the bedroom".
+> **Voice control (optional):** say "watch ESPN", "put on channel 205", "switch to Sky Sports in the bedroom", or switch provider with "use the My IPTV playlist".
 > - **AI conversation agents** (with *Control Home Assistant* turned on) work with no setup.
 > - **Home Assistant's built-in Assist** needs one file: copy [`examples/custom_sentences/en/iptv_manager.yaml`](https://github.com/ptmuldoon/ha-iptv-manager/blob/main/examples/custom_sentences/en/iptv_manager.yaml) to `custom_sentences/en/iptv_manager.yaml` in your Home Assistant config folder, then restart Home Assistant.
 > - To pick the right TV by voice, put each TV's media player (or its device) in the same **area** as the voice device in that room. Voice speaker setup: see [Voice speakers](#voice-speakers-home-assistant-voice-preview-edition-and-others).
@@ -575,7 +575,10 @@ actions:
 
 ## Voice (Assist)
 
-IPTV Manager adds an **`IPTVPlayChannel`** intent: "watch ESPN", "put on channel 205", "switch to Sky Sports in the bedroom".
+IPTV Manager adds two intents:
+
+- **`IPTVPlayChannel`**: "watch ESPN", "put on channel 205", "switch to Sky Sports in the bedroom", and "watch ESPN on My IPTV" (or "… on the My IPTV playlist") to take the channel from that playlist, which then becomes the TV's active playlist.
+- **`IPTVSetPlaylist`**: "use the My IPTV playlist", "switch to the Backup IPTV playlist in the bedroom", "change the playlist to My IPTV", and "next playlist" / "switch to the other playlist" / "change the playlist" to move to the TV's next playlist.
 
 - **AI conversation agents** (OpenAI, Anthropic, Google and others with *Control Home Assistant* turned on) can use it straight away; there's nothing to set up.
 - **Home Assistant's built-in Assist agent** needs the sentences: copy [`examples/custom_sentences/en/iptv_manager.yaml`](https://github.com/ptmuldoon/ha-iptv-manager/blob/main/examples/custom_sentences/en/iptv_manager.yaml) into your config folder as `custom_sentences/en/iptv_manager.yaml`, then restart Home Assistant (or run the `conversation.reload` action).
@@ -584,8 +587,9 @@ How it works:
 
 - **Channel:** any name in the TV's active playlist, found with the same ranking as the channel search ("espn" finds "US: ESPN HD" before "NCAAF 01: ESPN"), or a channel number. "The" and a trailing "channel" are dropped if needed ("the golf channel" finds "Golf").
 - **Which TV:** the one in the room you name ("in the bedroom"); otherwise the TV in the same area as the voice device you're talking to; otherwise the only TV. With several TVs and no room, Assist asks which one. A TV's room is its media player's area (or its device's area).
-- **Reply:** Assist says the channel it actually tuned ("Switching Family Room TV to US: ESPN HD"), so a wrong match is easy to spot.
-- **Your own sentences win:** custom sentences with a fixed list of channel names (for example "watch ESPN" mapped to an exact channel) are preferred over the wildcard. Keep those for channels where you want a specific feed, and let IPTV Manager catch the rest. Name your own lists something other than `iptv_channel` and `iptv_channel_number`.
+- **Playlist:** said by its name in IPTV Manager (capitals don't matter; "the" and a trailing "playlist" are fine). Only the TV's own playlists count. The playlist sentences need the word *playlist*, so they're never mistaken for a channel. Switching playlist doesn't change the app on the TV, which needs the same provider loaded.
+- **Reply:** Assist says the channel it actually tuned ("Switching Family Room TV to US: ESPN HD") or the playlist now in use, so a wrong match is easy to spot. When something doesn't work it says why ("I couldn't find Golf in My IPTV", "Family Room TV has no playlist called Backup").
+- **Your own sentences win:** custom sentences with a fixed list of channel names (for example "watch ESPN" mapped to an exact channel) are preferred over the wildcard. Keep those for channels where you want a specific feed, and let IPTV Manager catch the rest. Name your own lists something other than `iptv_channel`, `iptv_channel_number` and `iptv_playlist`.
 - Speech-to-text can mishear unusual channel names. If a name keeps going wrong, add it to your own sentence list, or say the channel number.
 
 ### Voice speakers (Home Assistant Voice Preview Edition and others)
@@ -600,6 +604,15 @@ How it works:
 - **Home Assistant (built-in agent):** recommended for TV control. It's quick, uses the sentence file, and needs no other setting.
 - **An AI agent** (OpenAI, Anthropic, Google, Ollama...): turn on **Control Home Assistant** in the agent's settings, or it can talk but can't tune the TV. In the voice assistant, keep **Prefer handling commands locally** on. The built-in agent then handles "watch ESPN" straight from the sentence file, and the AI only answers what the sentences don't match (for example "what's on ESPN right now?").
 - **Limits for voice speakers:** a speaker doesn't know who is talking, so a user's limit doesn't apply to it. Tick *Also voice commands without a user* in a limit to cover speakers (see *Limits (per user)*).
+
+### Other languages
+
+IPTV Manager is in English for now: the settings screens and the voice commands and replies. Both are set up for translation, and contributions from native speakers are welcome:
+
+- **Settings screens:** a translation is a copy of `strings.json` saved as `translations/<language>.json` (for example `es.json`), with the text translated. Home Assistant shows English for anything a translation leaves out.
+- **Voice:** the filler words ("the", "channel", "playlist", "on") and the spoken replies for each language are kept in one table in `voice_text.py`, and the sentences go in `examples/custom_sentences/<language>/iptv_manager.yaml`. Assist uses the language of your voice assistant; anything a language doesn't have yet is answered in English.
+
+To offer or ask for a language, open a [translation issue](https://github.com/ptmuldoon/ha-iptv-manager/issues/new?template=translation.yml) or send a pull request.
 
 ## Examples
 

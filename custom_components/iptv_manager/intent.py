@@ -1,4 +1,5 @@
-"""Voice: the IPTVPlayChannel intent ("watch ESPN", "put on channel 205 in the bedroom").
+"""Voice: IPTVPlayChannel ("watch ESPN", "put on channel 205 in the bedroom", "watch ESPN on
+Backup") and IPTVSetPlaylist ("use the Backup playlist", "switch to the next playlist").
 
 Home Assistant loads this file itself (intent platform). The handler also becomes a tool
 for AI conversation agents. Sentences for the built-in Assist agent ship separately as
@@ -8,6 +9,7 @@ sentences to the built-in agent.
 
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING
 
 from homeassistant.config_entries import ConfigEntryState
@@ -28,16 +30,21 @@ except ImportError:  # older versions
 
 from .const import CONF_ABSORBED, DOMAIN, SOURCE_VOICE
 from .models import search_channels
+from .voice_text import Voice
 
 if TYPE_CHECKING:
+    from .coordinator import PlaylistCoordinator
     from .tv import TV
 
 INTENT_PLAY_CHANNEL = "IPTVPlayChannel"
+INTENT_SET_PLAYLIST = "IPTVSetPlaylist"
+NEXT_PLAYLIST = "next"  # playlist slot value of "switch to the next / other playlist" (any language)
 
 
 async def async_setup_intents(hass: HomeAssistant) -> None:
     """Register the integration's intents."""
     intent.async_register(hass, PlayChannelIntent())
+    intent.async_register(hass, SetPlaylistIntent())
 
 
 def _area_id(hass: HomeAssistant, name: str) -> str | None:
@@ -64,14 +71,16 @@ def _player_area(hass: HomeAssistant, entity_id: str) -> str | None:
     return None
 
 
-def _pick_tv(hass: HomeAssistant, tvs: list[TV], area_name: str | None, device_id: str | None) -> TV:
+def _pick_tv(
+    hass: HomeAssistant, voice: Voice, tvs: list[TV], area_name: str | None, device_id: str | None
+) -> TV:
     """The TV in the named area, else in the voice device's area, else the only TV."""
     if area_name:
         if (area_id := _area_id(hass, area_name)) is None:
-            raise intent.IntentHandleError(f"There's no area called {area_name}")
+            raise intent.IntentHandleError(voice.say("no_area", area=area_name))
         in_area = [tv for tv in tvs if _player_area(hass, tv.player) == area_id]
         if not in_area:
-            raise intent.IntentHandleError(f"There's no IPTV TV in the {area_name}")
+            raise intent.IntentHandleError(voice.say("no_tv_in_area", area=area_name))
         return in_area[0]
     if device_id and (device := dr.async_get(hass).async_get(device_id)) and device.area_id:
         in_area = [tv for tv in tvs if _player_area(hass, tv.player) == device.area_id]
@@ -79,20 +88,19 @@ def _pick_tv(hass: HomeAssistant, tvs: list[TV], area_name: str | None, device_i
             return in_area[0]
     if len(tvs) == 1:
         return tvs[0]
-    names = ", ".join(tv.name for tv in tvs)
-    raise intent.IntentHandleError(f"Which TV? Say the room, for example in the living room. TVs: {names}")
+    raise intent.IntentHandleError(voice.say("which_tv", tvs=", ".join(tv.name for tv in tvs)))
 
 
-def _find(playlist, query: str):
-    """The channel for a spoken name, also trying it without "the" and "channel"
-    ("the golf channel" -> "golf channel" -> "golf")."""
+def _find(playlist, query: str, voice: Voice):
+    """The channel for a spoken name, also trying it without a leading article and a
+    trailing "channel" ("the golf channel" -> "golf channel" -> "golf")."""
     tries = [query]
     words = query.split()
-    if words and words[0].casefold() == "the":
-        words = words[1:]
+    if (shorter := voice.strip_leading(words)) != words:
+        words = shorter
         tries.append(" ".join(words))
-    if len(words) > 1 and words[-1].casefold() == "channel":
-        tries.append(" ".join(words[:-1]))
+    if len(words) > 1 and (shorter := voice.strip_trailing(words, "channel_words")) != words:
+        tries.append(" ".join(shorter))
     for text in tries:
         if not text:
             continue
@@ -106,13 +114,69 @@ def _find(playlist, query: str):
     return None
 
 
+def _spoken_error(intent_obj: intent.Intent, err: intent.IntentHandleError) -> intent.IntentResponse:
+    """Answer with the reason ("I couldn't find ESPN in Backup") instead of Assist's generic
+    "An unexpected error occurred"."""
+    response = intent_obj.create_response()
+    response.async_set_error(intent.IntentResponseErrorCode.FAILED_TO_HANDLE, str(err))
+    return response
+
+
+def _hub_tvs(hass: HomeAssistant, voice: Voice) -> list[TV]:
+    hub = next(
+        (
+            entry
+            for entry in hass.config_entries.async_entries(DOMAIN)
+            if entry.state is ConfigEntryState.LOADED and not entry.data.get(CONF_ABSORBED)
+        ),
+        None,
+    )
+    if hub is None or not hub.runtime_data.tvs:
+        raise intent.IntentHandleError(voice.say("no_tvs"))
+    return list(hub.runtime_data.tvs.values())
+
+
+def _clean_playlist_name(text: str, voice: Voice) -> str:
+    """'the Backup playlist' -> 'backup'."""
+    words = voice.strip_trailing(voice.strip_leading(text.strip().split()), "playlist_words")
+    return " ".join(words).casefold()
+
+
+def _tv_playlist(tv: TV, spoken: str, voice: Voice) -> PlaylistCoordinator | None:
+    """One of the TV's playlists by spoken name (case-insensitive, 'the ... playlist' allowed)."""
+    wanted = _clean_playlist_name(spoken, voice)
+    if not wanted:
+        return None
+    for playlist in tv.playlists:
+        if playlist.title.casefold() == wanted:
+            return playlist
+    # A spoken name may lose punctuation or spacing ("i p t v", "my-iptv").
+    squash = "".join(ch for ch in wanted if ch.isalnum())
+    for playlist in tv.playlists:
+        if "".join(ch for ch in playlist.title.casefold() if ch.isalnum()) == squash:
+            return playlist
+    return None
+
+
+def _split_on_playlist(tv: TV, query: str, voice: Voice) -> tuple[str, PlaylistCoordinator | None]:
+    """'ESPN on Backup' -> ('ESPN', Backup) when Backup is one of the TV's playlists."""
+    words = query.split()
+    joiners = voice.words("from_words")
+    for i in range(len(words) - 1, 0, -1):
+        if words[i].casefold() in joiners and i < len(words) - 1:
+            if (playlist := _tv_playlist(tv, " ".join(words[i + 1 :]), voice)) is not None:
+                return " ".join(words[:i]), playlist
+    return query, None
+
+
 class PlayChannelIntent(intent.IntentHandler):
     """Tune an IPTV Manager TV to a channel by name or number."""
 
     intent_type = INTENT_PLAY_CHANNEL
     description = (
         "Changes the channel on a TV controlled by IPTV Manager. Give the channel's name "
-        "(for example ESPN) or number, and optionally the room the TV is in."
+        "(for example ESPN) or number, optionally the room the TV is in, and optionally the "
+        "playlist (provider) to take the channel from, which then becomes the TV's playlist."
     )
 
     @property
@@ -120,35 +184,99 @@ class PlayChannelIntent(intent.IntentHandler):
         return {
             _schema.Required("channel"): intent.non_empty_string,
             _schema.Optional("area"): cv.string,
+            _schema.Optional("playlist"): cv.string,
         }
 
     async def async_handle(self, intent_obj: intent.Intent) -> intent.IntentResponse:
+        try:
+            return await self._async_handle(intent_obj)
+        except intent.IntentHandleError as err:
+            return _spoken_error(intent_obj, err)
+
+    async def _async_handle(self, intent_obj: intent.Intent) -> intent.IntentResponse:
         hass = intent_obj.hass
+        voice = Voice(intent_obj.language)
         slots = self.async_validate_slots(intent_obj.slots)
-        query = slots["channel"]["value"].strip()
+        query = str(slots["channel"]["value"]).strip()
+        if re.fullmatch(r"\d+\.0", query):
+            query = query[:-2]  # number ranges can arrive as 205.0
         area_name = slots.get("area", {}).get("value")
+        spoken_playlist = slots.get("playlist", {}).get("value")
 
-        hub = next(
-            (
-                entry
-                for entry in hass.config_entries.async_entries(DOMAIN)
-                if entry.state is ConfigEntryState.LOADED and not entry.data.get(CONF_ABSORBED)
-            ),
-            None,
-        )
-        if hub is None or not hub.runtime_data.tvs:
-            raise intent.IntentHandleError("IPTV Manager has no TVs set up")
-        tv = _pick_tv(hass, list(hub.runtime_data.tvs.values()), area_name, intent_obj.device_id)
+        tv = _pick_tv(hass, voice, _hub_tvs(hass, voice), area_name, intent_obj.device_id)
 
-        if (playlist := tv.active) is None or playlist.data is None:
-            raise intent.IntentHandleError(f"{tv.name} has no playlist loaded")
-        if (channel := _find(playlist, query)) is None:
-            raise intent.IntentHandleError(f"I couldn't find {query} in {playlist.title}")
+        playlist = tv.active
+        if spoken_playlist:
+            if (playlist := _tv_playlist(tv, spoken_playlist, voice)) is None:
+                raise intent.IntentHandleError(voice.say("no_such_playlist", tv=tv.name, playlist=spoken_playlist))
+        else:
+            # "watch ESPN on Backup" heard by a sentence without a playlist slot.
+            query, named = _split_on_playlist(tv, query, voice)
+            playlist = named or playlist
+        if playlist is None or playlist.data is None:
+            raise intent.IntentHandleError(voice.say("no_playlist_loaded", tv=tv.name))
+        if (channel := _find(playlist, query, voice)) is None:
+            raise intent.IntentHandleError(voice.say("channel_not_found", channel=query, playlist=playlist.title))
         try:
             await tv.async_play(channel, playlist, source=SOURCE_VOICE, context=intent_obj.context)
         except HomeAssistantError as err:
-            raise intent.IntentHandleError(f"Couldn't change {tv.name}: {err}") from err
+            raise intent.IntentHandleError(voice.say("tune_failed", tv=tv.name, error=err)) from err
 
         response = intent_obj.create_response()
-        response.async_set_speech(f"Switching {tv.name} to {channel.name}")
+        response.async_set_speech(voice.say("tuned", tv=tv.name, channel=channel.name))
+        return response
+
+
+class SetPlaylistIntent(intent.IntentHandler):
+    """Switch a TV to another of its playlists (providers)."""
+
+    intent_type = INTENT_SET_PLAYLIST
+    description = (
+        "Switches the playlist (IPTV provider) a TV controlled by IPTV Manager uses for channel "
+        "names and numbers. Give the playlist's name, or 'next' for the TV's next playlist, and "
+        "optionally the room the TV is in."
+    )
+
+    @property
+    def slot_schema(self) -> dict:
+        return {
+            _schema.Required("playlist"): intent.non_empty_string,
+            _schema.Optional("area"): cv.string,
+        }
+
+    async def async_handle(self, intent_obj: intent.Intent) -> intent.IntentResponse:
+        try:
+            return await self._async_handle(intent_obj)
+        except intent.IntentHandleError as err:
+            return _spoken_error(intent_obj, err)
+
+    async def _async_handle(self, intent_obj: intent.Intent) -> intent.IntentResponse:
+        hass = intent_obj.hass
+        voice = Voice(intent_obj.language)
+        slots = self.async_validate_slots(intent_obj.slots)
+        spoken = str(slots["playlist"]["value"]).strip()
+        area_name = slots.get("area", {}).get("value")
+        tv = _pick_tv(hass, voice, _hub_tvs(hass, voice), area_name, intent_obj.device_id)
+        playlists = tv.playlists
+        if len(playlists) < 2:
+            raise intent.IntentHandleError(voice.say("one_playlist", tv=tv.name))
+        if _clean_playlist_name(spoken, voice) in voice.words("next_words") | {NEXT_PLAYLIST}:
+            active = tv.active
+            index = playlists.index(active) if active in playlists else -1
+            playlist = playlists[(index + 1) % len(playlists)]
+        elif (playlist := _tv_playlist(tv, spoken, voice)) is None:
+            raise intent.IntentHandleError(
+                voice.say(
+                    "no_such_playlist_list",
+                    tv=tv.name,
+                    playlist=spoken,
+                    playlists=", ".join(p.title for p in playlists),
+                )
+            )
+        response = intent_obj.create_response()
+        if playlist is tv.active:
+            response.async_set_speech(voice.say("playlist_already", tv=tv.name, playlist=playlist.title))
+        else:
+            tv.set_active(playlist)
+            response.async_set_speech(voice.say("playlist_now", tv=tv.name, playlist=playlist.title))
         return response
