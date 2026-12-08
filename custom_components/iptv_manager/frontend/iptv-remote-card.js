@@ -896,7 +896,7 @@ class IPTVRemoteCard extends HTMLElement {
     const sel = this._linkedSelect();
     const groups = group?.attributes.options || [];
     const channels = sel?.attributes.options || [];
-    const key = JSON.stringify([group?.state, groups, sel?.state, channels, sel?.attributes.channel_number, sel?.attributes.channel_name]);
+    const key = JSON.stringify([group?.state, groups, sel?.state, channels, sel?.attributes.channel_number, sel?.attributes.channel_name, sel?.attributes.channels_in_group]);
     if (key === this._lastDd) return;
     this._lastDd = key;
     box.hidden = !group || !sel;
@@ -911,8 +911,14 @@ class IPTVRemoteCard extends HTMLElement {
       : inList ? ""
       : `<option value="" selected disabled>${a.channel_name ? `Playing: ${esc(a.channel_number)} \u00b7 ${esc(a.channel_name)}` : "Choose a channel\u2026"}</option>`;
     box.querySelector(".chn").innerHTML = first + channels.map((c) => opt(c, sel.state)).join("");
-    const capped = group.state === groups[0] && channels.length >= 500;
-    box.querySelector(".hint").textContent = capped ? `Showing the first ${channels.length} channels. Pick a category to see all of its channels.` : "";
+    // The entity lists at most 500 channels; channels_in_group is the category's real size.
+    const total = Number(a.channels_in_group) || channels.length;
+    const allChannels = group.state === groups[0];
+    const capped = total > channels.length || (allChannels && channels.length >= 500);
+    const count = total > channels.length ? `${channels.length} of ${total.toLocaleString()}` : `${channels.length}`;
+    box.querySelector(".hint").textContent = !capped ? ""
+      : allChannels ? `Showing the first ${count} channels. Pick a category to see all of its channels.`
+      : `Showing the first ${count} channels in this category. Use search or the number pad for the rest.`;
   }
 
   /* -------------------------------------------------- now playing panel */
