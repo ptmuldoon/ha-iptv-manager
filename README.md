@@ -314,6 +314,8 @@ A package you type yourself is tuned by channel number.
 2. If the app isn't in front (checked with the player's `app_id`), it's launched and the plugin waits the launch delay.
 3. The channel number is typed in, or the stream link is opened in the app.
 
+A TV changes channel one request at a time: one sent while another is still typing waits for it, so two numbers never mix. A request for the channel that was just tuned, within 5 seconds, is dropped as a repeat (a double tap, or the card and a voice request at once). Next/previous presses in a row each move on a channel.
+
 ## Entities
 
 **Per playlist** (on the playlist's device):
