@@ -18,6 +18,7 @@ const BUTTONS = {
   ASSIST: { icon: "mdi:microphone", label: "Assistant", cls: "voice" },
   SEARCH: { icon: "mdi:microphone", label: "Voice / search", cls: "voice" },
   SETTINGS: { icon: "mdi:cog-outline", label: "Settings" },
+  PROFILE_SWITCH: { icon: "mdi:account", label: "Profile" },
   BACK: { icon: "mdi:arrow-left", label: "Back (hold: long press)", hold: true },
   HOME: { icon: "mdi:home-outline", label: "Home" },
   MENU: { icon: "mdi:menu", label: "Menu" },
@@ -47,7 +48,8 @@ const BUTTONS = {
  *   DPAD, VOLUME (rocker), CHANNEL (rocker), PLAYBACK (rewind/play/ff row), APPS
  * Inside a row, an array of keys stacks them vertically.
  * Optional skin fields: icons (key -> mdi icon override), ok_label (D-pad centre text,
- * default "OK"), plain_volume (volume rocker without the VOL label).
+ * default "OK"), plain_volume / plain_channel (rockers without the VOL / CH label),
+ * classes (key -> extra CSS class, e.g. "white" for a white round key).
  */
 const SKINS = {
   onn: {
@@ -89,28 +91,37 @@ const SKINS = {
   // Inferred from the older onn remote it is based on: power top left, voice and
   // settings on the second row.
   onn_pro: {
+    // Matched to a photo of the real remote: slate-blue body, white D-pad ring, white
+    // mic and Home keys, blue Free TV pill, white app pills with coloured names.
     label: "onn 4K Pro",
     vars: {
-      "--body": "linear-gradient(180deg,#262628 0%,#141415 100%)",
-      "--edge": "#0a0a0b",
-      "--btn": "#1f1f21",
-      "--btn-fg": "#f5f7ff",
-      "--ring": "#1b1b1d",
-      "--ring-fg": "#e9ecf5",
-      "--center": "#28282b",
-      "--app": "#232326",
-      "--app-fg": "#f5f7ff",
+      "--body": "linear-gradient(180deg,#383e55 0%,#31374c 100%)",
+      "--edge": "#272c3d",
+      "--btn": "#4e5565",
+      "--btn-fg": "#ffffff",
+      "--rocker": "#52586d",
+      "--power": "#ffffff",
+      "--ring": "#fcfdff",
+      "--ring-fg": "#343a50",
+      "--center": "#343a50",
+      "--app": "#ffffff",
+      "--app-fg": "#1f2330",
       "--voice": "#8ab4f8",
-      "--big": "linear-gradient(180deg,#2f7cf6 0%,#1a5fd6 100%)",
+      "--white-fg": "#343a50",
+      "--big": "#16a1fe",
       "--big-fg": "#ffffff",
-      "--glow": "0 0 4px rgba(190,210,255,.55)",
       "--w": "198px",
-      "--radius": "99px 99px 92px 92px / 78px 78px 70px 70px",
-      "--dpad": "160px",
+      "--radius": "40px",
+      "--dpad": "150px",
     },
+    ok_label: "",
+    plain_volume: true,
+    plain_channel: true,
+    icons: { STAR: "mdi:star", PROFILE_SWITCH: "mdi:account", SETTINGS: "mdi:cog", HOME: "mdi:home", GUIDE: "mdi:television-classic" },
+    classes: { ASSIST: "white mic", HOME: "white" },
     layout: [
       ["POWER", null, "STAR"],
-      ["ASSIST", null, "SETTINGS"],
+      ["PROFILE_SWITCH", "ASSIST", "SETTINGS"],
       "DPAD",
       ["BACK", "HOME", "GUIDE"],
       "BIG",
@@ -118,10 +129,10 @@ const SKINS = {
       "APPS",
     ],
     apps: [
-      { name: "YouTube", app: "com.google.android.youtube.tv" },
-      { name: "Netflix", app: "com.netflix.ninja" },
-      { name: "Disney+", app: "com.disney.disneyplus" },
-      { name: "Paramount+", app: "com.cbs.ott" },
+      { name: "YouTube", app: "com.google.android.youtube.tv", color: "#e62117" },
+      { name: "Netflix", app: "com.netflix.ninja", color: "#e50914" },
+      { name: "Disney+", app: "com.disney.disneyplus", color: "#1f4fbf" },
+      { name: "Paramount+", app: "com.cbs.ott", color: "#0064ff" },
     ],
     star: { key: "TV_INPUT", label: "Star (input)" },
     big: { name: "IPTV" },
@@ -385,7 +396,7 @@ button { font: inherit; -webkit-tap-highlight-color: transparent; touch-action: 
   box-shadow: 0 2px 5px rgba(0,0,0,.4), inset 0 1px 0 rgba(255,255,255,.1); font-size: 11px; letter-spacing: .08em; font-weight: 600; }
 
 /* rockers */
-.rocker { width: 40px; height: 96px; border-radius: 20px; background: var(--btn); display: flex; flex-direction: column;
+.rocker { width: 40px; height: 96px; border-radius: 20px; background: var(--rocker, var(--btn)); display: flex; flex-direction: column;
   overflow: hidden; box-shadow: 0 2px 3px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.08); }
 .rocker button { flex: 1; border: none; background: transparent; color: var(--btn-fg); display: grid; place-items: center; padding: 0; }
 .rocker button ha-icon { --mdc-icon-size: 18px; }
@@ -407,6 +418,17 @@ button { font: inherit; -webkit-tap-highlight-color: transparent; touch-action: 
 
 /* SHIELD: the Netflix key is a short oval, not a full-width pill */
 .remote.shield .big { width: 64%; height: 32px; border-radius: 16px; font-size: 12px; }
+
+/* white round keys (onn 4K Pro mic and Home) */
+.btn.white { background: #ffffff; color: var(--white-fg, #333); box-shadow: 0 2px 4px rgba(0,0,0,.35); }
+.btn.white.mic ha-icon { color: #4285f4; }
+
+/* onn 4K Pro: smaller mute key between the rockers, bolder white D-pad, app pill names */
+.remote.onn_pro .btn[data-key="VOLUME_MUTE"] { width: 32px; height: 32px; }
+.remote.onn_pro .dpad { box-shadow: 0 3px 6px rgba(0,0,0,.35); }
+.remote.onn_pro .dpad .dir ha-icon { opacity: .35; }
+.remote.onn_pro .dpad .ok { box-shadow: 0 1px 3px rgba(0,0,0,.35); }
+.remote.onn_pro .app { font-weight: 700; box-shadow: 0 1px 2px rgba(0,0,0,.3); }
 
 /* playback row */
 .row.playback .btn { width: 36px; height: 36px; }
@@ -717,12 +739,12 @@ class IPTVRemoteCard extends HTMLElement {
       if (Array.isArray(key)) return `<div class="stack">${key.map(btn).join("")}</div>`;
       if (key === "STAR") {
         const label = esc(star.label || star.name || "Star");
-        return `<button class="btn" data-action="star" title="${label}" aria-label="${label}"><ha-icon icon="mdi:star-outline"></ha-icon></button>`;
+        return `<button class="btn" data-action="star" title="${label}" aria-label="${label}"><ha-icon icon="${skin.icons?.STAR || "mdi:star-outline"}"></ha-icon></button>`;
       }
       if (key === "VOLUME") return this._rocker(skin.plain_volume ? "" : "VOL", "VOLUME_UP", "VOLUME_DOWN", "mdi:plus", "mdi:minus");
-      if (key === "CHANNEL") return this._rocker("CH", "CHANNEL_UP", "CHANNEL_DOWN", "mdi:chevron-up", "mdi:chevron-down");
+      if (key === "CHANNEL") return this._rocker(skin.plain_channel ? "" : "CH", "CHANNEL_UP", "CHANNEL_DOWN", "mdi:chevron-up", "mdi:chevron-down");
       const b = BUTTONS[key];
-      return `<button class="btn ${b.cls || ""}" data-key="${key}" ${b.repeat ? "data-repeat" : ""} ${b.hold ? "data-hold" : ""} title="${b.label}" aria-label="${b.label}"><ha-icon icon="${skin.icons?.[key] || b.icon}"></ha-icon></button>`;
+      return `<button class="btn ${b.cls || ""} ${skin.classes?.[key] || ""}" data-key="${key}" ${b.repeat ? "data-repeat" : ""} ${b.hold ? "data-hold" : ""} title="${b.label}" aria-label="${b.label}"><ha-icon icon="${skin.icons?.[key] || b.icon}"></ha-icon></button>`;
     };
 
     const body = skin.grid ? this._gridBody(skin, apps) : skin.layout.map((item) => {
@@ -740,7 +762,7 @@ class IPTVRemoteCard extends HTMLElement {
       if (item === "PLAYBACK") return `<div class="row playback">${["MEDIA_REWIND", "MEDIA_PLAY_PAUSE", "MEDIA_FAST_FORWARD"].map(btn).join("")}</div>`;
       if (item === "APPS") {
         return `<div class="apps">${apps
-          .map((a, i) => `<button class="app ${a.iptv ? "iptv" : ""}" data-app="${i}" title="Open ${esc(a.name)}">${esc(a.name)}</button>`)
+          .map((a, i) => `<button class="app ${a.iptv ? "iptv" : ""}" data-app="${i}" title="Open ${esc(a.name)}"${a.color ? ` style="color:${esc(a.color)}"` : ""}>${esc(a.name)}</button>`)
           .join("")}</div>`;
       }
       return `<div class="row ${item.length === 2 ? "n2" : ""}">${item.map(btn).join("")}</div>`;
