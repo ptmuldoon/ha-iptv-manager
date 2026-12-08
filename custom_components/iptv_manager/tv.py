@@ -420,23 +420,39 @@ class TV:
         return active.channels_in_group(self.group)
 
     def channel_options(self) -> dict[str, Channel]:
-        """Label -> channel for the channel select (current group, capped)."""
+        """Label -> channel for the channel select (current group, capped). The channel
+        playing is added when the cap leaves it out (channel 26206 in All channels), so the
+        dropdown still shows it."""
         active = self.active
+        playing = self.now_playing
         key = (
             id(active.data) if active else 0,
             f"{active.playlist_id if active else ''}/{self.group}",
             tuple(self.favorite_names()) if self.group == FAVORITES_GROUP else (),
+            id(playing),
         )
-        if self._options_cache and self._options_cache[:3] == key:
-            return self._options_cache[3]
+        if self._options_cache and self._options_cache[:4] == key:
+            return self._options_cache[4]
         options: dict[str, Channel] = {}
-        for ch in self.current_channels[:MAX_SELECT_OPTIONS]:
+
+        def add(ch: Channel) -> None:
             label = channel_label(ch)
             n = 2
             while label in options:
                 label = f"{channel_label(ch)} ({n})"
                 n += 1
             options[label] = ch
+
+        channels = self.current_channels
+        for ch in channels[:MAX_SELECT_OPTIONS]:
+            add(ch)
+        if (
+            playing is not None
+            and len(channels) > MAX_SELECT_OPTIONS
+            and not any(ch is playing for ch in options.values())
+            and any(ch is playing for ch in channels)
+        ):
+            add(playing)
         self._options_cache = (*key, options)
         return options
 
