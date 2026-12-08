@@ -1,6 +1,7 @@
 """Voice: IPTVPlayChannel ("watch ESPN", "put on channel 205 in the bedroom", "watch ESPN on
 Backup"), IPTVSetPlaylist ("use the Backup playlist", "switch to the next playlist") and
-IPTVWhatsOn ("what's on ESPN", "what's on the TV").
+IPTVWhatsOn ("what's on ESPN", "what's on the TV") and IPTVFindProgram ("what channel is the
+Sabres game on": answers from the program guide, never tunes).
 
 Home Assistant loads this file itself (intent platform). The handler also becomes a tool
 for AI conversation agents. Sentences for the built-in Assist agent ship separately as
@@ -42,6 +43,7 @@ if TYPE_CHECKING:
 INTENT_PLAY_CHANNEL = "IPTVPlayChannel"
 INTENT_SET_PLAYLIST = "IPTVSetPlaylist"
 INTENT_WHATS_ON = "IPTVWhatsOn"
+INTENT_FIND_PROGRAM = "IPTVFindProgram"
 NEXT_PLAYLIST = "next"  # playlist slot value of "switch to the next / other playlist" (any language)
 
 
@@ -50,6 +52,7 @@ async def async_setup_intents(hass: HomeAssistant) -> None:
     intent.async_register(hass, PlayChannelIntent())
     intent.async_register(hass, SetPlaylistIntent())
     intent.async_register(hass, WhatsOnIntent())
+    intent.async_register(hass, FindProgramIntent())
 
 
 def _area_id(hass: HomeAssistant, name: str) -> str | None:
@@ -427,5 +430,86 @@ class WhatsOnIntent(intent.IntentHandler):
             speech = voice.say("whats_on_no_next", channel=name, title=title, end=when(current["end"]))
         else:
             speech = voice.say("whats_on_no_end", channel=name, title=title)
+        response.async_set_speech(speech)
+        return response
+
+
+class FindProgramIntent(intent.IntentHandler):
+    """Say which channel a show or game is on, and when, from the program guide. Never tunes."""
+
+    intent_type = INTENT_FIND_PROGRAM
+    description = (
+        "Tells which channel a show or sports event is on and when, by searching the IPTV "
+        "program guide (on now or within the next day). Only answers; it doesn't change the "
+        "channel. Give the show or event (for example the Buffalo Sabres game), optionally "
+        "the room the TV is in."
+    )
+
+    @property
+    def slot_schema(self) -> dict:
+        return {
+            _schema.Required("program"): intent.non_empty_string,
+            _schema.Optional("area"): cv.string,
+            _schema.Optional("playlist"): cv.string,
+        }
+
+    async def async_handle(self, intent_obj: intent.Intent) -> intent.IntentResponse:
+        try:
+            return await self._async_handle(intent_obj)
+        except intent.IntentHandleError as err:
+            return _spoken_error(intent_obj, err)
+
+    async def _async_handle(self, intent_obj: intent.Intent) -> intent.IntentResponse:
+        hass = intent_obj.hass
+        voice = Voice(intent_obj.language)
+        slots = self.async_validate_slots(intent_obj.slots)
+        query = str(slots["program"]["value"]).strip()
+        area_name = slots.get("area", {}).get("value")
+        spoken_playlist = slots.get("playlist", {}).get("value")
+        tv = _pick_tv(hass, voice, _hub_tvs(hass, voice), area_name, intent_obj.device_id)
+
+        if spoken_playlist:
+            if (playlist := _tv_playlist(tv, spoken_playlist, voice)) is None:
+                raise intent.IntentHandleError(voice.say("no_such_playlist", tv=tv.name, playlist=spoken_playlist))
+            playlists = [playlist]
+        else:
+            query, named = _split_on_playlist(tv, query, voice)
+            # The named playlist, else the active one first, then the TV's other playlists.
+            playlists = [named] if named else [tv.active, *(p for p in tv.playlists if p is not tv.active)]
+        playlists = [p for p in playlists if p is not None and p.data is not None]
+        if not playlists:
+            raise intent.IntentHandleError(voice.say("no_playlist_loaded", tv=tv.name))
+        with_guide = [p for p in playlists if p.guide is not None]
+        if not with_guide:
+            raise intent.IntentHandleError(voice.say("no_guide", playlist=playlists[0].title))
+
+        words = _request_words(query, voice)
+        spoken = " ".join(words) or query
+        hits = next((h for p in with_guide if (h := p.find_programs(spoken))), [])
+        response = intent_obj.create_response()
+        response.response_type = intent.IntentResponseType.QUERY_ANSWER
+        if not hits:
+            response.async_set_speech(voice.say("program_not_found", title=spoken))
+            return response
+
+        # A team or event channel's guide often just repeats its name ("US: BUFFALO SABRES"):
+        # prefer a real program title, else say the channel.
+        def placeholder(hit) -> bool:
+            return loose_name(hit[1]["title"]) == loose_name(hit[0].name)
+
+        channel, program = next((h for h in hits if not placeholder(h)), hits[0])
+        title, name = speakable(program["title"]), speakable(channel.name)
+        now = dt_util.utcnow().timestamp()
+        if placeholder((channel, program)):
+            speech = voice.say("program_channel", channel=name)
+        elif program["start"] <= now:
+            if program.get("end"):
+                speech = voice.say("program_on_now", title=title, channel=name, end=_when(voice, program["end"])[0])
+            else:
+                speech = voice.say("program_on_now_no_end", title=title, channel=name)
+        else:
+            time, day = _when(voice, program["start"])
+            key = "guide_later_day" if day else "guide_later"
+            speech = voice.say(key, title=title, time=time, day=day, channel=name)
         response.async_set_speech(speech)
         return response
