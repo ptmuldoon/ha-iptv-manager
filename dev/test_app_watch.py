@@ -151,4 +151,49 @@ packets = [x for x in sent if x[0] != "opt"]
 check(len(packets) == 2 and {a for _, a in packets} == {("255.255.255.255", 9), ("255.255.255.255", 7)}, packets)
 data = packets[0][0]
 check(len(data) == 102 and data[:6] == b"\xff" * 6 and data[6:12] == bytes.fromhex("b0b36933b8eb") and data[-6:] == bytes.fromhex("b0b36933b8eb"), "magic packet layout")
+# TV.async_wake order (tv.py needs much of Home Assistant, so its wake methods are run on a
+# fake TV): turn_on when the box is off but reachable; Wake-on-LAN only when it's unreachable.
+import ast, textwrap
+tv_src = pathlib.Path(PKG, "tv.py").read_text()
+tree = ast.parse(tv_src)
+tv_cls = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "TV")
+wanted = {"async_wake", "_can_turn_on", "_async_wait_until_awake", "_async_wait_until_reachable"}
+methods = "\n".join(ast.get_source_segment(tv_src, f) for f in tv_cls.body if getattr(f, "name", None) in wanted)
+calls = []
+class St:
+    def __init__(s, state, features=128): s.state = state; s.attributes = {"supported_features": features}
+class FakeTV:
+    name = "TV"; player = "media_player.adb"; wakes_volume_device = False
+    def __init__(s, state, mac=None, after_wol="off"):
+        s.st = state; s.wake_mac = mac; s.after_wol = after_wol
+        s.hass = types.SimpleNamespace(states=types.SimpleNamespace(get=lambda e: s.st),
+                                       services=types.SimpleNamespace(async_call=s._call))
+    async def _call(s, domain, service, data, blocking=False):
+        calls.append(service); s.st = St("on")
+    @property
+    def is_asleep(s): return s.st is None or s.st.state in ("off", "standby", "unavailable", "unknown")
+async def fake_wol(hass, mac):
+    calls.append("wol")
+async def no_sleep(_): pass
+g = {"MediaPlayerEntityFeature": types.SimpleNamespace(TURN_ON=128), "async_wake_on_lan": fake_wol,
+     "asyncio": types.SimpleNamespace(sleep=no_sleep), "ASLEEP": ("off", "standby", "unavailable", "unknown"),
+     "TURN_ON_WAIT": 3, "WAKE_WAIT": 3, "_LOGGER": types.SimpleNamespace(warning=lambda *a: None)}
+exec("class Wake:\n" + textwrap.indent(methods, "    ").replace("\n    \n", "\n\n"), g)
+for k, v in vars(g["Wake"]).items():
+    if not k.startswith("__"): setattr(FakeTV, k, v)
+async def wake_cases():
+    calls.clear(); t = FakeTV(St("off"), mac="b0:b3:69:33:b8:eb")
+    check(await t.async_wake() and calls == ["turn_on"], f"off box: turn_on, no WOL {calls}")
+    calls.clear(); t = FakeTV(St("on"), mac="b0:b3:69:33:b8:eb")
+    check(not await t.async_wake() and calls == [], "awake box: nothing")
+    calls.clear(); t = FakeTV(St("unavailable"), mac="b0:b3:69:33:b8:eb")
+    async def wol_back(hass, mac): calls.append("wol"); t.st = St("off")
+    g["async_wake_on_lan"] = wol_back
+    check(await t.async_wake() and calls == ["wol", "turn_on"], f"unreachable: WOL, then turn_on {calls}")
+    g["async_wake_on_lan"] = fake_wol
+    calls.clear(); t = FakeTV(St("off", features=0), mac="b0:b3:69:33:b8:eb")
+    check(await t.async_wake() and calls == ["wol"], f"no turn_on support: WOL {calls}")
+    calls.clear(); t = FakeTV(St("unavailable"))
+    check(not await t.async_wake() and calls == [], "unreachable, no MAC: nothing to send")
+asyncio.run(wake_cases())
 print(f"app_watch: {ok} checks passed")
