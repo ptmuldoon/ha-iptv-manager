@@ -88,12 +88,14 @@ from .const import (
     CONF_SERVER,
     CONF_SHOWN_GROUPS,
     CONF_SOURCE_TYPE,
+    CONF_EPG_INTERVAL,
     CONF_UPDATE_INTERVAL,
     CONF_USER_AGENT,
     CONF_VOLUME_PLAYER,
     DEFAULT_APP_LAUNCH_DELAY,
     DEFAULT_CHANNEL_FILTER,
     DEFAULT_OUTPUT_FORMAT,
+    DEFAULT_EPG_INTERVAL,
     DEFAULT_UPDATE_INTERVAL,
     DEFAULT_USER_AGENT,
     DOMAIN,
@@ -294,10 +296,24 @@ class _PlaylistSteps:
             user_input[CONF_USER_AGENT] = _user_agent_from(user_input)
             self._pl.update(user_input)
             self._pl[CONF_UPDATE_INTERVAL] = int(self._pl[CONF_UPDATE_INTERVAL])
+            if CONF_EPG_INTERVAL in self._pl:
+                self._pl[CONF_EPG_INTERVAL] = int(self._pl[CONF_EPG_INTERVAL])
             return await self.async_step_filter()
 
         title = self._current_title()
         name_field = {vol.Required(CONF_NAME, default=title): TextSelector()} if title is not None else {}
+        # Only M3U playlists download a whole guide; Xtream asks per channel.
+        epg_field = (
+            {
+                vol.Required(CONF_EPG_INTERVAL, default=DEFAULT_EPG_INTERVAL): NumberSelector(
+                    NumberSelectorConfig(
+                        min=1, max=168, step=1, mode=NumberSelectorMode.BOX, unit_of_measurement="h"
+                    )
+                )
+            }
+            if self._pl.get(CONF_SOURCE_TYPE) == SOURCE_M3U
+            else {}
+        )
         schema = vol.Schema(
             {
                 **name_field,
@@ -306,6 +322,7 @@ class _PlaylistSteps:
                         min=1, max=168, step=1, mode=NumberSelectorMode.BOX, unit_of_measurement="h"
                     )
                 ),
+                **epg_field,
                 vol.Required(CONF_LIVE_ONLY, default=True): BooleanSelector(),
                 vol.Required(CONF_USER_AGENT, default=DEFAULT_USER_AGENT): str,
             }

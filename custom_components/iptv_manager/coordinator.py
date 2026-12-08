@@ -31,6 +31,7 @@ from .api import (
 from .const import (
     ALL_GROUPS,
     CONF_CHANNEL_FILTER,
+    CONF_EPG_INTERVAL,
     CONF_EPG_URL,
     CONF_HIDDEN_GROUPS,
     CONF_HIDE_ADULT,
@@ -44,6 +45,7 @@ from .const import (
     CONF_UPDATE_INTERVAL,
     CONF_USER_AGENT,
     DEFAULT_OUTPUT_FORMAT,
+    DEFAULT_EPG_INTERVAL,
     DEFAULT_UPDATE_INTERVAL,
     DOMAIN,
     FILTER_ALL,
@@ -105,10 +107,10 @@ def epg_store_key(playlist_id: str) -> str:
     return f"{DOMAIN}.{playlist_id}_epg"
 
 
-EPG_MAX_AGE = timedelta(hours=12)  # the guide keeps about 30 hours, so refresh twice a day
 EPG_RETRY = timedelta(hours=1)
 EPG_WINDOW_BEFORE = 3 * 3600
-EPG_WINDOW_AFTER = 30 * 3600
+EPG_KEEP_EXTRA = 18 * 3600  # programmes kept beyond the next download, in case it's late
+EPG_WINDOW_MAX = 8 * 86400
 
 
 class PlaylistCoordinator(DataUpdateCoordinator[Playlist]):
@@ -230,6 +232,12 @@ class PlaylistCoordinator(DataUpdateCoordinator[Playlist]):
         return split_urls(self.settings.get(CONF_EPG_URL)) or self.header_epg
 
     @property
+    def epg_interval(self) -> timedelta:
+        """How often the guide is downloaded (the playlist's setting, default 12 hours)."""
+        hours = float(self.settings.get(CONF_EPG_INTERVAL, DEFAULT_EPG_INTERVAL))
+        return timedelta(hours=min(max(hours, 1), 168))
+
+    @property
     def epg_source(self) -> str | None:
         """Where the guide links come from: "settings", "playlist" or None."""
         if self.source_type == SOURCE_XTREAM:
@@ -258,11 +266,20 @@ class PlaylistCoordinator(DataUpdateCoordinator[Playlist]):
         if self._epg_task is not None and not self._epg_task.done():
             return
         now = dt_util.utcnow()
-        if self.guide is not None and self.epg_fetched is not None and now - self.epg_fetched < EPG_MAX_AGE:
+        if self.guide is not None and self.epg_fetched is not None and now - self.epg_fetched < self.epg_interval:
             return
         if self._epg_attempt is not None and now - self._epg_attempt < EPG_RETRY:
             return
         self._epg_attempt = now
+        self._epg_task = self.config_entry.async_create_background_task(
+            self.hass, self.async_refresh_guide(), f"{DOMAIN} guide {self.title}"
+        )
+
+    async def async_request_guide_refresh(self) -> None:
+        """Download the guide now (Refresh playlist button / action), unless one is running."""
+        if not self.epg_urls or (self._epg_task is not None and not self._epg_task.done()):
+            return
+        self._epg_attempt = dt_util.utcnow()
         self._epg_task = self.config_entry.async_create_background_task(
             self.hass, self.async_refresh_guide(), f"{DOMAIN} guide {self.title}"
         )
@@ -276,12 +293,14 @@ class PlaylistCoordinator(DataUpdateCoordinator[Playlist]):
         ids = [ch.tvg_id for ch in channels if ch.tvg_id]
         names = [ch.name for ch in channels]
         now = dt_util.utcnow().timestamp()
+        # Keep programmes until the next download plus some spare (at least 30 hours).
+        ahead = min(max(self.epg_interval.total_seconds() + EPG_KEEP_EXTRA, 30 * 3600), EPG_WINDOW_MAX)
         session = async_get_clientsession(self.hass)
         guide = Guide()
         error: str | None = None
         size = 0
         for number, url in enumerate(urls, 1):
-            reader = XmltvReader(ids, names, now - EPG_WINDOW_BEFORE, now + EPG_WINDOW_AFTER)
+            reader = XmltvReader(ids, names, now - EPG_WINDOW_BEFORE, now + ahead)
 
             async def feed(chunk: bytes, reader: XmltvReader = reader) -> None:
                 await self.hass.async_add_executor_job(reader.feed, chunk)

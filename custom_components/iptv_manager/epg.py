@@ -18,7 +18,7 @@ from typing import Any
 import xml.etree.ElementTree as ET
 import zlib
 
-MAX_PER_CHANNEL = 40
+MAX_PER_CHANNEL = 400  # about a week of half-hour programmes
 
 _NAME_JUNK_RE = re.compile(r"[^0-9a-z]+")
 # Looser second try: "US: ESPN FHD (720p)" and "ESPN" both become "espn".

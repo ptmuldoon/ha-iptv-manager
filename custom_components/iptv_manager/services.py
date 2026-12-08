@@ -204,6 +204,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
         playlists = [playlist] if playlist else list(_hub(hass).runtime_data.playlists.values())
         for p in playlists:
             await p.async_request_refresh()
+            await p.async_request_guide_refresh()
 
     async def search(call: ServiceCall) -> ServiceResponse:
         playlist = _playlist(hass, call)

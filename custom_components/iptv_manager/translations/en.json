@@ -44,11 +44,13 @@
         "data": {
           "name": "Playlist name",
           "update_interval": "Update the playlist every",
+          "epg_update_interval": "Update the programme guide every",
           "live_only": "Live TV only (skip movies and series)",
           "user_agent": "App identity (User-Agent)"
         },
         "data_description": {
           "name": "Shown on the TV's playlist select, the remote card's playlist picker and entity names. Entity IDs don't change.",
+          "epg_update_interval": "M3U playlists with a programme guide only. The guide keeps programmes until the next download plus 18 hours, so longer intervals store more. Refresh playlist also downloads the guide.",
           "user_agent": "Some providers only answer IPTV apps. Keep IPTVSmartersPlayer unless your provider needs another (e.g. okhttp/4.12.0 or TiviMate/5.1.6)."
         }
       },
@@ -194,11 +196,15 @@
           "data": {
             "name": "Playlist name",
             "update_interval": "Update the playlist every",
+            "epg_update_interval": "Update the programme guide every",
+          "epg_update_interval": "Update the programme guide every",
             "live_only": "Live TV only (skip movies and series)",
             "user_agent": "App identity (User-Agent)"
           },
           "data_description": {
             "name": "Shown on the TV's playlist select, the remote card's playlist picker and entity names. Entity IDs don't change.",
+            "epg_update_interval": "M3U playlists with a programme guide only. The guide keeps programmes until the next download plus 18 hours, so longer intervals store more. Refresh playlist also downloads the guide.",
+          "epg_update_interval": "M3U playlists with a programme guide only. The guide keeps programmes until the next download plus 18 hours, so longer intervals store more. Refresh playlist also downloads the guide.",
             "user_agent": "Some providers only answer IPTV apps. Keep IPTVSmartersPlayer unless your provider needs another (e.g. okhttp/4.12.0 or TiviMate/5.1.6)."
           }
         },

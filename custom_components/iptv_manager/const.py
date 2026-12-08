@@ -66,6 +66,8 @@ DEFAULT_CHANNEL_FILTER = FILTER_US_247  # form default for new setups; existing 
 APP_NONE = "none"
 DEFAULT_APP_LAUNCH_DELAY = 6  # seconds
 DEFAULT_UPDATE_INTERVAL = 24  # hours
+CONF_EPG_INTERVAL = "epg_update_interval"  # M3U: hours between programme guide downloads
+DEFAULT_EPG_INTERVAL = 12  # hours
 DEFAULT_OUTPUT_FORMAT = "ts"
 
 # How a channel is sent to a player.
