@@ -256,7 +256,7 @@ class PlaylistCoordinator(DataUpdateCoordinator[Playlist]):
             self.guide = Guide.from_dict(data["guide"])
             self.epg_fetched = dt_util.parse_datetime(data.get("fetched_at") or "")
         except (KeyError, TypeError, ValueError) as err:
-            _LOGGER.warning("Ignoring corrupt programme guide cache of %s: %s", self.title, err)
+            _LOGGER.warning("Ignoring corrupt program guide cache of %s: %s", self.title, err)
 
     @callback
     def _epg_tick(self, _now: Any = None) -> None:
@@ -311,10 +311,10 @@ class PlaylistCoordinator(DataUpdateCoordinator[Playlist]):
             except Exception as err:  # noqa: BLE001 - network, HTTP status, bad XML or gzip
                 reason = scrub(str(err)) or type(err).__name__
                 # The link itself is never logged: it may hold the login.
-                _LOGGER.warning("%s: programme guide %d of %d failed: %s", self.title, number, len(urls), reason)
+                _LOGGER.warning("%s: program guide %d of %d failed: %s", self.title, number, len(urls), reason)
                 error = reason
         if not guide.programmes and error is None:
-            error = "the guide has no programmes for this playlist's channels (check its tvg-id values)"
+            error = "the guide has no programs for this playlist's channels (check its tvg-id values)"
         self.epg_error = error
         if guide.programmes:
             self.guide = guide
@@ -323,7 +323,7 @@ class PlaylistCoordinator(DataUpdateCoordinator[Playlist]):
                 {"fetched_at": self.epg_fetched.isoformat(), "urls": _urls_key(urls), "guide": guide.as_dict()}
             )
             _LOGGER.info(
-                "%s: programme guide loaded, %d channels with programmes (%.1f MB downloaded)",
+                "%s: program guide loaded, %d channels with programs (%.1f MB downloaded)",
                 self.title, guide.channel_count, size / 1e6,
             )
             self._epg.clear()
@@ -399,7 +399,7 @@ class PlaylistCoordinator(DataUpdateCoordinator[Playlist]):
                 data.get(CONF_USER_AGENT),
             )
         except IPTVError as err:
-            _LOGGER.debug("%s: no programme info for %s (%s)", self.title, channel.name, scrub(str(err)))
+            _LOGGER.debug("%s: no program info for %s (%s)", self.title, channel.name, scrub(str(err)))
             programmes = []
         current = [p for p in programmes if p["end"] > now]
         # Ask again when the current programme ends, or in 30 minutes if there's none.

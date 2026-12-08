@@ -284,7 +284,7 @@ class _PlaylistSteps:
                 await validate_epg(session, url, user_agent)
             except (CannotConnect, InvalidAuth, InvalidPlaylist) as err:
                 self._last_reason = scrub(str(err)) or type(err).__name__
-                _LOGGER.warning("Programme guide check failed: %s", self._last_reason)
+                _LOGGER.warning("Program guide check failed: %s", self._last_reason)
                 return "invalid_epg"
         return None
 

@@ -28,7 +28,7 @@ A custom integration that loads an IPTV channel list from an **M3U URL** or an *
 >
 > Roku, Apple TV, Kodi, Chromecast and similar players don't need an IPTV app: they play the stream directly from the playlist you add here. The same goes for Android devices set to open channels in a video player such as VLC or MX Player (the `android_intent` method).
 
-> **How IPTV Manager talks to your devices:** it doesn't connect to them itself. It sends commands through the Home Assistant integration that controls each device (Android TV, Roku, Apple TV...), and reads only what that integration already reports, such as whether the TV is on and which app is open, plus the list of installed apps on ADB devices. It can't see inside most IPTV apps; on Android TV (ADB) devices with TvLok it reads which channel the app is playing from the app's log, so changes made with the TV's remote are followed too (see [Following channel changes made in the app](#following-channel-changes-made-in-the-app)). Apart from downloading your playlist and programme guide from your provider, nothing leaves your home.
+> **How IPTV Manager talks to your devices:** it doesn't connect to them itself. It sends commands through the Home Assistant integration that controls each device (Android TV, Roku, Apple TV...), and reads only what that integration already reports, such as whether the TV is on and which app is open, plus the list of installed apps on ADB devices. It can't see inside most IPTV apps; on Android TV (ADB) devices with TvLok it reads which channel the app is playing from the app's log, so changes made with the TV's remote are followed too (see [Following channel changes made in the app](#following-channel-changes-made-in-the-app)). Apart from downloading your playlist and program guide from your provider, nothing leaves your home.
 
 > **Voice control (optional):** say "watch ESPN", "put on channel 205", "switch to Sky Sports in the bedroom", or switch provider with "use the My IPTV playlist".
 > - **AI conversation agents** (with *Control Home Assistant* turned on) work with no setup.
@@ -50,7 +50,7 @@ A custom integration that loads an IPTV channel list from an **M3U URL** or an *
 - **Per TV**: an *IPTV channel* dropdown, a *Channel group* select, *Next / Previous channel* buttons and, with several playlists, an *IPTV playlist* select, all on the TV's own device page
 - **Services**: `play_channel` (by number or fuzzy name), `next_channel`, `previous_channel`, `refresh_playlist`, `search_channels` and `get_programs` (return results), `add_favorite` / `remove_favorite`
 - **Favorites per TV**: star the channel playing on the remote card (or use `add_favorite`), tune favorites with one tap, and pick the *★ Favorites* channel group so the channel dropdown and next/previous only use your favorites
-- **What's on now**: the current and next programme of the channel playing, on the remote card and as attributes. Xtream playlists use the provider's guide; M3U playlists use an XMLTV guide (EPG URL), found automatically when the playlist names one ([details](#programme-guide-for-m3u-playlists))
+- **What's on now**: the current and next program of the channel playing, on the remote card and as attributes. Xtream playlists use the provider's guide; M3U playlists use an XMLTV guide (EPG URL), found automatically when the playlist names one ([details](#program-guide-for-m3u-playlists))
 - **Subscription and login warnings** (Repairs): a *Fix* button when the provider refuses the login or the subscription has ended, and a warning a week before an Xtream subscription runs out. A *Subscription expires* sensor per Xtream playlist
 - **Diagnostics download** for bug reports, with logins and playlist links removed
 - **Watch time per TV**: minutes on IPTV today and minutes on the current channel, for limits and reminders
@@ -115,7 +115,7 @@ Add the integration once (*Add integration → IPTV Manager*). It asks for your 
 1. Choose **M3U playlist URL** or **Xtream Codes login** and give the playlist a name. The login or URL is checked before saving.
 2. **Playlist settings**:
    - **Update the playlist every**: hours between downloads (default 24)
-   - **Update the programme guide every** (M3U playlists only): hours between guide downloads (default 12; see [Programme guide for M3U playlists](#programme-guide-for-m3u-playlists))
+   - **Update the program guide every** (M3U playlists only): hours between guide downloads (default 12; see [Program guide for M3U playlists](#program-guide-for-m3u-playlists))
    - **Live TV only**: skip `/movie/` and `/series/` entries (M3U only; Xtream always loads live streams)
    - **App identity (User-Agent)**: what the plugin calls itself when it talks to the provider (default `IPTVSmartersPlayer`, also on the first page). Many providers only answer IPTV apps; others get a redirect or a web page. If a login you know is good is refused, try another, e.g. `okhttp/4.12.0` or `TiviMate/5.1.6`.
 3. **Channel filter**: which channels show up in the channel dropdowns, the card's search, next/previous, `play_channel` by name and the media browser. The filter belongs to the playlist, so every TV using it sees the same categories.
@@ -127,18 +127,18 @@ Add the integration once (*Add integration → IPTV Manager*). It asks for your 
    - Playlists set up before 0.6.0 show everything until a filter is saved under the playlist's ✎ → *Settings*. A 0.6.0 "also hide" list keeps working until you save the checklist.
 
 
-**Changing a playlist later:** its ✎ on the IPTV Manager page offers *M3U playlist URL* (with the programme guide link), *Xtream Codes login* (see *Changing provider or login* below) or *Settings* (name, refresh, user agent, channel filter and categories).
+**Changing a playlist later:** its ✎ on the IPTV Manager page offers *M3U playlist URL* (with the program guide link), *Xtream Codes login* (see *Changing provider or login* below) or *Settings* (name, refresh, user agent, channel filter and categories).
 
-### Programme guide for M3U playlists
+### Program guide for M3U playlists
 
-Xtream playlists get what's on now and next from the provider automatically. An M3U playlist needs a **programme guide** in XMLTV format (an `.xml` or `.xml.gz` link, often called an *EPG URL*):
+Xtream playlists get what's on now and next from the provider automatically. An M3U playlist needs a **program guide** in XMLTV format (an `.xml` or `.xml.gz` link, often called an *EPG URL*):
 
 - **Automatic:** many M3U files name their guide in their first line (`#EXTM3U url-tvg="…"` or `x-tvg-url="…"`). IPTV Manager uses it when you leave the guide field empty.
-- **Your own:** enter it in **Programme guide URL (optional)** when adding the playlist, or later under the playlist's ✎ → *M3U playlist URL*. Several guides can be separated with commas; the first one wins for a channel that's in more than one. The link is checked when you save.
+- **Your own:** enter it in **Program guide URL (optional)** when adding the playlist, or later under the playlist's ✎ → *M3U playlist URL*. Several guides can be separated with commas; the first one wins for a channel that's in more than one. The link is checked when you save.
 
 How it works:
-- The guide is downloaded in the background after the playlist loads, then on its own schedule: **Update the programme guide every** in the playlist's settings (default 12 hours, 1 to 168). It keeps programmes until the next download plus 18 hours (at least 30 hours), so a longer interval stores more. **Refresh playlist** (button or `refresh_playlist`) downloads the guide too. After a failure it tries again every hour, and a *programme guide not loaded* warning shows in **Settings → Repairs** until it works. Channels keep working either way.
-- Channels are matched to the guide by their `tvg-id` first, then by name (also ignoring a country prefix like `US:`, quality tags like `HD` or `720p`, and text in brackets). Channels the guide doesn't cover simply show no programme info. How many matched is shown in the diagnostics download (the IPTV Manager page → ⋮ → *Download diagnostics*, under *programme_guide*).
+- The guide is downloaded in the background after the playlist loads, then on its own schedule: **Update the program guide every** in the playlist's settings (default 12 hours, 1 to 168). It keeps programs until the next download plus 18 hours (at least 30 hours), so a longer interval stores more. **Refresh playlist** (button or `refresh_playlist`) downloads the guide too. After a failure it tries again every hour, and a *program guide not loaded* warning shows in **Settings → Repairs** until it works. Channels keep working either way.
+- Channels are matched to the guide by their `tvg-id` first, then by name (also ignoring a country prefix like `US:`, quality tags like `HD` or `720p`, and text in brackets). Channels the guide doesn't cover simply show no program info. How many matched is shown in the diagnostics download (the IPTV Manager page → ⋮ → *Download diagnostics*, under *programme_guide*).
 - Large guides are fine: the file is read as it downloads and only the playlist's channels for the next day or so are kept, so a guide of hundreds of MB doesn't need that much memory. Expect a 5 MB guide to take a few seconds.
 - Like the playlist link, the guide link often contains your login. It's never written to the log, and diagnostics leave it out.
 
@@ -333,7 +333,7 @@ A package you type yourself is tuned by channel number.
 **IPTV channel attributes worth knowing** (for automations and templates):
 
 - `channel_name`, `channel_number`, `channel_group`, `channel_logo`, `channel_favorite`: the channel IPTV Manager last tuned on this TV.
-- `program_title`, `program_start`, `program_end`, `next_program_title`, `next_program_start`: what's on that channel now and next (Xtream playlists; empty when the provider has no guide for the channel). They update when the programme changes.
+- `program_title`, `program_start`, `program_end`, `next_program_title`, `next_program_start`: what's on that channel now and next (Xtream playlists; empty when the provider has no guide for the channel). They update when the program changes.
 - `favorites`: the TV's favorites in the active playlist, as `{name, number}`.
 
 **How watch time is counted:** time counts while the TV's media player is on, IPTV Manager knows the channel (it tuned it), and the TV's IPTV app is the app in front (on players that report the open app). Opening Netflix or turning the TV off pauses it. On TVs that [follow the app](#following-channel-changes-made-in-the-app), changes made with the TV's remote are counted on the right channel (and an unknown channel becomes known). Elsewhere they aren't seen, so that time counts towards the last channel IPTV Manager tuned.
@@ -352,7 +352,7 @@ actions:
 
 ### Following channel changes made in the app
 
-Changing channels works with TiviMate and the other IPTV apps (see [Known apps](#known-apps)). Reading the channel back from the app is different: only **TvLok** reports it, on **Android TV (ADB)** devices. There, IPTV Manager also notices channel changes you make in the app itself: with the TV's remote, the app's guide or its number pad. While the app is open, it asks the device every 15 seconds which stream the app last tuned, and looks up that stream in the TV's playlists. The channel dropdown, the remote card's now playing and programme info, watch time and the channel changed event (`source: app`) then follow along.
+Changing channels works with TiviMate and the other IPTV apps (see [Known apps](#known-apps)). Reading the channel back from the app is different: only **TvLok** reports it, on **Android TV (ADB)** devices. There, IPTV Manager also notices channel changes you make in the app itself: with the TV's remote, the app's guide or its number pad. While the app is open, it asks the device every 15 seconds which stream the app last tuned, and looks up that stream in the TV's playlists. The channel dropdown, the remote card's now playing and program info, watch time and the channel changed event (`source: app`) then follow along.
 
 - It's on by default. Turn it off in the TV's settings (✎ → *Settings* → *Follow channel changes made in the app*). The option only shows on TVs where it works.
 - It needs an **Xtream** playlist (the stream id is in its links) and the playlist the app is playing in IPTV Manager.
@@ -527,7 +527,7 @@ response_variable: guide
 
 ### Now playing card
 
-A small card that shows the channel playing, with its logo, the programme on now (until when) and what's next. It's a standard Markdown card, so there's nothing to install: edit a dashboard → **Add card** → **Markdown**, switch to the code editor and paste this. Replace the entity with your TV's **IPTV channel** select (on the TV's device page).
+A small card that shows the channel playing, with its logo, the program on now (until when) and what's next. It's a standard Markdown card, so there's nothing to install: edit a dashboard → **Add card** → **Markdown**, switch to the code editor and paste this. Replace the entity with your TV's **IPTV channel** select (on the TV's device page).
 
 ```yaml
 type: markdown
@@ -553,15 +553,15 @@ content: >-
   {%- if ns %} · {{ as_timestamp(ns) | timestamp_custom('%-I:%M %p') }}{% endif %}
   {% endif %}
   {% else %}
-  _No programme info for this channel_
+  _No program info for this channel_
   {% endif %}
   {% else %}
   _Nothing playing from IPTV Manager_
   {% endif %}
 ```
 
-- It updates by itself when the channel or programme changes, including channel changes made in the app on TVs that [follow the app](#following-channel-changes-made-in-the-app).
-- Programme info comes from the active playlist's guide: the provider's for Xtream, or the [XMLTV guide](#programme-guide-for-m3u-playlists) for M3U. Channels the guide doesn't cover show *No programme info for this channel*.
+- It updates by itself when the channel or program changes, including channel changes made in the app on TVs that [follow the app](#following-channel-changes-made-in-the-app).
+- Program info comes from the active playlist's guide: the provider's for Xtream, or the [XMLTV guide](#program-guide-for-m3u-playlists) for M3U. Channels the guide doesn't cover show *No program info for this channel*.
 - For 24-hour times, change `'%-I:%M %p'` to `'%H:%M'` (twice).
 - To show it only while the TV is on, add a visibility condition to the card:
   ```yaml
@@ -716,8 +716,8 @@ entities:
 
 - Xtream stream URLs follow `http://server:port/live/<user>/<pass>/<stream_id>.<ts|m3u8>`. Choose **HLS** for Chromecast and browsers, and **MPEG-TS** for Kodi/VLC.
 - Very large playlists (50k+ entries) are parsed off the event loop. Only counts are stored in entity attributes, so the recorder database stays small.
-- Apart from [TvLok on ADB devices](#following-channel-changes-made-in-the-app), the plugin only knows what it played itself. If you change channels with the TV remote, the dropdown, now playing and programme info won't follow.
-- Programme info comes from the provider's Xtream guide (`get_short_epg`), asked for the channel playing only and cached until the programme ends. M3U playlists use an XMLTV guide (see [Programme guide for M3U playlists](#programme-guide-for-m3u-playlists)).
+- Apart from [TvLok on ADB devices](#following-channel-changes-made-in-the-app), the plugin only knows what it played itself. If you change channels with the TV remote, the dropdown, now playing and program info won't follow.
+- Program info comes from the provider's Xtream guide (`get_short_epg`), asked for the channel playing only and cached until the program ends. M3U playlists use an XMLTV guide (see [Program guide for M3U playlists](#program-guide-for-m3u-playlists)).
 - Debug logging:
   ```yaml
   logger:
