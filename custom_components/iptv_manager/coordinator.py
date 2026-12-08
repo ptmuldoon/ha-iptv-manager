@@ -54,7 +54,7 @@ from .const import (
     SOURCE_XTREAM,
     STORAGE_VERSION,
 )
-from .epg import Guide, XmltvReader, header_epg_urls, split_urls, title_words
+from .epg import Guide, XmltvReader, header_epg_urls, loop_channel_title, split_urls, title_words
 from .issues import PROBLEM_EXPIRED, PROBLEM_LOGIN, async_update_epg_issue, async_update_issues
 from .limits import Limit
 from .models import (
@@ -385,7 +385,8 @@ class PlaylistCoordinator(DataUpdateCoordinator[Playlist]):
         return self.source_type == SOURCE_XTREAM or bool(self.epg_urls)
 
     def _guide_owners(self) -> dict[str, Channel]:
-        """Guide channel -> the first visible playlist channel it belongs to (cached)."""
+        """Guide channel -> the first visible playlist channel it belongs to (cached). 24/7
+        channels are left out: their reruns would answer searches for live shows and games."""
         guide = self.guide
         if guide is None or self.data is None:
             return {}
@@ -394,6 +395,8 @@ class PlaylistCoordinator(DataUpdateCoordinator[Playlist]):
             return self._owners[1]
         owners: dict[str, Channel] = {}
         for ch in self.visible_channels:
+            if loop_channel_title(ch.name) is not None:
+                continue
             if (gkey := guide.channel_key(ch.tvg_id, ch.name)) is not None:
                 owners.setdefault(gkey, ch)
         self._owners = (key, owners)
@@ -401,7 +404,8 @@ class PlaylistCoordinator(DataUpdateCoordinator[Playlist]):
 
     def find_programs(self, text: str, ahead: float = 26 * 3600) -> list[tuple[Channel, dict[str, Any]]]:
         """Programs whose title has every word of `text` (on now or starting within `ahead`
-        seconds) on a visible channel, best first: on now, starting soonest, lowest number."""
+        seconds) on a visible channel other than a 24/7 one, best first: on now, starting
+        soonest, lowest number."""
         words = title_words(text)
         if self.guide is None or not words:
             return []

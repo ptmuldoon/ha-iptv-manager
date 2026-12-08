@@ -98,4 +98,10 @@ try:
     check(False, "broken XML accepted")
 except Exception:
     check(True, "")
+# 24/7 channels (reruns of one show) are skipped by the guide search, found by name instead
+L = epg.loop_channel_title
+check(L("24/7: Big Bang Theory") == "Big Bang Theory" and L("24/7 STAR WARS") == "STAR WARS", "24/7 prefix")
+check(L("US: 24/7 Seinfeld") == "Seinfeld" and L("## 24/7 SITCOMS") == "SITCOMS" and L("24/7-Friends") == "Friends", "24/7 after a country prefix or marks")
+check(L("CBS News 24/7") is None and L("US: CBS NEWS 24/7 HD") is None, "news channels ending in 24/7 aren't loops")
+check(L("247 Sports") is None and L("24/70 x") is None and L("ESPN") is None, "not 24/7")
 print(f"epg: {ok} checks passed")
