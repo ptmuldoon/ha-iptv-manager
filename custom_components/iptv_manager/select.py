@@ -90,6 +90,9 @@ class TVChannelSelect(TVEntity, SelectEntity):
             "favorites": [
                 {"name": ch.name, "number": ch.number} for ch in tv.favorite_channels()
             ],
+            # Channels in the selected category; the options stop at 500, so the card can
+            # say when the list is cut short.
+            "channels_in_group": len(tv.current_channels),
             **_programme_attributes(tv.programmes),
         }
 

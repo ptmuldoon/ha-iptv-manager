@@ -428,7 +428,7 @@ show_playlist_picker: true  # playlist dropdown when the player is in several pl
 hide_missing_apps: true     # hide app buttons for apps not installed on the device (ADB, Roku, Apple TV)
 ```
 
-**Category and channel dropdowns** sit under the number pad, above search. *Category* lists *All channels*, *★ Favorites* and the categories visible in the active playlist (the ones ticked in the playlist's category filter). Picking one sets the TV's *Channel group*, so the device page and next/previous follow it too. *Channel* lists that category's channels and tunes the one you pick. *All channels* lists only the first 500 channels (to keep Home Assistant's database small), so pick a category to see all of its channels. When the channel playing isn't in the list, the dropdown shows it as *Playing: …*.
+**Category and channel dropdowns** sit under the number pad, above search. *Category* lists *All channels*, *★ Favorites* and the categories visible in the active playlist (the ones ticked in the playlist's category filter). Picking one sets the TV's *Channel group*, so the device page and next/previous follow it too. *Channel* lists that category's channels and tunes the one you pick. A dropdown lists at most 500 channels (to keep Home Assistant's database small). For *All channels* or a category with more, it shows the first 500 and says how many there are, for example *Showing the first 500 of 2,000 channels in this category*; search, the number pad and favorites reach the rest. When the channel playing isn't in the list, the dropdown shows it as *Playing: …*.
 
 **Styles** (layout and colors modelled on each remote, without brand logos):
 
