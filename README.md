@@ -244,9 +244,11 @@ Each TV gets, on its own device page: an **IPTV channel** dropdown, a **Channel 
 
 ### Waking the TV (Wake-on-LAN)
 
+**Usually nothing to set up.** When the box is off but Home Assistant can still reach it (its media player shows *off*, not *unavailable*), IPTV Manager switches it on before tuning, opening an app or pressing power on the remote card, the same as the power button on its remote. Most boxes then switch the TV on and to the right input over HDMI-CEC (*Anynet+* on Samsung, *SimpLink* on LG, *Bravia Sync* on Sony); if pressing power on the box's own remote turns your TV on, this works too.
+
 Two optional TV settings (the TV's ✎ → *Settings*, on the *Volume and channel changes* page), both off unless you set them:
 
-- **Wake-on-LAN MAC address:** when the box is off, or Home Assistant can't reach it (deep sleep, ADB disconnected), IPTV Manager sends a Wake-on-LAN packet before tuning, opening an app or pressing power on the remote card. If Home Assistant had lost the box, it waits up to 30 seconds for it to come back, then carries on. The form shows the MAC Home Assistant already knows for the box, so you can copy it. Many Android TV boxes only wake over **Ethernet**, not Wi-Fi. Check that Wake-on-LAN (or *Network standby*) is allowed in the box's settings, if it has the option.
+- **Wake-on-LAN MAC address:** for a box that drops off the network when asleep. When Home Assistant can't reach the box (deep sleep, ADB disconnected), or its integration can't switch it on, IPTV Manager sends a Wake-on-LAN packet first, waits up to 30 seconds for the box to come back, then switches it on. The form shows the MAC Home Assistant already knows for the box, so you can copy it. Many Android TV boxes only wake over **Ethernet**, not Wi-Fi. Check that Wake-on-LAN (or *Network standby*) is allowed in the box's settings, if it has the option.
 - **Also switch on the volume device:** before tuning, the volume device (your TV or soundbar, chosen on the same page) is switched on if it's off. IPTV Manager uses its own *turn on* when its integration supports that, and otherwise sends Wake-on-LAN to the MAC Home Assistant knows for it (Samsung and LG TVs, for example). Use this when the TV doesn't come on with the box over HDMI-CEC.
 
 The packet is sent by IPTV Manager itself, as a broadcast on your Home Assistant's network, so Home Assistant's own *Wake on LAN* integration isn't needed. It doesn't cross VLANs or subnets. Power **off** isn't changed: the power key still sends the box's own power key.

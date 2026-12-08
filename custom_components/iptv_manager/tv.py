@@ -56,6 +56,7 @@ _LOGGER = logging.getLogger(__name__)
 
 ASLEEP = ("off", "standby", "unavailable", "unknown")
 WAKE_WAIT = 30  # seconds to wait for a box woken by Wake-on-LAN to come back
+TURN_ON_WAIT = 8  # seconds to wait for a box sent turn_on to report it's on
 
 
 class TVStateStore:
@@ -489,30 +490,48 @@ class TV:
         await self._async_fire_changed(channel, previous, SOURCE_APP, None)
 
     # ------------------------------------------------------------------- wake
-    async def async_wake(self, power_on: bool = False) -> bool:
-        """Wake the TV before using it: the volume device (TV / soundbar) if set, then the
-        box by Wake-on-LAN if it's asleep. Returns True if the box was asleep.
+    async def async_wake(self) -> bool:
+        """Wake the TV before using it. Returns True if a wake was sent to the box.
 
-        power_on also sends turn_on to the box (the power key); tuning doesn't need it,
-        because opening the IPTV app already turns the box on.
+        The volume device (TV / soundbar) first, if that option is on. Then the box when
+        it's asleep: turn_on when Home Assistant still reaches it (off / standby), which is
+        the power key, and the box then switches the TV on over HDMI-CEC; Wake-on-LAN (if a
+        MAC is set) when it's unreachable or can't be turned on, then turn_on once it's back.
         """
         if self.wakes_volume_device:
             await self._async_wake_volume_device()
         if not self.is_asleep:
             return False
-        state = self.hass.states.get(self.player)
-        if (mac := self.wake_mac) is not None:
+        woke = False
+        if not self._can_turn_on() and (mac := self.wake_mac) is not None:
             await async_wake_on_lan(self.hass, mac)
+            woke = True
+            state = self.hass.states.get(self.player)
             if state is None or state.state in ("unavailable", "unknown"):
                 # Home Assistant lost the box: wait for its integration to reconnect.
                 await self._async_wait_until_reachable()
-        if power_on:
+        if self._can_turn_on():
+            await self.hass.services.async_call(
+                "media_player", "turn_on", {"entity_id": self.player}, blocking=True
+            )
+            woke = True
+            await self._async_wait_until_awake()
+        return woke
+
+    def _can_turn_on(self) -> bool:
+        """The box is reachable but off / in standby, and its player can turn it on."""
+        state = self.hass.states.get(self.player)
+        if state is None or state.state not in ("off", "standby"):
+            return False
+        return bool(int(state.attributes.get("supported_features", 0)) & MediaPlayerEntityFeature.TURN_ON)
+
+    async def _async_wait_until_awake(self) -> None:
+        """Give the box a few seconds to report it's on, so the app opens on a lit screen."""
+        for _ in range(TURN_ON_WAIT):
             state = self.hass.states.get(self.player)
-            if state is not None and state.state in ("off", "standby"):
-                await self.hass.services.async_call(
-                    "media_player", "turn_on", {"entity_id": self.player}, blocking=True
-                )
-        return True
+            if state is not None and state.state not in ASLEEP:
+                return
+            await asyncio.sleep(1)
 
     async def _async_wait_until_reachable(self) -> None:
         for _ in range(WAKE_WAIT):
