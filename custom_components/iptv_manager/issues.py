@@ -28,6 +28,28 @@ def _expiring_issue(playlist_id: str) -> str:
     return f"expiring_{playlist_id}"
 
 
+def _epg_issue(playlist_id: str) -> str:
+    return f"epg_{playlist_id}"
+
+
+@callback
+def async_update_epg_issue(hass: HomeAssistant, playlist: PlaylistCoordinator, reason: str | None) -> None:
+    """Warn when an M3U playlist's programme guide can't be loaded (None clears it)."""
+    if reason is None:
+        ir.async_delete_issue(hass, DOMAIN, _epg_issue(playlist.playlist_id))
+        return
+    ir.async_create_issue(
+        hass,
+        DOMAIN,
+        _epg_issue(playlist.playlist_id),
+        is_fixable=False,
+        is_persistent=False,
+        severity=ir.IssueSeverity.WARNING,
+        translation_key="epg_failed",
+        translation_placeholders={"playlist": playlist.title, "reason": reason},
+    )
+
+
 @callback
 def async_update_issues(hass: HomeAssistant, playlist: PlaylistCoordinator) -> None:
     """Raise or clear this playlist's Repairs issues after a refresh."""

@@ -273,8 +273,9 @@ remove_favorite:
 get_programs:
   name: Get programs
   description: >-
-    What's on a channel now and next, from the provider's program guide (Xtream
-    playlists). Returns the programs as a response, for scripts and automations.
+    What's on a channel now and next, from the program guide (Xtream playlists, or
+    M3U playlists with a guide). Returns the programs as a response, for scripts and
+    automations.
   fields:
     channel:
       name: Channel

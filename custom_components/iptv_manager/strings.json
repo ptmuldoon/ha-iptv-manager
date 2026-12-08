@@ -14,10 +14,12 @@
         "data": {
           "name": "Name",
           "url": "Playlist URL",
+          "epg_url": "Programme guide URL (optional)",
           "user_agent": "App identity (User-Agent)"
         },
         "data_description": {
           "url": "Link to the .m3u / .m3u8 file from your provider (often a get.php link ending in type=m3u_plus)",
+          "epg_url": "XMLTV guide (.xml or .xml.gz) for what's on now and next. Leave empty to use the guide the playlist names itself (url-tvg), if it has one. Several links: separate them with commas.",
           "user_agent": "Some providers only answer IPTV apps. Keep IPTVSmartersPlayer unless your provider needs another (e.g. okhttp/4.12.0 or TiviMate/5.1.6)."
         }
       },
@@ -130,6 +132,7 @@
       "cannot_connect": "Could not reach the server or download the playlist ({reason}).",
       "invalid_auth": "The provider rejected the login, or the account is not active ({reason}).",
       "invalid_playlist": "That URL did not return an M3U playlist ({reason}).",
+      "invalid_epg": "That programme guide link didn't work ({reason}). Check it, or leave the field empty.",
       "unknown": "Unexpected error, see the Home Assistant log.",
       "password_required": "Enter the password for this server and username.",
       "already_configured": "This playlist is already set up.",
@@ -161,10 +164,12 @@
           "data": {
             "name": "Name",
             "url": "Playlist URL",
+            "epg_url": "Programme guide URL (optional)",
             "user_agent": "App identity (User-Agent)"
           },
           "data_description": {
             "url": "Link to the .m3u / .m3u8 file from your provider (often a get.php link ending in type=m3u_plus)",
+            "epg_url": "XMLTV guide (.xml or .xml.gz) for what's on now and next. Leave empty to use the guide the playlist names itself (url-tvg), if it has one. Several links: separate them with commas.",
             "user_agent": "Some providers only answer IPTV apps. Keep IPTVSmartersPlayer unless your provider needs another (e.g. okhttp/4.12.0 or TiviMate/5.1.6)."
           }
         },
@@ -234,10 +239,12 @@
         "reconfigure_m3u": {
           "title": "M3U playlist",
           "data": {
-            "url": "Playlist URL"
+            "url": "Playlist URL",
+            "epg_url": "Programme guide URL (optional)"
           },
           "data_description": {
-            "url": "Link to the .m3u / .m3u8 file from your provider (often a get.php link ending in type=m3u_plus)"
+            "url": "Link to the .m3u / .m3u8 file from your provider (often a get.php link ending in type=m3u_plus)",
+            "epg_url": "XMLTV guide (.xml or .xml.gz) for what's on now and next. Leave empty to use the guide the playlist names itself (url-tvg), if it has one. Several links: separate them with commas."
           }
         },
         "reconfigure_xtream": {
@@ -259,6 +266,7 @@
         "cannot_connect": "Could not reach the server or download the playlist ({reason}).",
         "invalid_auth": "The provider rejected the login, or the account is not active ({reason}).",
         "invalid_playlist": "That URL did not return an M3U playlist ({reason}).",
+        "invalid_epg": "That programme guide link didn't work ({reason}). Check it, or leave the field empty.",
         "unknown": "Unexpected error, see the Home Assistant log.",
         "password_required": "Enter the password for this server and username.",
         "already_configured": "This playlist is already set up.",
@@ -461,7 +469,8 @@
         "error": {
           "cannot_connect": "Could not reach the server or download the playlist ({reason}).",
           "invalid_auth": "The provider rejected the login, or the account is not active ({reason}).",
-          "invalid_playlist": "That URL did not return an M3U playlist ({reason})."
+          "invalid_playlist": "That URL did not return an M3U playlist ({reason}).",
+          "invalid_epg": "That programme guide link didn't work ({reason}). Check it, or leave the field empty."
         },
         "abort": {
           "playlist_gone": "This playlist no longer exists."
@@ -491,12 +500,17 @@
         "error": {
           "cannot_connect": "Could not reach the server or download the playlist ({reason}).",
           "invalid_auth": "The provider rejected the login, or the account is not active ({reason}).",
-          "invalid_playlist": "That URL did not return an M3U playlist ({reason})."
+          "invalid_playlist": "That URL did not return an M3U playlist ({reason}).",
+          "invalid_epg": "That programme guide link didn't work ({reason}). Check it, or leave the field empty."
         },
         "abort": {
           "playlist_gone": "This playlist no longer exists."
         }
       }
+    },
+    "epg_failed": {
+      "title": "IPTV playlist {playlist}: programme guide not loaded",
+      "description": "The programme guide for **{playlist}** couldn't be loaded ({reason}). Channels still work; only what's on now and next is missing. Check the guide link in the playlist's ✎ → M3U on the IPTV Manager page. IPTV Manager tries again every hour."
     },
     "account_expiring": {
       "title": "IPTV playlist {playlist}: subscription ends soon",

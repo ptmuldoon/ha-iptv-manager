@@ -132,6 +132,13 @@ class TV:
         if channel is not None and self.active is not None and self.active.has_epg:
             self.hass.async_create_task(self._async_load_programmes(channel))
 
+    @callback
+    def async_reload_programmes(self) -> None:
+        """The playlist's guide changed: load what's on now again."""
+        channel = self._now_playing
+        if channel is not None and self.active is not None and self.active.has_epg:
+            self.hass.async_create_task(self._async_load_programmes(channel))
+
     async def _async_load_programmes(self, channel: Channel) -> None:
         active = self.active
         if active is None:
