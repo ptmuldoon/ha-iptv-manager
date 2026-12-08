@@ -425,7 +425,7 @@ hide_missing_apps: true     # hide app buttons for apps not installed on the dev
 | Style | Buttons |
 |---|---|
 | `onn` (onn 4K / Google TV) | Power, input, assistant, settings, D-pad, back/home/guide, VOL and CH rockers, mute, app buttons |
-| `onn_pro` (onn 4K Pro, backlit remote) | Power, star, voice, settings, D-pad, back/home/guide, a large blue button where the remote's *Free TV* button is, VOL and CH rockers, mute, YouTube / Netflix / Disney+ / Paramount+. The keys glow like the backlit remote. |
+| `onn_pro` (onn 4K Pro) | Matched to the real remote: slate-blue body, power and star, profile / white mic key / settings, a white D-pad ring, back / white Home key / TV (guide), the blue *Free TV* pill (opens the IPTV app), +/− and channel rockers with a small mute key between, and white YouTube / Netflix / Disney+ / Paramount+ pills. The profile key sends `PROFILE_SWITCH` (Google TV profiles). |
 | `firetv` (Fire TV Stick) | Voice, power, D-pad, back/home/menu, rewind/play/fast-forward, VOL and CH rockers, mute, guide, settings, app buttons |
 | `streamer` (Google TV Streamer) | Light "porcelain" remote: D-pad, back/home, assistant, mute, VOL and CH rockers, favorite (star), app buttons, input, power |
 | `appletv` (Apple TV 4K) | Silver Siri Remote: power top right, black clickpad (no OK label), Back (‹) and TV keys, Play/Pause above Mute beside a tall volume pill, app buttons. Picked by `auto` for players whose device mentions Apple. Keys and apps work on Apple TV players too (untested; see *Apple TV* above) |
