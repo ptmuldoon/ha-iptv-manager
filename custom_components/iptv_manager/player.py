@@ -479,6 +479,15 @@ async def _play_media(
     )
 
 
+async def async_claim_input(hass: HomeAssistant, entity_id: str) -> bool:
+    """Ask an Android box (ADB) to send HDMI-CEC One Touch Play, so the TV switches to its
+    input. Returns False for players that can't (no ADB shell)."""
+    if player_platform(hass, entity_id) != "androidtv":
+        return False
+    await _adb(hass, entity_id, "cmd hdmi_control onetouchplay")
+    return True
+
+
 async def _adb(hass: HomeAssistant, entity_id: str, command: str) -> None:
     await hass.services.async_call(
         "androidtv",

@@ -50,13 +50,24 @@ from .coordinator import IPTVData, PlaylistCoordinator, channel_label
 from .discovery import app_display_name, get_app
 from .models import Channel
 from .limits import async_check, channel_blocked
-from .player import async_play_on_player, async_wake_on_lan, device_mac, normalize_mac
+from .player import (
+    async_claim_input,
+    async_play_on_player,
+    async_wake_on_lan,
+    device_mac,
+    normalize_mac,
+    player_platform,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
 ASLEEP = ("off", "standby", "unavailable", "unknown")
 WAKE_WAIT = 30  # seconds to wait for a box woken by Wake-on-LAN to come back
 TURN_ON_WAIT = 8  # seconds to wait for a box sent turn_on to report it's on
+# After a wake, the box's input is claimed again once the TV is up (see _async_reclaim_input).
+INPUT_TV_WAIT = 20  # seconds to wait for the volume device (the TV) to report it's on
+INPUT_NO_TV_WAIT = 10  # seconds to wait instead when there's no volume device to watch
+INPUT_SETTLE = 3  # then this long for the TV to finish starting up
 
 
 class TVStateStore:
@@ -106,6 +117,7 @@ class TV:
         self._channel_seconds = 0.0
         self._watch_unsubs: list[CALLBACK_TYPE] = []
         self.app_watch = AppChannelWatcher(self)
+        self._reclaim_task: asyncio.Task | None = None
 
     @callback
     def _cancel_programme_timer(self) -> None:
@@ -118,6 +130,9 @@ class TV:
         """Stop timers and tracking (on unload), saving the watch time."""
         self._cancel_programme_timer()
         self._account_watch_time()
+        if self._reclaim_task is not None:
+            self._reclaim_task.cancel()
+            self._reclaim_task = None
         for unsub in self._watch_unsubs:
             unsub()
         self._watch_unsubs.clear()
@@ -508,6 +523,7 @@ class TV:
         it's asleep: turn_on when Home Assistant still reaches it (off / standby), which is
         the power key, and the box then switches the TV on over HDMI-CEC; Wake-on-LAN (if a
         MAC is set) when it's unreachable or can't be turned on, then turn_on once it's back.
+        After a wake, the box claims the TV's input again once the TV is up.
         """
         if self.wakes_volume_device:
             await self._async_wake_volume_device()
@@ -527,7 +543,41 @@ class TV:
             )
             woke = True
             await self._async_wait_until_awake()
+        if woke:
+            self._schedule_reclaim_input()
         return woke
+
+    @callback
+    def _schedule_reclaim_input(self) -> None:
+        """Have the box send HDMI-CEC One Touch Play again once the TV is up (ADB boxes only).
+
+        The box announces itself as the TV's input when it wakes, but a TV that's still
+        starting can miss that and come up on another input. One at a time: several tunes
+        in a row wake the box once.
+        """
+        if player_platform(self.hass, self.player) != "androidtv":
+            return
+        if self._reclaim_task is not None and not self._reclaim_task.done():
+            return
+        self._reclaim_task = self.hass.async_create_background_task(
+            self._async_reclaim_input(), f"iptv_manager reclaim input {self.name}"
+        )
+
+    async def _async_reclaim_input(self) -> None:
+        tv = self.volume_player
+        if tv is None:
+            await asyncio.sleep(INPUT_NO_TV_WAIT)
+        else:
+            for _ in range(INPUT_TV_WAIT):
+                state = self.hass.states.get(tv)
+                if state is not None and state.state not in ASLEEP:
+                    break
+                await asyncio.sleep(1)
+        await asyncio.sleep(INPUT_SETTLE)
+        try:
+            await async_claim_input(self.hass, self.player)
+        except HomeAssistantError as err:
+            _LOGGER.warning("%s: couldn't switch the TV to the box's input: %s", self.name, err)
 
     def _can_turn_on(self) -> bool:
         """The box is reachable but off / in standby, and its player can turn it on."""
