@@ -244,7 +244,7 @@ Each TV gets, on its own device page: an **IPTV channel** dropdown, a **Channel 
 
 ### Waking the TV (Wake-on-LAN)
 
-**Usually nothing to set up.** When the box is off but Home Assistant can still reach it (its media player shows *off*, not *unavailable*), IPTV Manager switches it on before tuning, opening an app or pressing power on the remote card, the same as the power button on its remote. Most boxes then switch the TV on and to the right input over HDMI-CEC (*Anynet+* on Samsung, *SimpLink* on LG, *Bravia Sync* on Sony); if pressing power on the box's own remote turns your TV on, this works too.
+**Usually nothing to set up.** When the box is off but Home Assistant can still reach it (its media player shows *off*, not *unavailable*), IPTV Manager switches it on before tuning, opening an app or pressing power on the remote card, the same as the power button on its remote. Most boxes then switch the TV on and to the right input over HDMI-CEC (*Anynet+* on Samsung, *SimpLink* on LG, *Bravia Sync* on Sony); if pressing power on the box's own remote turns your TV on, this works too. A TV that's still starting up can miss the box's "switch to me" message and come up on another input, so with the **Android TV (ADB)** integration IPTV Manager has the box send it again (HDMI-CEC *One Touch Play*) once the TV is on: a few seconds after the volume device reports it's on, or 10 seconds after the wake when there's no volume device.
 
 Two optional TV settings (the TV's ✎ → *Settings*, on the *Volume and channel changes* page), both off unless you set them:
 

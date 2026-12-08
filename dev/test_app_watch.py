@@ -157,13 +157,14 @@ import ast, textwrap
 tv_src = pathlib.Path(PKG, "tv.py").read_text()
 tree = ast.parse(tv_src)
 tv_cls = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "TV")
-wanted = {"async_wake", "_can_turn_on", "_async_wait_until_awake", "_async_wait_until_reachable"}
+wanted = {"async_wake", "_can_turn_on", "_async_wait_until_awake", "_async_wait_until_reachable", "_async_reclaim_input"}
 methods = "\n".join(ast.get_source_segment(tv_src, f) for f in tv_cls.body if getattr(f, "name", None) in wanted)
 calls = []
 class St:
     def __init__(s, state, features=128): s.state = state; s.attributes = {"supported_features": features}
 class FakeTV:
-    name = "TV"; player = "media_player.adb"; wakes_volume_device = False
+    name = "TV"; player = "media_player.adb"; wakes_volume_device = False; volume_player = None
+    def _schedule_reclaim_input(s): calls.append("reclaim")
     def __init__(s, state, mac=None, after_wol="off"):
         s.st = state; s.wake_mac = mac; s.after_wol = after_wol
         s.hass = types.SimpleNamespace(states=types.SimpleNamespace(get=lambda e: s.st),
@@ -177,23 +178,42 @@ async def fake_wol(hass, mac):
 async def no_sleep(_): pass
 g = {"MediaPlayerEntityFeature": types.SimpleNamespace(TURN_ON=128), "async_wake_on_lan": fake_wol,
      "asyncio": types.SimpleNamespace(sleep=no_sleep), "ASLEEP": ("off", "standby", "unavailable", "unknown"),
-     "TURN_ON_WAIT": 3, "WAKE_WAIT": 3, "_LOGGER": types.SimpleNamespace(warning=lambda *a: None)}
+     "TURN_ON_WAIT": 3, "WAKE_WAIT": 3, "_LOGGER": types.SimpleNamespace(warning=lambda *a: None),
+     "INPUT_TV_WAIT": 3, "INPUT_NO_TV_WAIT": 1, "INPUT_SETTLE": 1, "HomeAssistantError": HAErr}
 exec("class Wake:\n" + textwrap.indent(methods, "    ").replace("\n    \n", "\n\n"), g)
 for k, v in vars(g["Wake"]).items():
     if not k.startswith("__"): setattr(FakeTV, k, v)
 async def wake_cases():
     calls.clear(); t = FakeTV(St("off"), mac="b0:b3:69:33:b8:eb")
-    check(await t.async_wake() and calls == ["turn_on"], f"off box: turn_on, no WOL {calls}")
+    check(await t.async_wake() and calls == ["turn_on", "reclaim"], f"off box: turn_on, no WOL, then reclaim the input {calls}")
     calls.clear(); t = FakeTV(St("on"), mac="b0:b3:69:33:b8:eb")
     check(not await t.async_wake() and calls == [], "awake box: nothing")
     calls.clear(); t = FakeTV(St("unavailable"), mac="b0:b3:69:33:b8:eb")
     async def wol_back(hass, mac): calls.append("wol"); t.st = St("off")
     g["async_wake_on_lan"] = wol_back
-    check(await t.async_wake() and calls == ["wol", "turn_on"], f"unreachable: WOL, then turn_on {calls}")
+    check(await t.async_wake() and calls == ["wol", "turn_on", "reclaim"], f"unreachable: WOL, then turn_on {calls}")
     g["async_wake_on_lan"] = fake_wol
     calls.clear(); t = FakeTV(St("off", features=0), mac="b0:b3:69:33:b8:eb")
-    check(await t.async_wake() and calls == ["wol"], f"no turn_on support: WOL {calls}")
+    check(await t.async_wake() and calls == ["wol", "reclaim"], f"no turn_on support: WOL {calls}")
     calls.clear(); t = FakeTV(St("unavailable"))
     check(not await t.async_wake() and calls == [], "unreachable, no MAC: nothing to send")
 asyncio.run(wake_cases())
+# After a wake: wait for the TV (volume device) to be on, then One Touch Play from the box.
+async def fake_claim(hass, entity_id): calls.append(("claim", entity_id))
+g["async_claim_input"] = fake_claim
+async def reclaim_cases():
+    calls.clear(); t = FakeTV(St("on")); t.volume_player = "media_player.samsung"
+    tv_states = iter([St("off"), St("on")])
+    t.hass.states.get = lambda e: next(tv_states)
+    await t._async_reclaim_input()
+    check(calls == [("claim", "media_player.adb")], f"TV on: claim the box's input {calls}")
+    calls.clear(); t = FakeTV(St("on")); t.hass.states.get = lambda e: St("off")
+    t.volume_player = "media_player.samsung"
+    await t._async_reclaim_input()
+    check(calls == [("claim", "media_player.adb")], f"TV never reports on: claim anyway {calls}")
+    async def failing(hass, entity_id): raise HAErr("adb down")
+    g["async_claim_input"] = failing
+    await t._async_reclaim_input()  # logs, doesn't raise
+    check(True, "claim failure is only logged")
+asyncio.run(reclaim_cases())
 print(f"app_watch: {ok} checks passed")
