@@ -38,6 +38,7 @@ class IPTVRefreshButton(PlaylistEntity, ButtonEntity):
 
     async def async_press(self) -> None:
         await self.coordinator.async_request_refresh()
+        await self.coordinator.async_request_guide_refresh()
 
 
 class TVStepButton(TVEntity, ButtonEntity):

@@ -115,6 +115,7 @@ Add the integration once (*Add integration → IPTV Manager*). It asks for your 
 1. Choose **M3U playlist URL** or **Xtream Codes login** and give the playlist a name. The login or URL is checked before saving.
 2. **Playlist settings**:
    - **Update the playlist every**: hours between downloads (default 24)
+   - **Update the programme guide every** (M3U playlists only): hours between guide downloads (default 12; see [Programme guide for M3U playlists](#programme-guide-for-m3u-playlists))
    - **Live TV only**: skip `/movie/` and `/series/` entries (M3U only; Xtream always loads live streams)
    - **App identity (User-Agent)**: what the plugin calls itself when it talks to the provider (default `IPTVSmartersPlayer`, also on the first page). Many providers only answer IPTV apps; others get a redirect or a web page. If a login you know is good is refused, try another, e.g. `okhttp/4.12.0` or `TiviMate/5.1.6`.
 3. **Channel filter**: which channels show up in the channel dropdowns, the card's search, next/previous, `play_channel` by name and the media browser. The filter belongs to the playlist, so every TV using it sees the same categories.
@@ -136,7 +137,7 @@ Xtream playlists get what's on now and next from the provider automatically. An 
 - **Your own:** enter it in **Programme guide URL (optional)** when adding the playlist, or later under the playlist's ✎ → *M3U playlist URL*. Several guides can be separated with commas; the first one wins for a channel that's in more than one. The link is checked when you save.
 
 How it works:
-- The guide is downloaded in the background after the playlist loads, then every 12 hours (it keeps about 30 hours of programmes). After a failure it tries again every hour, and a *programme guide not loaded* warning shows in **Settings → Repairs** until it works. Channels keep working either way.
+- The guide is downloaded in the background after the playlist loads, then on its own schedule: **Update the programme guide every** in the playlist's settings (default 12 hours, 1 to 168). It keeps programmes until the next download plus 18 hours (at least 30 hours), so a longer interval stores more. **Refresh playlist** (button or `refresh_playlist`) downloads the guide too. After a failure it tries again every hour, and a *programme guide not loaded* warning shows in **Settings → Repairs** until it works. Channels keep working either way.
 - Channels are matched to the guide by their `tvg-id` first, then by name (also ignoring a country prefix like `US:`, quality tags like `HD` or `720p`, and text in brackets). Channels the guide doesn't cover simply show no programme info. How many matched is shown in the diagnostics download (the IPTV Manager page → ⋮ → *Download diagnostics*, under *programme_guide*).
 - Large guides are fine: the file is read as it downloads and only the playlist's channels for the next day or so are kept, so a guide of hundreds of MB doesn't need that much memory. Expect a 5 MB guide to take a few seconds.
 - Like the playlist link, the guide link often contains your login. It's never written to the log, and diagnostics leave it out.

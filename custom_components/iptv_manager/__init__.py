@@ -8,7 +8,9 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import logging
+import os
 from pathlib import Path
+import re
 from types import MappingProxyType
 from typing import Any
 
@@ -123,6 +125,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: IPTVConfigEntry) -> bool
 
     _async_remove_stale_devices(hass, entry, data)
     async_remove_stale_issues(hass, set(data.playlists))
+    await _async_remove_stale_caches(hass, entry)
     for other in hass.config_entries.async_entries(DOMAIN):
         if other.data.get(CONF_ABSORBED) == entry.entry_id:
             hass.async_create_task(hass.config_entries.async_remove(other.entry_id))
@@ -153,6 +156,34 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
 async def _async_reload(hass: HomeAssistant, entry: IPTVConfigEntry) -> None:
     """Reload when a playlist or TV is added, changed or removed."""
     await hass.config_entries.async_reload(entry.entry_id)
+
+
+# Cache files of a playlist: iptv_manager.<id> (channels) and iptv_manager.<id>_epg (guide).
+_CACHE_FILE_RE = re.compile(rf"^{re.escape(DOMAIN)}\.([0-9A-Za-z]{{20,40}})(_epg)?$")
+
+
+async def _async_remove_stale_caches(hass: HomeAssistant, entry: IPTVConfigEntry) -> None:
+    """Delete the cache files of playlists that no longer exist (removed with their ✎ → Delete).
+
+    Only names shaped like a playlist cache are touched, and never one that belongs to a
+    playlist or to a config entry (pre-1.0 caches are keyed by entry id until merged).
+    """
+    keep = {s.subentry_id for s in entry.subentries.values() if s.subentry_type == SUBENTRY_PLAYLIST}
+    keep |= {e.entry_id for e in hass.config_entries.async_entries(DOMAIN)}
+    folder = hass.config.path(".storage")
+
+    def _names() -> list[str]:
+        try:
+            return os.listdir(folder)
+        except OSError:
+            return []
+
+    for name in await hass.async_add_executor_job(_names):
+        if (match := _CACHE_FILE_RE.match(name)) is None or match.group(1) in keep:
+            continue
+        key = epg_store_key(match.group(1)) if match.group(2) else store_key(match.group(1))
+        await Store(hass, STORAGE_VERSION, key).async_remove()
+        _LOGGER.info("Removed the cache of a deleted playlist (%s)", name)
 
 
 def _async_remove_stale_devices(hass: HomeAssistant, entry: ConfigEntry, data: IPTVData) -> None:
