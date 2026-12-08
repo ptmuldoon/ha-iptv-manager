@@ -41,6 +41,19 @@ def loose_name(name: str) -> str:
     return _NAME_JUNK_RE.sub("", _QUALITY_RE.sub(" ", text))
 
 
+# A 24/7 channel loops one show or film series ("24/7: Big Bang Theory", "US: 24/7 Seinfeld").
+# Its guide repeats episode titles ("Monday Night Football" is a How I Met Your Mother
+# episode), so the guide search skips it; it's found by its name instead.
+_LOOP_RE = re.compile(r"^[\s#]*(?:[a-z]{2,6}\s*[:|]\s*)?24\s*/\s*7(?![0-9a-z])\s*[:|-]?\s*", re.IGNORECASE)
+
+
+def loop_channel_title(name: str) -> str | None:
+    """The show of a 24/7 channel ("24/7: Big Bang Theory" -> "Big Bang Theory"), else None.
+    News channels named "CBS News 24/7" aren't 24/7 loops."""
+    m = _LOOP_RE.match(name)
+    return name[m.end():] if m else None
+
+
 _WORD_RE = re.compile(r"[0-9a-z]+")
 
 

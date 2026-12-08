@@ -32,7 +32,7 @@ except ImportError:  # older versions
     import voluptuous as _schema
 
 from .const import CONF_ABSORBED, DOMAIN, SOURCE_VOICE
-from .epg import loose_name, norm_name
+from .epg import loop_channel_title, loose_name, norm_name, title_matches, title_words
 from .models import search_channels
 from .voice_text import Voice, speakable
 
@@ -148,6 +148,23 @@ def _exact_channel(playlist, text: str):
     return by_loose
 
 
+def _loop_channel(playlist, text: str):
+    """A visible 24/7 channel whose show has every word of the request ("star wars" ->
+    "24/7: Star Wars Saga"), the closest name first. The guide search skips 24/7 channels,
+    so they're found here by name."""
+    wanted = title_words(text)
+    if not wanted:
+        return None
+    best = None
+    for ch in playlist.channels_in_group(None):
+        if (show := loop_channel_title(ch.name)) is None or not title_matches(wanted, show):
+            continue
+        rank = (len(title_words(show)), ch.number or 0)
+        if best is None or rank < best[0]:
+            best = (rank, ch)
+    return best[1] if best else None
+
+
 def _when(voice: Voice, timestamp: float) -> tuple[str, str | None]:
     """(local time, day name or None when it's today) for a reply."""
     local = dt_util.as_local(dt_util.utc_from_timestamp(timestamp))
@@ -261,8 +278,9 @@ class PlayChannelIntent(intent.IntentHandler):
         if playlist is None or playlist.data is None:
             raise intent.IntentHandleError(voice.say("no_playlist_loaded", tv=tv.name))
 
-        # 1. a number, 2. a channel named exactly that, 3. the program guide ("the Sabres
-        # game"), 4. the channel name search.
+        # 1. a number, 2. a channel named exactly that, 3. a 24/7 channel of that show ("Big
+        # Bang Theory"), 4. the program guide ("the Sabres game", 24/7 channels skipped),
+        # 5. the channel name search.
         response = intent_obj.create_response()
         speech: str | None = None
         words = _request_words(query, voice)
@@ -270,7 +288,7 @@ class PlayChannelIntent(intent.IntentHandler):
         if query.isdigit():
             channel = playlist.find_channel(query)
         elif words:
-            channel = _exact_channel(playlist, " ".join(words))
+            channel = _exact_channel(playlist, " ".join(words)) or _loop_channel(playlist, " ".join(words))
             if channel is None and (hits := playlist.find_programs(" ".join(words))):
                 channel, program = hits[0]
                 title = speakable(program["title"])
@@ -489,7 +507,12 @@ class FindProgramIntent(intent.IntentHandler):
         response = intent_obj.create_response()
         response.response_type = intent.IntentResponseType.QUERY_ANSWER
         if not hits:
-            response.async_set_speech(voice.say("program_not_found", title=spoken))
+            # Not in the guide, but maybe a 24/7 channel shows it ("Big Bang Theory").
+            loop = next((ch for p in playlists if (ch := _loop_channel(p, spoken)) is not None), None)
+            if loop is not None:
+                response.async_set_speech(voice.say("program_channel", channel=speakable(loop.name)))
+            else:
+                response.async_set_speech(voice.say("program_not_found", title=spoken))
             return response
 
         # A team or event channel's guide often just repeats its name ("US: BUFFALO SABRES"):
