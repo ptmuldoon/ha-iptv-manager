@@ -39,6 +39,9 @@ check(en.say("guide_later", title="NHL Hockey", time="7:00 PM", channel="MSG") =
 check(en.say("guide_later_day", title="X", day="Tuesday", time="7:00 PM", channel="MSG") == "X starts Tuesday at 7:00 PM on MSG", "guide later day")
 check({"game", "match"} <= en.words("event_words") and en.text("day_format") == "%A", "event words, day format")
 
+check({"twenty four seven", "twenty-four seven"} <= en.words("loop_words"), "spoken 24/7")
+check(en.say("loop_channel", channel="24/7: Seinfeld") == "That's on 24/7: Seinfeld", "24/7 answer")
+
 # Spoken text: no superscript tags or emoji, tidy colons
 check(vt.speakable("NFL Football : Dallas at Seattle \u1d38\u1da6\u1d5b\u1d49") == "NFL Football: Dallas at Seattle", "superscript Live tag")
 check(vt.speakable("USA | Sports \u26bd") == "USA | Sports" and vt.speakable("US: ESPN FHD") == "US: ESPN FHD", "emoji / plain text")
