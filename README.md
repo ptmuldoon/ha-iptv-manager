@@ -227,12 +227,13 @@ Roku notes:
 
 1. **Media player**: the players found in Home Assistant and how each would be controlled. Players that are already a TV aren't offered again.
 2. **IPTV app** (Android TV players only): apps found on the player are listed first; likely IPTV apps are marked ✓.
-   - *Android TV / Fire TV (ADB)* players list every app you've installed (`pm list packages -3`). Likely IPTV apps (TiviMate, TiviLok, TiviDeck, Nobuffr and other names containing words like *tivi*, *iptv* or *ott*) are marked ✓ and listed first.
+   - *Android TV / Fire TV (ADB)* players list every app you've installed (`pm list packages -3`). Likely IPTV apps (TiviMate, TiviLok, TiviDeck, Nobuffr and other names with a word starting *tivi*, *ott*, *xtream* and the like, or containing *iptv*) are marked ✓ and listed first. Big streaming apps (Paramount+ is `com.cbs.ott`, say) aren't.
    - *Android TV Remote* players (common on Google TV devices such as the onn 4K or Chromecast with Google TV) can't list installed apps, only the one that's open. Open your IPTV app on the TV, tick **Search again**, and submit.
    - If a search fails (ADB not connected, TV off, on the home screen), the step says why.
    - You can type any Android package name if your app isn't listed. To find an app's package name, open the app, then look at the player's `app_id` attribute in *Developer tools → States*.
    - **Name shown on the remote**: the label for the IPTV button on the remote card, e.g. `TvLok` for `com.tvlok.app`. Leave it empty to use the TV's name for the app, a known name, or a name made from the package.
    - **Wait after launching the app**: how long to give the app to start before sending the channel (default 6 s).
+   - **Switching apps later:** on Android players the TV also gets an **IPTV app** select (`select.<tv>_iptv_app`) with the IPTV apps installed on the box. Picking one there is the same as changing the app here: the play method goes back to `auto`, everything else stays, and IPTV Manager reloads. Use it on dashboards or in automations. Only TvLok's channel changes are followed (see the select's `apps` attribute, `follows_channel`).
 3. **Volume and channel changes**:
    - **Volume device**: another media player, like the TV or soundbar, that gets the volume up, volume down and mute keys. Use this when the streaming box can't change the volume itself (for example an onn box on a TV whose volume is controlled by IR). Leave it empty to send volume keys to the player.
    - **How to change the channel**: `auto` is right for most setups.
@@ -330,6 +331,7 @@ A package you type yourself is tuned by channel number.
 | `select.<tv>_iptv_channel` | Pick a channel from the active playlist to tune the TV. Shows at most 500 channels, so pick a group first on big playlists. Its attributes (`media_player`, `iptv_app`, `playlist_id`, `playlist_name`, `playlists`, `channel_*`, `favorites`, `program_*`) feed the remote card. |
 | `select.<tv>_channel_group` | Group of the active playlist for the channel dropdown and next/previous. *★ Favorites* limits both to the TV's favorites. |
 | `select.<tv>_iptv_playlist` | Active playlist (only with two or more playlists) |
+| `select.<tv>_iptv_app` | The TV's IPTV app (Android players), from the IPTV apps installed on the box. ADB players list their apps, even asleep; Android TV Remote players only show the current app. Changing it saves the TV's settings and reloads IPTV Manager. Attributes: `apps` (`name`, `package`, `follows_channel`), `apps_listed`. |
 | `button.<tv>_next_channel` / `_previous_channel` | Channel up / down |
 | `sensor.<tv>_iptv_watch_time_today` | Minutes the TV spent on IPTV channels today. Resets at midnight, kept across restarts. Attribute `watching` |
 | `sensor.<tv>_time_on_current_channel` | Minutes on the channel IPTV Manager last tuned; restarts at each channel change. Attributes `channel`, `watching` |
