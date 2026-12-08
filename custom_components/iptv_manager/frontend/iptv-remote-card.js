@@ -832,7 +832,7 @@ class IPTVRemoteCard extends HTMLElement {
           .map((o) => `<option value="${esc(o)}" ${o === appSel.state ? "selected" : ""}>${esc(o)}</option>`)
           .join("")}</select></label>`
       : "";
-    const picker = playlistPicker || appPicker ? `<div class="plbar">${playlistPicker}${appPicker}</div>` : "";
+    const picker = playlistPicker || appPicker ? `<div class="plbar">${appPicker}${playlistPicker}</div>` : "";
 
     root.innerHTML = `<style>${CSS}</style>
       <ha-card>

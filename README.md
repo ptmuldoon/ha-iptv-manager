@@ -227,13 +227,13 @@ Roku notes:
 
 1. **Media player**: the players found in Home Assistant and how each would be controlled. Players that are already a TV aren't offered again.
 2. **IPTV app** (Android TV players only): apps found on the player are listed first; likely IPTV apps are marked ✓.
-   - *Android TV / Fire TV (ADB)* players list every app you've installed (`pm list packages -3`). Likely IPTV apps (TiviMate, TiviLok, TiviDeck, Nobuffr and other names with a word starting *tivi*, *ott*, *xtream* and the like, or containing *iptv*) are marked ✓ and listed first. Big streaming apps (Paramount+ is `com.cbs.ott`, say) aren't.
+   - *Android TV / Fire TV (ADB)* players list every app you've installed (`pm list packages -3`). Likely IPTV apps (TiviMate, TiviLok, TiviDeck, Nobuffr, iMPlayer and other names with a word starting *tivi*, *ott*, *xtream* and the like, or containing *iptv*) are marked ✓ and listed first. Big streaming apps (Paramount+ is `com.cbs.ott`, say) aren't.
    - *Android TV Remote* players (common on Google TV devices such as the onn 4K or Chromecast with Google TV) can't list installed apps, only the one that's open. Open your IPTV app on the TV, tick **Search again**, and submit.
    - If a search fails (ADB not connected, TV off, on the home screen), the step says why.
    - You can type any Android package name if your app isn't listed. To find an app's package name, open the app, then look at the player's `app_id` attribute in *Developer tools → States*.
    - **Name shown on the remote**: the label for the IPTV button on the remote card, e.g. `TvLok` for `com.tvlok.app`. Leave it empty to use the TV's name for the app, a known name, or a name made from the package.
    - **Wait after launching the app**: how long to give the app to start before sending the channel (default 6 s).
-   - **Switching apps later:** on Android players the TV also gets an **IPTV app** select (`select.<tv>_iptv_app`) with the IPTV apps installed on the box. The remote card shows it as a dropdown next to the playlist picker when the box has two or more IPTV apps. Picking one is the same as changing the app here: the play method goes back to `auto`, everything else stays, and IPTV Manager reloads. Use it on dashboards or in automations. Only TvLok's channel changes are followed (see the select's `apps` attribute, `follows_channel`).
+   - **Switching apps later:** on Android players the TV also gets an **IPTV app** select (`select.<tv>_iptv_app`) with the IPTV apps installed on the box. The remote card shows it as a dropdown before the playlist picker when the box has two or more IPTV apps. Picking one is the same as changing the app here: the play method goes back to `auto`, everything else stays, and IPTV Manager reloads. Use it on dashboards or in automations. Only TvLok's channel changes are followed (see the select's `apps` attribute, `follows_channel`).
 3. **Volume and channel changes**:
    - **Volume device**: another media player, like the TV or soundbar, that gets the volume up, volume down and mute keys. Use this when the streaming box can't change the volume itself (for example an onn box on a TV whose volume is controlled by IR). Leave it empty to send volume keys to the player.
    - **How to change the channel**: `auto` is right for most setups.
@@ -296,6 +296,7 @@ Make a Home Assistant backup before updating. Actions that used `config_entry_id
 |---|---|---|
 | TvLok | `com.tvlok.app` | channel number. Tested on an onn 4K Pro. On Android TV (ADB), IPTV Manager also follows channel changes made in TvLok ([details](#following-channel-changes-made-in-the-app)) |
 | TiviMate | `ar.tvplayer.tv` | channel number |
+| iMPlayer | `com.myiptvonline.implayer` | channel number (not confirmed yet). The app must have the same playlist loaded, with the same channel numbers |
 | Nobuffr | `com.nobuffr.app` | channel number (not confirmed yet). The app must have the same playlist loaded, with the same channel numbers. IPTV Manager can't read back which channel Nobuffr plays (Nobuffr shows it only in its own web dashboard, which has no API) |
 | OTT Navigator | `studio.scillarium.ottnavigator` | channel number |
 | Sparkle TV | `se.hedekonsult.sparkle` | channel number |
