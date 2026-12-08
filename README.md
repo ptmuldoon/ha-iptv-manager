@@ -516,7 +516,7 @@ data:
   channel: ESPN   # leave out for the channel playing now
 ```
 
-**What's on** (Xtream playlists):
+**What's on** (Xtream playlists, or M3U playlists with a guide):
 ```yaml
 action: iptv_manager.get_programs
 data:
@@ -524,6 +524,52 @@ data:
 response_variable: guide
 # guide.programs = [{title, start, end}, ...] (now, then next)
 ```
+
+### Now playing card
+
+A small card that shows the channel playing, with its logo, the programme on now (until when) and what's next. It's a standard Markdown card, so there's nothing to install: edit a dashboard → **Add card** → **Markdown**, switch to the code editor and paste this. Replace the entity with your TV's **IPTV channel** select (on the TV's device page).
+
+```yaml
+type: markdown
+title: Now playing
+content: >-
+  {% set e = 'select.iptv_living_room_shield_channel' %}
+  {% set name = state_attr(e, 'channel_name') %}
+  {% if name %}
+  {% set logo = state_attr(e, 'channel_logo') %}
+  {% if logo %}<img src="{{ logo }}" width="56" align="right">{% endif %}
+  **{{ state_attr(e, 'channel_number') }} · {{ name }}**
+
+  {% set now = state_attr(e, 'program_title') %}
+  {% if now %}
+  ▶ **{{ now }}**
+  {%- set end = state_attr(e, 'program_end') %}
+  {%- if end %} · until {{ as_timestamp(end) | timestamp_custom('%-I:%M %p') }}{% endif %}
+
+  {% set nxt = state_attr(e, 'next_program_title') %}
+  {% if nxt %}
+  ⏭ Next: {{ nxt }}
+  {%- set ns = state_attr(e, 'next_program_start') %}
+  {%- if ns %} · {{ as_timestamp(ns) | timestamp_custom('%-I:%M %p') }}{% endif %}
+  {% endif %}
+  {% else %}
+  _No programme info for this channel_
+  {% endif %}
+  {% else %}
+  _Nothing playing from IPTV Manager_
+  {% endif %}
+```
+
+- It updates by itself when the channel or programme changes, including channel changes made in the app on TVs that [follow the app](#following-channel-changes-made-in-the-app).
+- Programme info comes from the active playlist's guide: the provider's for Xtream, or the [XMLTV guide](#programme-guide-for-m3u-playlists) for M3U. Channels the guide doesn't cover show *No programme info for this channel*.
+- For 24-hour times, change `'%-I:%M %p'` to `'%H:%M'` (twice).
+- To show it only while the TV is on, add a visibility condition to the card:
+  ```yaml
+  visibility:
+    - condition: state
+      entity: media_player.living_room_shield
+      state_not: ["off", "standby", "unavailable"]
+  ```
 
 ## Event: channel changed
 
