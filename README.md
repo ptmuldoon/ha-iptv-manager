@@ -37,7 +37,7 @@ A custom integration that loads an IPTV channel list from an **M3U URL** or an *
 >
 > Details are in [Voice (Assist)](#voice-assist).
 
-> **Remote card:** a dashboard remote with styles modelled on the onn, Fire TV, NVIDIA Shield, Roku and Apple TV remotes, a channel number pad, category and channel dropdowns, search and a playlist picker. Add the TV in IPTV Manager first, then edit a dashboard → **Add card** → **IPTV Remote** and pick the TV's media player. There's no resource to add. Details are in [Dashboard remote](#dashboard-remote).
+> **Remote card:** a dashboard remote with styles modelled on the onn, Fire TV, NVIDIA Shield, Roku and Apple TV remotes, a channel number pad, category and channel dropdowns, search, and playlist and IPTV app pickers. Add the TV in IPTV Manager first, then edit a dashboard → **Add card** → **IPTV Remote** and pick the TV's media player. There's no resource to add. Details are in [Dashboard remote](#dashboard-remote).
 
 <p align="center"><img src="images/remote-styles.png" alt="The remote card's eight styles side by side: onn 4K, onn 4K Pro, Fire TV, Google TV Streamer, NVIDIA Shield, Roku, Apple TV 4K and Classic grid" width="100%"></p>
 
@@ -233,7 +233,7 @@ Roku notes:
    - You can type any Android package name if your app isn't listed. To find an app's package name, open the app, then look at the player's `app_id` attribute in *Developer tools → States*.
    - **Name shown on the remote**: the label for the IPTV button on the remote card, e.g. `TvLok` for `com.tvlok.app`. Leave it empty to use the TV's name for the app, a known name, or a name made from the package.
    - **Wait after launching the app**: how long to give the app to start before sending the channel (default 6 s).
-   - **Switching apps later:** on Android players the TV also gets an **IPTV app** select (`select.<tv>_iptv_app`) with the IPTV apps installed on the box. Picking one there is the same as changing the app here: the play method goes back to `auto`, everything else stays, and IPTV Manager reloads. Use it on dashboards or in automations. Only TvLok's channel changes are followed (see the select's `apps` attribute, `follows_channel`).
+   - **Switching apps later:** on Android players the TV also gets an **IPTV app** select (`select.<tv>_iptv_app`) with the IPTV apps installed on the box. The remote card shows it as a dropdown next to the playlist picker when the box has two or more IPTV apps. Picking one is the same as changing the app here: the play method goes back to `auto`, everything else stays, and IPTV Manager reloads. Use it on dashboards or in automations. Only TvLok's channel changes are followed (see the select's `apps` attribute, `follows_channel`).
 3. **Volume and channel changes**:
    - **Volume device**: another media player, like the TV or soundbar, that gets the volume up, volume down and mute keys. Use this when the streaming box can't change the volume itself (for example an onn box on a TV whose volume is controlled by IR). Leave it empty to send volume keys to the player.
    - **How to change the channel**: `auto` is right for most setups.
@@ -413,7 +413,7 @@ The integration includes a remote-control card. It loads automatically, so you d
 3. Edit a dashboard → **Add card** → search **IPTV Remote**.
 4. Pick the TV's **media player** as the entity: the same player you chose in *Add TV* (for an ADB device, the `media_player` from the Android TV integration).
 5. Leave **Remote style** on `auto` to get the style that matches the device, or pick one.
-6. Turn off what you don't need: now playing, number pad, category and channel dropdowns, search, playlist picker.
+6. Turn off what you don't need: now playing, number pad, category and channel dropdowns, search, playlist picker, IPTV app picker.
 
 The card also works inside a pop-up (for example a Bubble Card pop-up): put it in the pop-up's stack like any other card.
 
@@ -433,6 +433,7 @@ show_numpad: true  # channel number pad
 show_dropdowns: true  # category and channel dropdowns (the TV's Channel group and IPTV channel selects)
 show_search: true  # channel search box
 show_playlist_picker: true  # playlist dropdown when the player is in several playlists
+show_app_picker: true  # IPTV app dropdown when the box has several IPTV apps (switching reloads IPTV Manager)
 hide_missing_apps: true     # hide app buttons for apps not installed on the device (ADB, Roku, Apple TV)
 ```
 

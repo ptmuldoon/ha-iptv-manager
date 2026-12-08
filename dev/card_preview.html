@@ -71,6 +71,9 @@
       options: ["105 · ESPN", "106 · ESPN 2", "107 · Fox Sports 1"] } };
     states[`select.tv_${style}_channel_group`] = { entity_id: `select.tv_${style}_channel_group`, state: "US Sports", attributes: {
       media_player: player, channel_groups: true, options: ["All channels", "★ Favorites", "US Sports", "US News", "Latino"] } };
+    states[`select.tv_${style}_iptv_app`] = { entity_id: `select.tv_${style}_iptv_app`, state: "TiviMate", attributes: {
+      media_player: player, iptv_app: "ar.tvplayer.tv", options: ["TiviMate", "TvLok"], apps_listed: true,
+      apps: [{ name: "TiviMate", package: "ar.tvplayer.tv", follows_channel: false }, { name: "TvLok", package: "com.tvlok.app", follows_channel: true }] } };
     entities[player] = { entity_id: player, device_id: null };
   }
   const hass = {
