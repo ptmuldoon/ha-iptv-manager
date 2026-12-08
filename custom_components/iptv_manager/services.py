@@ -293,7 +293,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
             tv.set_favorite(channel, on, pool)
 
     async def get_programs(call: ServiceCall) -> ServiceResponse:
-        """What's on a channel now and next (Xtream playlists)."""
+        """What's on a channel now and next (Xtream, or M3U with a guide)."""
         playlist = _playlist(hass, call)
         pools = [playlist] if playlist else list(_hub(hass).runtime_data.playlists.values())
         query = call.data[ATTR_CHANNEL]
@@ -304,7 +304,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
             raise ServiceValidationError(f"No channel matching '{query}'")
         if not pool.has_epg:
             raise ServiceValidationError(
-                f"{pool.title} is an M3U playlist: programme info needs an Xtream login"
+                f"{pool.title} has no program guide: add a guide link (EPG URL) in the playlist's settings"
             )
         programs = await pool.async_programmes(channel)
         return {
