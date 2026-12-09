@@ -374,8 +374,8 @@ Changing channels works with TiviMate and the other IPTV apps (see [Known apps](
 
 Each TV has its own favorites, one list per playlist (channel names differ between providers). They're saved by channel name, so they survive the provider renumbering channels.
 
-- **Add or remove:** the ☆ star in the remote card's now-playing box (for the channel playing), or the `iptv_manager.add_favorite` / `remove_favorite` actions (with a channel name or number, or nothing for the channel playing).
-- **Tune:** the favorite buttons under the now-playing box on the card, or pick from the channel dropdown with the *★ Favorites* group selected.
+- **Add or remove:** the last entry of the card's **Favorites** dropdown (*☆ Add … to favorites* / *Remove …*, for the channel playing), the ☆ star in the card's now-playing box, or the `iptv_manager.add_favorite` / `remove_favorite` actions (with a channel name or number, or nothing for the channel playing).
+- **Tune:** pick one in the card's **Favorites** dropdown (gold star; set `favorites_style: buttons` for a row of buttons instead), or pick from the channel dropdown with the *★ Favorites* group selected.
 - **Small dropdown:** on big playlists, selecting *★ Favorites* in the *Channel group* select makes the channel dropdown short and next/previous step through your favorites only.
 - A favorite that the provider removes or renames stops showing until a channel with that exact name is back.
 
@@ -431,7 +431,8 @@ style: auto        # auto | onn | onn_pro | firetv | streamer | appletv | shield
 name: Living Room  # optional title
 show_remote: true       # false: no remote, just now playing, favorites, dropdowns and search (a compact now-playing card)
 show_now_playing: true  # the channel / open-app box (what's on now with a progress bar, what's next, a favorite star); false hides it
-show_favorites: true    # buttons for the TV's favorite channels
+show_favorites: true    # the TV's favorite channels
+favorites_style: dropdown  # dropdown (gold star; also adds/removes the channel playing) or buttons
 show_numpad: true  # channel number pad
 show_dropdowns: true  # category and channel dropdowns (the TV's Channel group and IPTV channel selects)
 show_search: true  # channel search box
