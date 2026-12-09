@@ -178,7 +178,7 @@ async def fake_wol(hass, mac):
 async def no_sleep(_): pass
 g = {"MediaPlayerEntityFeature": types.SimpleNamespace(TURN_ON=128), "async_wake_on_lan": fake_wol,
      "asyncio": types.SimpleNamespace(sleep=no_sleep), "ASLEEP": ("off", "standby", "unavailable", "unknown"),
-     "TURN_ON_WAIT": 3, "WAKE_WAIT": 3, "_LOGGER": types.SimpleNamespace(warning=lambda *a: None),
+     "TURN_ON_WAIT": 3, "WAKE_WAIT": 3, "_LOGGER": types.SimpleNamespace(warning=lambda *a: None, debug=lambda *a: None),
      "INPUT_TV_WAIT": 3, "INPUT_NO_TV_WAIT": 1, "INPUT_SETTLE": 1, "HomeAssistantError": HAErr}
 exec("class Wake:\n" + textwrap.indent(methods, "    ").replace("\n    \n", "\n\n"), g)
 for k, v in vars(g["Wake"]).items():
@@ -201,21 +201,50 @@ asyncio.run(wake_cases())
 # After a wake: wait for the TV (volume device) to be on, then One Touch Play from the box.
 async def fake_claim(hass, entity_id): calls.append(("claim", entity_id))
 g["async_claim_input"] = fake_claim
+chose = {"value": False}
+async def fake_chose(hass, entity_id): calls.append("ask"); return chose["value"]
+g["async_tv_chose_input"] = fake_chose
 async def reclaim_cases():
     calls.clear(); t = FakeTV(St("on")); t.volume_player = "media_player.samsung"
     tv_states = iter([St("off"), St("on")])
     t.hass.states.get = lambda e: next(tv_states)
     await t._async_reclaim_input()
-    check(calls == [("claim", "media_player.adb")], f"TV on: claim the box's input {calls}")
+    check(calls == ["ask", ("claim", "media_player.adb")], f"TV on: claim the box's input {calls}")
     calls.clear(); t = FakeTV(St("on")); t.hass.states.get = lambda e: St("off")
     t.volume_player = "media_player.samsung"
     await t._async_reclaim_input()
-    check(calls == [("claim", "media_player.adb")], f"TV never reports on: claim anyway {calls}")
+    check(calls == ["ask", ("claim", "media_player.adb")], f"TV never reports on: claim anyway {calls}")
+    calls.clear(); chose["value"] = True; t.hass.states.get = lambda e: St("on")
+    await t._async_reclaim_input()
+    check(calls == ["ask"], f"TV already switched to the box: no second One Touch Play {calls}")
+    chose["value"] = False
     async def failing(hass, entity_id): raise HAErr("adb down")
     g["async_claim_input"] = failing
     await t._async_reclaim_input()  # logs, doesn't raise
     check(True, "claim failure is only logged")
 asyncio.run(reclaim_cases())
+# Reading the box's CEC history (dumpsys hdmi_control | grep -F isActiveSource), from the
+# user's onn on 2026-12-08: Anynet+ on, the TV picked the box with <Set Stream Path>.
+H = "      time=2026-12-08 18:{} active source={} isActiveSource={} from={}"
+ME = "(0x08, 0x1000)"
+picked = "\n".join([
+    "    isActiveSource(): true",
+    H.format("41:57", "(invalid, invalid)", "false", "HdmiCecLocalDevicePlayback#onStandby()"),
+    H.format("45:40", ME, "true", "OneTouchPlayAction#broadcastActiveSource()"),
+    H.format("45:40", ME, "true", "ActiveSourceAction"),
+    H.format("45:44", ME, "true", "HdmiCecLocalDeviceSource#handleSetStreamPath()"),
+    H.format("45:44", ME, "true", "ActiveSourceAction"),
+])
+check(player.tv_chose_box(picked), "TV sent Set Stream Path after the wake: it chose the box")
+not_picked = "\n".join([
+    "    isActiveSource(): true",
+    H.format("41:41", ME, "true", "HdmiCecLocalDeviceSource#handleSetStreamPath()"),
+    H.format("41:57", "(invalid, invalid)", "false", "HdmiCecLocalDevicePlayback#onStandby()"),
+    H.format("45:40", ME, "true", "OneTouchPlayAction#broadcastActiveSource()"),
+])
+check(not player.tv_chose_box(not_picked), "Set Stream Path only before the last standby: claim")
+check(not player.tv_chose_box(picked.replace("isActiveSource(): true", "isActiveSource(): false")), "box not active now: claim")
+check(not player.tv_chose_box(""), "no answer: claim")
 # Which installed apps count as IPTV apps (the IPTV app select and the settings form).
 disc = sys.modules["iptv.discovery"]
 for pkg in ("com.tvlok.app", "ar.tvplayer.tv", "com.nobuffr.app", "com.myiptvonline.implayer", "studio.scillarium.ottnavigator"):

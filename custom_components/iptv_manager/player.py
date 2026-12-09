@@ -488,6 +488,52 @@ async def async_claim_input(hass: HomeAssistant, entity_id: str) -> bool:
     return True
 
 
+# The box's HDMI-CEC active-source history (no links or logins in it).
+CEC_SOURCE_COMMAND = "dumpsys hdmi_control | grep -F isActiveSource"
+
+
+def tv_chose_box(output: str) -> bool:
+    """From CEC_SOURCE_COMMAND's output: True when the box is the active source now and, since
+    it last went to standby, the TV picked it itself with <Set Stream Path> (a TV with
+    Anynet+ / SimpLink / Bravia Sync on switches to the box that woke it)."""
+    lines = output.splitlines()
+    now = next((line for line in lines if "isActiveSource():" in line), None)
+    if now is None or now.split("isActiveSource():", 1)[1].strip() != "true":
+        return False
+    chosen = False
+    for line in lines:
+        if "from=" not in line:
+            continue
+        if "onStandby" in line or "isActiveSource=false" in line:
+            chosen = False
+        elif "handleSetStreamPath" in line and "isActiveSource=true" in line:
+            chosen = True
+    return chosen
+
+
+async def async_tv_chose_input(hass: HomeAssistant, entity_id: str) -> bool:
+    """Whether the TV has already switched to this ADB box's input since it woke. False when
+    it can't be told (not ADB, no answer), so the caller claims the input to be safe."""
+    if player_platform(hass, entity_id) != "androidtv":
+        return False
+    try:
+        async with asyncio.timeout(10):
+            response = await hass.services.async_call(
+                "androidtv",
+                "adb_command",
+                {"entity_id": entity_id, "command": CEC_SOURCE_COMMAND},
+                blocking=True,
+                return_response=True,
+            )
+    except Exception as err:  # noqa: BLE001 - ADB busy or gone: claim the input anyway
+        _LOGGER.debug("Could not read the CEC state of %s: %r", entity_id, err)
+        return False
+    output = ""
+    if isinstance(response, dict):
+        output = str((response.get(entity_id) or {}).get("adb_response") or "")
+    return tv_chose_box(output)
+
+
 async def _adb(hass: HomeAssistant, entity_id: str, command: str) -> None:
     await hass.services.async_call(
         "androidtv",
