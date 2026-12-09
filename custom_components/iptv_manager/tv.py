@@ -388,6 +388,20 @@ class TV:
         return bool(self.settings.get(CONF_WAKE_VOLUME)) and self.volume_player is not None
 
     @property
+    def screen(self) -> tuple[str, str | None]:
+        """What the TV shows, for "what's on the TV": ("off", None) when it's off or in
+        standby, ("app", name) when another app than the IPTV app is in front (Prime
+        Video, YouTube...), else ("iptv", None). Only TVs with an IPTV app report "app"."""
+        state = self.hass.states.get(self.player)
+        if state is not None and state.state in ("off", "standby"):
+            return "off", None
+        app = state.attributes.get("app_id") if state is not None else None
+        if not app or self.default_app is None or app == self.default_app:
+            return "iptv", None
+        name = state.attributes.get("app_name") or app_display_name(app, self.settings.get(CONF_APP_NAMES))
+        return "app", name
+
+    @property
     def is_asleep(self) -> bool:
         state = self.hass.states.get(self.player)
         return state is None or state.state in ASLEEP

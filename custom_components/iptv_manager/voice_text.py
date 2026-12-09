@@ -66,6 +66,8 @@ VOICE: dict[str, dict[str, Any]] = {
             "whats_on_no_end": "{channel} is showing {title}",
             "no_program_info": "There's no program info for {channel}",
             "nothing_playing": "I don't know what {tv} is playing. Ask about a channel, for example what's on ESPN",
+            "tv_off": "{tv} is off",
+            "tv_on_app": "{tv} is on {app}",
         },
     },
 }
