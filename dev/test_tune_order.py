@@ -12,7 +12,7 @@ PKG = _here if (_here / "tv.py").exists() else _here / "custom_components" / "ip
 src = (PKG / "tv.py").read_text()
 tree = ast.parse(src)
 cls = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "TV")
-wanted = {"async_play", "_follow_group", "_tune_key", "_is_repeat", "_async_play_locked", "async_step", "_async_step_locked"}
+wanted = {"async_play", "_follow_group", "screen", "_tune_key", "_is_repeat", "_async_play_locked", "async_step", "_async_step_locked"}
 methods = [f for f in cls.body if getattr(f, "name", None) in wanted]
 assert {f.name for f in methods} == wanted, {f.name for f in methods}
 lines = src.splitlines()
@@ -46,7 +46,8 @@ g = {"asyncio": asyncio, "time": types.SimpleNamespace(monotonic=lambda: clock[0
      "SOURCE_ACTION": "action", "SOURCE_STEP": "next_previous", "CONF_PLAY_METHOD": "play_method",
      "METHOD_AUTO": "auto", "APP_NONE": "none", "CONF_APP_LAUNCH_DELAY": "d", "DEFAULT_APP_LAUNCH_DELAY": 0,
      "REPEAT_WINDOW": 5, "channel_blocked": lambda *a: False, "callback": lambda f: f,
-     "FAVORITES_GROUP": "\u2605 Favorites",
+     "FAVORITES_GROUP": "\u2605 Favorites", "CONF_APP_NAMES": "app_names",
+     "app_display_name": lambda pkg, names=None: (names or {}).get(pkg, pkg.rsplit(".", 1)[-1].title()),
      "_LOGGER": types.SimpleNamespace(debug=lambda *a: None, warning=lambda *a: None)}
 exec("class Tune:\n" + textwrap.indent(body, "    "), g)
 
@@ -126,4 +127,20 @@ check(follow("Sports", GChannel("ESPN", "Sports")) is None, "already in its grou
 check(follow("\u2605 Favorites", GChannel("ESPN", "Sports"), favs=["ESPN"]) is None, "favorite while on Favorites: stays")
 check(follow("\u2605 Favorites", GChannel("CNN", "News"), favs=["ESPN"]) == "News", "non-favorite while on Favorites: its group")
 check(follow("News", GChannel("XXX", "Adult")) is None, "group filtered out: unchanged")
+# TV.screen: what "what's on the TV" answers from when no IPTV channel is on screen.
+class ScreenTV:
+    screen = g["Tune"].screen
+    def __init__(s, state, app=None, app_name=None, default="com.tvlok.app"):
+        attrs = {k: v for k, v in (("app_id", app), ("app_name", app_name)) if v}
+        st = None if state is None else types.SimpleNamespace(state=state, attributes=attrs)
+        s.hass = types.SimpleNamespace(states=types.SimpleNamespace(get=lambda e: st))
+        s.player = "p"; s.default_app = default; s.settings = {}
+check(ScreenTV("off").screen == ("off", None), "off TV")
+check(ScreenTV("standby").screen == ("off", None), "standby TV")
+check(ScreenTV("playing", "com.amazon.amazonvideo.livingroom", "Prime Video").screen == ("app", "Prime Video"), "Prime Video in front")
+check(ScreenTV("playing", "com.tvlok.app", "TvLok").screen == ("iptv", None), "IPTV app in front")
+check(ScreenTV("playing", "com.example.player").screen == ("app", "Player"), "unnamed app: display name")
+check(ScreenTV("playing", "com.netflix.ninja", default=None).screen == ("iptv", None), "no IPTV app set (Kodi, Cast): channel answer")
+check(ScreenTV("unavailable").screen == ("iptv", None), "unreachable: falls back to the channel answer")
+check(ScreenTV(None).screen == ("iptv", None), "no state")
 print(f"tune order: {ok} checks passed")

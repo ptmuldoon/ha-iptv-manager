@@ -436,6 +436,16 @@ class WhatsOnIntent(intent.IntentHandler):
         # "what's on the TV" / no channel: the channel playing now.
         bare = " ".join(voice.strip_leading(query.split())).casefold()
         if not bare or bare in voice.words("now_words"):
+            screen, app = tv.screen
+            if screen != "iptv":
+                # Off, or watching another app: say so instead of an old IPTV channel.
+                response = intent_obj.create_response()
+                response.response_type = intent.IntentResponseType.QUERY_ANSWER
+                speech = voice.say("tv_off", tv=tv.name) if screen == "off" else voice.say(
+                    "tv_on_app", tv=tv.name, app=speakable(app or "")
+                )
+                response.async_set_speech(speech)
+                return response
             channel, playlist = tv.now_playing, tv.active
             if channel is None:
                 raise intent.IntentHandleError(voice.say("nothing_playing", tv=tv.name))
