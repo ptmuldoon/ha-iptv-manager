@@ -82,21 +82,76 @@ def _player_area(hass: HomeAssistant, entity_id: str) -> str | None:
 def _pick_tv(
     hass: HomeAssistant, voice: Voice, tvs: list[TV], area_name: str | None, device_id: str | None
 ) -> TV:
-    """The TV in the named area, else in the voice device's area, else the only TV."""
+    """The TV in the named area, else in the voice device's area, else the only TV. With
+    several TVs in the area: the one that's on, else ask which (by name)."""
     if area_name:
         if (area_id := _area_id(hass, area_name)) is None:
             raise intent.IntentHandleError(voice.say("no_area", area=area_name))
         in_area = [tv for tv in tvs if _player_area(hass, tv.player) == area_id]
         if not in_area:
             raise intent.IntentHandleError(voice.say("no_tv_in_area", area=area_name))
-        return in_area[0]
+        return _one_tv(voice, in_area, area_name)
     if device_id and (device := dr.async_get(hass).async_get(device_id)) and device.area_id:
         in_area = [tv for tv in tvs if _player_area(hass, tv.player) == device.area_id]
         if in_area:
-            return in_area[0]
+            area = ar.async_get(hass).async_get_area(device.area_id)
+            return _one_tv(voice, in_area, area.name if area else device.area_id)
     if len(tvs) == 1:
         return tvs[0]
     raise intent.IntentHandleError(voice.say("which_tv", tvs=", ".join(tv.name for tv in tvs)))
+
+
+def _one_tv(voice: Voice, tvs: list[TV], area: str) -> TV:
+    """One of the TVs of an area: the only one, else the only one that's on."""
+    if len(tvs) == 1:
+        return tvs[0]
+    awake = [tv for tv in tvs if not tv.is_asleep]
+    if len(awake) == 1:
+        return awake[0]
+    raise intent.IntentHandleError(
+        voice.say("which_tv_in_area", area=area, tvs=", ".join(tv.name for tv in (awake or tvs)))
+    )
+
+
+def _name_words(text: str, voice: Voice) -> list[str]:
+    """'the Bar TV' -> ['bar']: lower case, no leading article, no "TV" words."""
+    words = voice.strip_leading([w for w in re.split(r"[^\w']+", text.casefold()) if w])
+    return [w for w in words if w not in voice.words("tv_words")]
+
+
+def _tv_by_name(tvs: list[TV], spoken: str, voice: Voice) -> TV | None:
+    """The one TV whose name has every spoken word ("bar TV" -> Basement Bar TV), else None
+    (no TV, or several: "basement TV")."""
+    said = set(_name_words(spoken, voice))
+    if not said:
+        return None
+    hits = [tv for tv in tvs if said <= set(_name_words(tv.name, voice))]
+    return hits[0] if len(hits) == 1 else None
+
+
+def _said_tv(spoken: str, voice: Voice) -> bool:
+    return any(w in voice.words("tv_words") for w in re.split(r"[^\w']+", spoken.casefold()))
+
+
+def _channel_named(tv: TV, text: str, voice: Voice) -> bool:
+    """A channel of the TV's active playlist is called exactly that (it wins over a TV name)."""
+    playlist = tv.active
+    if playlist is None or playlist.data is None:
+        return False
+    return _exact_channel(playlist, " ".join(_request_words(text, voice))) is not None
+
+
+def _split_on_tv(tvs: list[TV], query: str, voice: Voice) -> tuple[str, TV | None]:
+    """'ESPN on the bar TV' -> ('ESPN', Basement Bar TV), unless the whole request is a
+    channel's exact name."""
+    words = query.split()
+    joiners = voice.words("tv_joiners")
+    for i in range(len(words) - 2, 0, -1):
+        if words[i].casefold() in joiners:
+            tv = _tv_by_name(tvs, " ".join(words[i + 1 :]), voice)
+            if tv is not None and not _channel_named(tv, query, voice):
+                return " ".join(words[:i]), tv
+    return query, None
 
 
 def _find(playlist, query: str, voice: Voice):
@@ -282,7 +337,12 @@ class PlayChannelIntent(intent.IntentHandler):
         area_name = slots.get("area", {}).get("value")
         spoken_playlist = slots.get("playlist", {}).get("value")
 
-        tv = _pick_tv(hass, voice, _hub_tvs(hass, voice), area_name, intent_obj.device_id)
+        tvs = _hub_tvs(hass, voice)
+        named_tv = None
+        if not area_name:
+            # "watch ESPN on the bar TV": a TV named in the request.
+            query, named_tv = _split_on_tv(tvs, query, voice)
+        tv = named_tv or _pick_tv(hass, voice, tvs, area_name, intent_obj.device_id)
 
         playlist = tv.active
         if spoken_playlist:
@@ -431,11 +491,17 @@ class WhatsOnIntent(intent.IntentHandler):
             query = query[:-2]
         area_name = slots.get("area", {}).get("value")
         spoken_playlist = slots.get("playlist", {}).get("value")
-        tv = _pick_tv(hass, voice, _hub_tvs(hass, voice), area_name, intent_obj.device_id)
+        tvs = _hub_tvs(hass, voice)
+        # "what's on the bar TV": a TV's name instead of a channel (a channel with exactly
+        # that name wins unless "TV" was said).
+        named_tv = _tv_by_name(tvs, query, voice) if query and not area_name else None
+        if named_tv is not None and not _said_tv(query, voice) and _channel_named(named_tv, query, voice):
+            named_tv = None
+        tv = named_tv or _pick_tv(hass, voice, tvs, area_name, intent_obj.device_id)
 
         # "what's on the TV" / no channel: the channel playing now.
         bare = " ".join(voice.strip_leading(query.split())).casefold()
-        if not bare or bare in voice.words("now_words"):
+        if named_tv is not None or not bare or bare in voice.words("now_words"):
             screen, app = tv.screen
             if screen != "iptv":
                 # Off, or watching another app: say so instead of an old IPTV channel.
