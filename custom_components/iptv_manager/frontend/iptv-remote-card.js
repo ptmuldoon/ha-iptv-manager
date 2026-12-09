@@ -506,6 +506,11 @@ button { font: inherit; -webkit-tap-highlight-color: transparent; touch-action: 
   color: var(--primary-text-color); font-size: 1.1rem; font-variant-numeric: tabular-nums; }
 .pad button.go { background: var(--primary-color); color: var(--text-primary-color, #fff); border-color: transparent; }
 .pad button.pressed { filter: brightness(.9); transform: scale(.97); }
+.favdd label { display: flex; align-items: center; gap: 8px; }
+.favdd ha-icon { --mdc-icon-size: 20px; color: var(--iptv-favorite-color, #f5b301); flex: none; }
+.favdd select { flex: 1; min-width: 0; height: 38px; border-radius: 10px; border: 1px solid var(--divider-color);
+  background: var(--card-background-color); color: var(--primary-text-color); padding: 0 8px; font: inherit; }
+.favdd[hidden] { display: none; }
 .dd { display: flex; flex-direction: column; gap: 8px; }
 .dd label { display: flex; align-items: center; gap: 8px; }
 .dd ha-icon { --mdc-icon-size: 20px; color: var(--secondary-text-color); flex: none; }
@@ -534,7 +539,7 @@ class IPTVRemoteCard extends HTMLElement {
     if (config.style && config.style !== "auto" && !SKINS[config.style]) {
       throw new Error(`Unknown style '${config.style}'. Use auto, ${Object.keys(SKINS).join(", ")}`);
     }
-    this._config = { show_remote: true, show_now_playing: true, show_favorites: true, show_numpad: true, show_dropdowns: true, show_search: true, show_playlist_picker: true, show_app_picker: true, ...config };
+    this._config = { show_remote: true, show_now_playing: true, show_favorites: true, favorites_style: "dropdown", show_numpad: true, show_dropdowns: true, show_search: true, show_playlist_picker: true, show_app_picker: true, ...config };
     this._rendered = false;
     if (this._hass) this._render();
   }
@@ -605,6 +610,13 @@ class IPTVRemoteCard extends HTMLElement {
         { name: "show_numpad", selector: { boolean: {} } },
         { name: "show_now_playing", selector: { boolean: {} } },
         { name: "show_favorites", selector: { boolean: {} } },
+        {
+          name: "favorites_style",
+          selector: { select: { mode: "dropdown", options: [
+            { value: "dropdown", label: "Dropdown (with add / remove)" },
+            { value: "buttons", label: "Buttons" },
+          ] } },
+        },
         { name: "show_dropdowns", selector: { boolean: {} } },
         { name: "show_search", selector: { boolean: {} } },
         { name: "show_playlist_picker", selector: { boolean: {} } },
@@ -612,7 +624,7 @@ class IPTVRemoteCard extends HTMLElement {
         { name: "hide_missing_apps", selector: { boolean: {} } },
       ],
       computeLabel: (s) =>
-        ({ entity: "Media player", style: "Remote style", name: "Title", show_remote: "Show the remote (off: just now playing, favorites, dropdowns and search)", show_now_playing: "Show now playing", show_favorites: "Show favorite channels", show_numpad: "Show channel number pad", show_dropdowns: "Show category and channel dropdowns", show_search: "Show channel search", show_playlist_picker: "Show playlist picker (players in several playlists)", show_app_picker: "Show IPTV app picker (boxes with several IPTV apps)", hide_missing_apps: "Hide app buttons for apps that aren't installed (ADB, Roku, Apple TV)" }[s.name]),
+        ({ entity: "Media player", style: "Remote style", name: "Title", show_remote: "Show the remote (off: just now playing, favorites, dropdowns and search)", show_now_playing: "Show now playing", show_favorites: "Show favorite channels", favorites_style: "Favorites as", show_numpad: "Show channel number pad", show_dropdowns: "Show category and channel dropdowns", show_search: "Show channel search", show_playlist_picker: "Show playlist picker (players in several playlists)", show_app_picker: "Show IPTV app picker (boxes with several IPTV apps)", hide_missing_apps: "Hide app buttons for apps that aren't installed (ADB, Roku, Apple TV)" }[s.name]),
     };
   }
 
@@ -806,7 +818,9 @@ class IPTVRemoteCard extends HTMLElement {
            <button data-digit="go" class="go" aria-label="Tune"><ha-icon icon="mdi:check"></ha-icon></button></div>`
       : "";
     const now = this._config.show_now_playing ? `<div class="now"></div>` : "";
-    const favs = this._config.show_favorites ? `<div class="favs"></div>` : "";
+    const favs = !this._config.show_favorites ? ""
+      : this._config.favorites_style === "buttons" ? `<div class="favs"></div>`
+      : `<div class="favdd"><label title="Favorites"><ha-icon icon="mdi:star"></ha-icon><select class="fav" aria-label="Favorites"></select></label></div>`;
     const dropdowns = this._config.show_dropdowns
       ? `<div class="dd">
            <label title="Category"><ha-icon icon="mdi:folder-play"></ha-icon><select class="grp" aria-label="Category"></select></label>
@@ -868,6 +882,20 @@ class IPTVRemoteCard extends HTMLElement {
       this._toast(`Switching the IPTV app to ${ev.target.value}\u2026`);
       // Redraw afterwards either way, so a failed switch shows the app still in use.
       this._pick(app.entity_id, ev.target.value).finally(() => { this._playlists = undefined; });
+    });
+    root.querySelector(".favdd .fav")?.addEventListener("change", (ev) => {
+      const a = this._linkedSelect()?.attributes || {};
+      const list = Array.isArray(a.favorites) ? a.favorites : [];
+      const value = ev.target.value;
+      this._haptic();
+      if (value === "toggle") {
+        this._call(a.channel_favorite ? "remove_favorite" : "add_favorite", this._playlistData({}));
+      } else if (value.startsWith("f:") && list[Number(value.slice(2))]) {
+        this._call("play_channel", this._playlistData({ channel: list[Number(value.slice(2))].name }));
+      }
+      // Back to the channel playing (or the placeholder) until the TV reports the change.
+      this._lastFavs = undefined;
+      this._updateFavorites();
     });
     root.querySelector(".dd .grp")?.addEventListener("change", (ev) => {
       const group = this._groupSelect();
@@ -1017,6 +1045,7 @@ class IPTVRemoteCard extends HTMLElement {
 
   /* --------------------------------------------------------- favorites */
   _updateFavorites() {
+    if (this.shadowRoot?.querySelector(".favdd")) return this._updateFavoritesDropdown();
     const row = this.shadowRoot?.querySelector(".favs");
     if (!row) return;
     const a = this._linkedSelect()?.attributes || {};
@@ -1029,6 +1058,29 @@ class IPTVRemoteCard extends HTMLElement {
       .join("");
     row.querySelectorAll("[data-fav]").forEach((el) => this._bind(el, () =>
       this._call("play_channel", this._playlistData({ channel: list[Number(el.dataset.fav)].name }))));
+  }
+
+  // Favorites as a dropdown: pick one to tune it; the last entry adds or removes the
+  // channel playing (the now-playing star may be hidden).
+  _updateFavoritesDropdown() {
+    const box = this.shadowRoot.querySelector(".favdd");
+    const a = this._linkedSelect()?.attributes || {};
+    const list = Array.isArray(a.favorites) ? a.favorites : [];
+    const key = JSON.stringify([a.playlist_id, list, a.channel_name, a.channel_favorite]);
+    if (key === this._lastFavs) return;
+    this._lastFavs = key;
+    const playing = list.findIndex((f) => f.name === a.channel_name);
+    const head = playing >= 0 ? ""
+      : `<option value="" selected disabled>${list.length ? "Favorites\u2026" : "No favorites yet"}</option>`;
+    const items = list.map((f, i) =>
+      `<option value="f:${i}" ${i === playing ? "selected" : ""}>\u2605 ${f.number ? `${esc(f.number)} \u00b7 ` : ""}${esc(f.name)}</option>`).join("");
+    const toggle = a.channel_name
+      ? `<option value="" disabled>\u2500\u2500\u2500\u2500\u2500\u2500</option><option value="toggle">${a.channel_favorite
+          ? `Remove ${esc(a.channel_name)} from favorites`
+          : `\u2606 Add ${esc(a.channel_name)} to favorites`}</option>`
+      : "";
+    box.querySelector("select").innerHTML = head + items + toggle;
+    box.hidden = !list.length && !a.channel_name;
   }
 
   /* ------------------------------------------------------------ numpad */
