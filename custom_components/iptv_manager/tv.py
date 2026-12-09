@@ -437,6 +437,22 @@ class TV:
         return True
 
     @callback
+    def _follow_group(self, channel: Channel) -> None:
+        """Show the tuned channel's group in the category dropdown. Kept: ★ Favorites when
+        the channel is a favorite, and the group when the channel's isn't visible (filtered
+        out). Next/previous don't call this, so they stay in the group being stepped."""
+        current = self.group
+        if channel.group == current:
+            return
+        if current == FAVORITES_GROUP and channel.name in self.favorite_names():
+            return
+        active = self.active
+        if active is None or not channel.group or channel.group not in active.visible_groups:
+            return
+        self._states.get(self.player)["group"] = channel.group
+        self._states.save()
+
+    @callback
     def set_group(self, group: str) -> None:
         state = self._states.get(self.player)
         if group == ALL_GROUPS:
@@ -571,6 +587,8 @@ class TV:
         if playlist is not None:
             self.set_active(playlist)
         self.now_playing = channel
+        if source != SOURCE_STEP:
+            self._follow_group(channel)
         self._last_tune = (self._tune_key(channel), time.monotonic())
         self.async_update_listeners()
         await self._async_fire_changed(channel, previous, source, context)
@@ -584,6 +602,7 @@ class TV:
         if playlist is not self.active:
             self.set_active(playlist)
         self.now_playing = channel
+        self._follow_group(channel)
         self.async_update_listeners()
         await self._async_fire_changed(channel, previous, SOURCE_APP, None)
 

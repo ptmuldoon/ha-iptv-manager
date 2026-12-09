@@ -332,7 +332,7 @@ A TV changes channel one request at a time: one sent while another is still typi
 | Entity | Purpose |
 |---|---|
 | `select.<tv>_iptv_channel` | Pick a channel from the active playlist to tune the TV. Shows at most 500 channels, so pick a group first on big playlists. Its attributes (`media_player`, `iptv_app`, `playlist_id`, `playlist_name`, `playlists`, `channel_*`, `favorites`, `program_*`) feed the remote card. |
-| `select.<tv>_channel_group` | Group of the active playlist for the channel dropdown and next/previous. *★ Favorites* limits both to the TV's favorites. |
+| `select.<tv>_channel_group` | Group of the active playlist for the channel dropdown and next/previous. *★ Favorites* limits both to the TV's favorites. Tuning a channel (card, dropdown, action, voice, or in the IPTV app) switches it to that channel's group, except next/previous (they stay in the group) and *★ Favorites* when the channel is a favorite. |
 | `select.<tv>_iptv_playlist` | Active playlist (only with two or more playlists) |
 | `select.<tv>_iptv_app` | The TV's IPTV app (Android players), from the IPTV apps installed on the box. ADB players list their apps, even asleep; Android TV Remote players only show the current app. Changing it saves the TV's settings and reloads IPTV Manager. Attributes: `apps` (`name`, `package`, `follows_channel`), `apps_listed`. |
 | `button.<tv>_next_channel` / `_previous_channel` | Channel up / down |
@@ -441,7 +441,7 @@ show_app_picker: true  # IPTV app dropdown when the box has several IPTV apps (s
 hide_missing_apps: true     # hide app buttons for apps not installed on the device (ADB, Roku, Apple TV)
 ```
 
-**Category and channel dropdowns** sit under the number pad, above search. *Category* lists *All channels*, *★ Favorites* and the categories visible in the active playlist (the ones ticked in the playlist's category filter). Picking one sets the TV's *Channel group*, so the device page and next/previous follow it too. *Channel* lists that category's channels and tunes the one you pick. A dropdown lists at most 500 channels (to keep Home Assistant's database small). For *All channels* or a category with more, it shows the first 500 and says how many there are, for example *Showing the first 500 of 2,000 channels in this category*; search, the number pad and favorites reach the rest. When the channel playing isn't in the list, the dropdown shows it as *Playing: …*.
+**Category and channel dropdowns** sit under the number pad, above search. *Category* lists *All channels*, *★ Favorites* and the categories visible in the active playlist (the ones ticked in the playlist's category filter). Picking one sets the TV's *Channel group*, so the device page and next/previous follow it too. Tuning a channel any other way than next/previous switches the category to that channel's group (*★ Favorites* stays when the channel is a favorite). *Channel* lists that category's channels and tunes the one you pick. A dropdown lists at most 500 channels (to keep Home Assistant's database small). For *All channels* or a category with more, it shows the first 500 and says how many there are, for example *Showing the first 500 of 2,000 channels in this category*; search, the number pad and favorites reach the rest. When the channel playing isn't in the list, the dropdown shows it as *Playing: …*.
 
 **Styles** (layout and colors modelled on each remote, without brand logos):
 

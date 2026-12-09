@@ -12,7 +12,7 @@ PKG = _here if (_here / "tv.py").exists() else _here / "custom_components" / "ip
 src = (PKG / "tv.py").read_text()
 tree = ast.parse(src)
 cls = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "TV")
-wanted = {"async_play", "_tune_key", "_is_repeat", "_async_play_locked", "async_step", "_async_step_locked"}
+wanted = {"async_play", "_follow_group", "_tune_key", "_is_repeat", "_async_play_locked", "async_step", "_async_step_locked"}
 methods = [f for f in cls.body if getattr(f, "name", None) in wanted]
 assert {f.name for f in methods} == wanted, {f.name for f in methods}
 lines = src.splitlines()
@@ -45,7 +45,8 @@ g = {"asyncio": asyncio, "time": types.SimpleNamespace(monotonic=lambda: clock[0
      "async_check": fake_check, "async_play_on_player": fake_play_on_player, "get_app": lambda p: None,
      "SOURCE_ACTION": "action", "SOURCE_STEP": "next_previous", "CONF_PLAY_METHOD": "play_method",
      "METHOD_AUTO": "auto", "APP_NONE": "none", "CONF_APP_LAUNCH_DELAY": "d", "DEFAULT_APP_LAUNCH_DELAY": 0,
-     "REPEAT_WINDOW": 5, "channel_blocked": lambda *a: False,
+     "REPEAT_WINDOW": 5, "channel_blocked": lambda *a: False, "callback": lambda f: f,
+     "FAVORITES_GROUP": "\u2605 Favorites",
      "_LOGGER": types.SimpleNamespace(debug=lambda *a: None, warning=lambda *a: None)}
 exec("class Tune:\n" + textwrap.indent(body, "    "), g)
 
@@ -58,6 +59,9 @@ class FakeTV(g["Tune"]):
         s.app_watch = types.SimpleNamespace(own_tune=lambda: None); s.fired = []
     async def async_wake(s): return False
     def set_active(s, p): pass
+    followed = None
+    def _follow_group(s, ch):
+        if s.followed is not None: s.followed.append(ch.number)
     def async_update_listeners(s): pass
     async def _async_fire_changed(s, ch, prev, source, ctx): s.fired.append(ch.number)
 
@@ -79,9 +83,14 @@ async def main():
     await tv.async_play(POOL[1])
     check(typed == [102], f"switching back is not a repeat {typed}")
     # Two quick 'next' presses: two steps, not one.
-    typed.clear()
+    typed.clear(); tv.followed = []
     await asyncio.gather(tv.async_step(1), tv.async_step(1))
     check(typed == [103, 104], f"quick next presses each move on {typed}")
+    check(tv.followed == [], f"next/previous keep the category {tv.followed}")
+    clock[0] += 10
+    await tv.async_play(POOL[0])
+    check(tv.followed == [101], f"other tunes show the channel's category {tv.followed}")
+    tv.followed = None
     # A failed tune isn't remembered, so trying again works.
     typed.clear(); clock[0] += 10
     async def failing(*a): raise RuntimeError("adb")
@@ -95,4 +104,26 @@ async def main():
     check(typed == [101], f"retry after a failed tune {typed}")
 
 asyncio.run(main())
+
+# _follow_group: the category dropdown moves to the tuned channel's group.
+@dataclass(frozen=True)
+class GChannel:
+    name: str; group: str
+saved = []
+class GroupTV:
+    _follow_group = g["Tune"]._follow_group
+    def __init__(s, group, favs=()):
+        s.group = group; s.player = "p"; s.state = {}
+        s.active = types.SimpleNamespace(visible_groups=["News", "Sports", "Movies"])
+        s._states = types.SimpleNamespace(get=lambda p: s.state, save=lambda: saved.append(1))
+        s._favs = list(favs)
+    def favorite_names(s): return s._favs
+def follow(group, ch, favs=()):
+    t = GroupTV(group, favs); t._follow_group(ch); return t.state.get("group")
+check(follow("All channels", GChannel("ESPN", "Sports")) == "Sports", "All channels -> the channel's group")
+check(follow("News", GChannel("ESPN", "Sports")) == "Sports", "another group -> the channel's group")
+check(follow("Sports", GChannel("ESPN", "Sports")) is None, "already in its group: unchanged")
+check(follow("\u2605 Favorites", GChannel("ESPN", "Sports"), favs=["ESPN"]) is None, "favorite while on Favorites: stays")
+check(follow("\u2605 Favorites", GChannel("CNN", "News"), favs=["ESPN"]) == "News", "non-favorite while on Favorites: its group")
+check(follow("News", GChannel("XXX", "Adult")) is None, "group filtered out: unchanged")
 print(f"tune order: {ok} checks passed")
