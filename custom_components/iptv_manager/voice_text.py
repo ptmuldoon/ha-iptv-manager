@@ -34,6 +34,10 @@ VOICE: dict[str, dict[str, Any]] = {
         "loop_words": ["twenty four seven", "twenty-four seven", "24 seven"],
         # "Channel" names that mean the channel playing now ("what's on the TV").
         "now_words": ["tv", "television", "now", "this", "here"],
+        # Words left out when a TV is named ("the bar TV" -> "bar" matches "Basement Bar TV").
+        "tv_words": ["tv", "television", "tele"],
+        # Words before a TV's name at the end of a request ("ESPN on the bar TV").
+        "tv_joiners": ["on", "in"],
         # strftime format for times in replies ("8:30 PM").
         "time_format": "%-I:%M %p",
         # strftime format for a day other than today ("Tuesday").
@@ -45,7 +49,8 @@ VOICE: dict[str, dict[str, Any]] = {
             "no_tvs": "IPTV Manager has no TVs set up",
             "no_area": "There's no area called {area}",
             "no_tv_in_area": "There's no IPTV TV in the {area}",
-            "which_tv": "Which TV? Say the room, for example in the living room. TVs: {tvs}",
+            "which_tv": "Which TV? Say the room or the TV, for example on the living room TV. TVs: {tvs}",
+            "which_tv_in_area": "Which TV in the {area}? {tvs}",
             "no_playlist_loaded": "{tv} has no playlist loaded",
             "no_such_playlist": "{tv} has no playlist called {playlist}",
             "no_such_playlist_list": "{tv} has no playlist called {playlist}. Playlists: {playlists}",
