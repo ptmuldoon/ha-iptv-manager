@@ -55,6 +55,7 @@ from .limits import async_check, channel_blocked
 from .player import (
     async_claim_input,
     async_play_on_player,
+    async_tv_chose_input,
     async_wake_on_lan,
     device_mac,
     normalize_mac,
@@ -646,6 +647,11 @@ class TV:
                 await asyncio.sleep(1)
         await asyncio.sleep(INPUT_SETTLE)
         try:
+            if await async_tv_chose_input(self.hass, self.player):
+                # The TV switched to the box by itself. A second One Touch Play can leave a
+                # Samsung's HDMI-CEC unresponsive (it then ignores the box's Standby).
+                _LOGGER.debug("%s: the TV is already on the box's input", self.name)
+                return
             await async_claim_input(self.hass, self.player)
         except HomeAssistantError as err:
             _LOGGER.warning("%s: couldn't switch the TV to the box's input: %s", self.name, err)
