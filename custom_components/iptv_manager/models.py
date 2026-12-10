@@ -340,7 +340,7 @@ def search_channels(channels: list[Channel], query: str, limit: int = 25) -> lis
 
 # ------------------------------------------------------- the app's own channel numbers
 # Some apps let channels carry their own number instead of the playlist's (TvLok gives a
-# channel copied into a custom group a number like 2 for NBC 2), and then the playlist
+# channel copied into a custom group a number like 206 for ESPN), and then the playlist
 # number no longer tunes it. A TV keeps those as {channel name or playlist number: number}.
 _APP_NUMBER_LINE = re.compile(r"^(.+?)\s*=\s*(\d{1,6})\s*$")
 

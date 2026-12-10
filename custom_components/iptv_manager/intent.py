@@ -1,5 +1,5 @@
 """Voice: IPTVPlayChannel ("watch ESPN", "put on channel 205 in the bedroom", "watch ESPN on
-Backup"), IPTVSetPlaylist ("use the Backup playlist", "switch to the next playlist") and
+<playlist name>"), IPTVSetPlaylist ("use the <playlist name> playlist", "switch to the next playlist") and
 IPTVWhatsOn ("what's on ESPN", "what's on the TV") and IPTVFindProgram ("what channel is the
 Sabres game on": answers from the program guide, never tunes).
 
@@ -262,7 +262,7 @@ GUIDE_SOON = 15 * 60  # a program starting within 15 minutes is tuned now
 
 
 def _spoken_error(intent_obj: intent.Intent, err: intent.IntentHandleError) -> intent.IntentResponse:
-    """Answer with the reason ("I couldn't find ESPN in Backup") instead of Assist's generic
+    """Answer with the reason ("I couldn't find ESPN in <playlist name>") instead of Assist's generic
     "An unexpected error occurred"."""
     response = intent_obj.create_response()
     response.async_set_error(intent.IntentResponseErrorCode.FAILED_TO_HANDLE, str(err))
@@ -284,7 +284,7 @@ def _hub_tvs(hass: HomeAssistant, voice: Voice) -> list[TV]:
 
 
 def _clean_playlist_name(text: str, voice: Voice) -> str:
-    """'the Backup playlist' -> 'backup'."""
+    """'the <playlist name> playlist' -> '<playlist name>'."""
     words = voice.strip_trailing(voice.strip_leading(text.strip().split()), "playlist_words")
     return " ".join(words).casefold()
 
@@ -306,7 +306,7 @@ def _tv_playlist(tv: TV, spoken: str, voice: Voice) -> PlaylistCoordinator | Non
 
 
 def _split_on_playlist(tv: TV, query: str, voice: Voice) -> tuple[str, PlaylistCoordinator | None]:
-    """'ESPN on Backup' -> ('ESPN', Backup) when Backup is one of the TV's playlists."""
+    """'ESPN on <playlist name>' -> ('ESPN', that playlist) when it is one of the TV's playlists."""
     words = query.split()
     joiners = voice.words("from_words")
     for i in range(len(words) - 1, 0, -1):
@@ -362,7 +362,7 @@ class PlayChannelIntent(intent.IntentHandler):
             if (playlist := _tv_playlist(tv, spoken_playlist, voice)) is None:
                 raise intent.IntentHandleError(voice.say("no_such_playlist", tv=tv.name, playlist=spoken_playlist))
         else:
-            # "watch ESPN on Backup" heard by a sentence without a playlist slot.
+            # "watch ESPN on <playlist name>" heard by a sentence without a playlist slot.
             query, named = _split_on_playlist(tv, query, voice)
             playlist = named or playlist
         if playlist is None or playlist.data is None:

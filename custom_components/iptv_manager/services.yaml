@@ -40,9 +40,9 @@ play_channel:
     playlist:
       name: Playlist
       description: >-
-        Name of the playlist to use (e.g. My IPTV). Leave empty to use each TV's active
+        Name of the playlist to use (not case sensitive). Leave empty to use each TV's active
         playlist. (An older config_entry_id still works for now.)
-      example: "My IPTV"
+      example: "Your playlist name"
       selector:
         text:
 
@@ -60,9 +60,9 @@ next_channel:
     playlist:
       name: Playlist
       description: >-
-        Name of the playlist to use (e.g. My IPTV). Leave empty to use each TV's active
+        Name of the playlist to use (not case sensitive). Leave empty to use each TV's active
         playlist. (An older config_entry_id still works for now.)
-      example: "My IPTV"
+      example: "Your playlist name"
       selector:
         text:
 
@@ -80,9 +80,9 @@ previous_channel:
     playlist:
       name: Playlist
       description: >-
-        Name of the playlist to use (e.g. My IPTV). Leave empty to use each TV's active
+        Name of the playlist to use (not case sensitive). Leave empty to use each TV's active
         playlist. (An older config_entry_id still works for now.)
-      example: "My IPTV"
+      example: "Your playlist name"
       selector:
         text:
 
@@ -93,9 +93,9 @@ refresh_playlist:
     playlist:
       name: Playlist
       description: >-
-        Name of the playlist to use (e.g. My IPTV). Leave empty to use each TV's active
+        Name of the playlist to use (not case sensitive). Leave empty to use each TV's active
         playlist. (An older config_entry_id still works for now.)
-      example: "My IPTV"
+      example: "Your playlist name"
       selector:
         text:
 
@@ -131,9 +131,9 @@ send_key:
     playlist:
       name: Playlist
       description: >-
-        Name of the playlist to use (e.g. My IPTV). Leave empty to use each TV's active
+        Name of the playlist to use (not case sensitive). Leave empty to use each TV's active
         playlist. (An older config_entry_id still works for now.)
-      example: "My IPTV"
+      example: "Your playlist name"
       selector:
         text:
 
@@ -156,9 +156,9 @@ launch_app:
     playlist:
       name: Playlist
       description: >-
-        Name of the playlist to use (e.g. My IPTV). Leave empty to use each TV's active
+        Name of the playlist to use (not case sensitive). Leave empty to use each TV's active
         playlist. (An older config_entry_id still works for now.)
-      example: "My IPTV"
+      example: "Your playlist name"
       selector:
         text:
 
@@ -186,9 +186,9 @@ search_channels:
     playlist:
       name: Playlist
       description: >-
-        Name of the playlist to use (e.g. My IPTV). Leave empty to use each TV's active
+        Name of the playlist to use (not case sensitive). Leave empty to use each TV's active
         playlist. (An older config_entry_id still works for now.)
-      example: "My IPTV"
+      example: "Your playlist name"
       selector:
         text:
 
@@ -210,10 +210,10 @@ set_active_playlist:
     playlist:
       name: Playlist
       description: >-
-        The playlist's name (not case sensitive), e.g. My IPTV.
+        The playlist's name (not case sensitive).
         (An older config_entry_id still works for now.)
       required: true
-      example: "My IPTV"
+      example: "Your playlist name"
       selector:
         text:
 
@@ -240,7 +240,7 @@ add_favorite:
     playlist:
       name: Playlist
       description: Name of the playlist the favorite belongs to. Leave empty for the TV's active playlist.
-      example: "My IPTV"
+      example: "Your playlist name"
       selector:
         text:
 
@@ -266,7 +266,7 @@ remove_favorite:
     playlist:
       name: Playlist
       description: Name of the playlist the favorite belongs to. Leave empty for the TV's active playlist.
-      example: "My IPTV"
+      example: "Your playlist name"
       selector:
         text:
 
@@ -287,6 +287,6 @@ get_programs:
     playlist:
       name: Playlist
       description: Name of the playlist to look in. Leave empty to search every playlist.
-      example: "My IPTV"
+      example: "Your playlist name"
       selector:
         text:

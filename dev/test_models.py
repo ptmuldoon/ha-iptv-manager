@@ -49,11 +49,11 @@ def test_find():
     assert models.find_channel(chans, "international").name == "CNN, International"
     assert models.find_channel(chans, "nope") is None
     # 2026-12-09: "espn" picked the first name starting with it, an ESPN+ event feed
-    home = [models.Channel(i, n, name, f"http://x/{i}", "G") for i, (n, name) in enumerate(
+    big = [models.Channel(i, n, name, f"http://x/{i}", "G") for i, (n, name) in enumerate(
         [(9837, "ESPN+ 01: Fairways of Life with Matt Adams"), (17128, "US: ESPN FHD"), (17132, "US: ESPN")])]
-    assert models.find_channel(home, "espn").number == 17132
-    assert models.find_channel(home, "espn fhd").number == 17128
-    assert models.find_channel(home, "espn+ 01").number == 9837
+    assert models.find_channel(big, "espn").number == 17132
+    assert models.find_channel(big, "espn fhd").number == 17128
+    assert models.find_channel(big, "espn+ 01").number == 9837
     # 2026-12-09: "cnn" picked "Radio: CNN" (SiriusXM), earlier in the playlist than US: CNN
     news = [models.Channel(i, n, name, f"http://x/{i}", g) for i, (n, name, g) in enumerate(
         [(12782, "Radio: ESPN Radio", "USA | SiriusXM"), (12817, "Radio: CNN", "USA | SiriusXM"),
@@ -124,18 +124,18 @@ def test_xtream():
 
 def test_app_numbers():
     parse = models.parse_app_numbers
-    text = "NY | Buffalo | NBC WGRZ = 2\n\n# locals\n  16268=7  \nUS: CNN (Backup) = 1234"
+    text = "US: ESPN = 206\n\n# sports\n  16268=7  \nUS: CNN (Backup) = 1234"
     nums = parse(text)
-    assert nums == {"NY | Buffalo | NBC WGRZ": 2, "16268": 7, "US: CNN (Backup)": 1234}, nums
+    assert nums == {"US: ESPN": 206, "16268": 7, "US: CNN (Backup)": 1234}, nums
     assert parse("") == {} and parse(None) == {}
-    for bad in ("WGRZ", "WGRZ = two", "= 5", "WGRZ = 0", "WGRZ = 1234567"):
+    for bad in ("ESPN", "ESPN = two", "= 5", "ESPN = 0", "ESPN = 1234567"):
         assert parse(bad) is None, bad
     assert parse("A = B = 3") == {"A = B": 3}  # the last = splits
     assert parse(models.format_app_numbers(nums)) == nums
     ch = lambda n, name: models.Channel(index=0, number=n, name=name, url="u", group="g")
-    assert models.app_number(nums, ch(16025, "ny | buffalo | nbc wgrz")) == 2  # any case
-    assert models.app_number(nums, ch(16268, "NY | Buffalo | ABC 7 WKBW")) == 7  # by number
-    assert models.app_number(nums, ch(17132, "US: ESPN")) is None
+    assert models.app_number(nums, ch(17132, "us: espn")) == 206  # any case
+    assert models.app_number(nums, ch(16268, "US: ESPN 2")) == 7  # by number
+    assert models.app_number(nums, ch(17200, "US: ESPNU")) is None
     assert models.app_number(None, ch(1, "x")) is None and models.app_number({}, ch(1, "x")) is None
 
 

@@ -61,7 +61,7 @@ split = lambda q: g["_split_on_tv"](TVS, q, en)
 check(split("ESPN on the bar TV") == ("ESPN", BAR), "ESPN on the bar TV")
 check(split("205 on the roku tv") == ("205", ROKU), "number on a TV")
 check(split("Star Wars Movies in the projector") == ("Star Wars Movies", PJ), "in the projector")
-check(split("ESPN on Backup") == ("ESPN on Backup", None), "a playlist is no TV")
+check(split("ESPN on Playlist 2") == ("ESPN on Playlist 2", None), "a playlist is no TV")
 check(split("ESPN") == ("ESPN", None), "no TV named")
 check(split("on the bar TV") == ("on the bar TV", None), "nothing before the TV: not split")
 exact["names"] = {"life on the bar"}

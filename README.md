@@ -30,7 +30,7 @@ A custom integration that loads an IPTV channel list from an **M3U URL** or an *
 
 > **How IPTV Manager talks to your devices:** it doesn't connect to them itself. It sends commands through the Home Assistant integration that controls each device (Android TV, Roku, Apple TV...), and reads only what that integration already reports, such as whether the TV is on and which app is open, plus the list of installed apps on ADB devices. It can't see inside most IPTV apps; on Android TV (ADB) devices with TvLok it reads which channel the app is playing from the app's log, so changes made with the TV's remote are followed too (see [Following channel changes made in the app](#following-channel-changes-made-in-the-app)). Apart from downloading your playlist and program guide from your provider, nothing leaves your home.
 
-> **Voice control (optional):** say "watch ESPN", "put on channel 205", "switch to Sky Sports in the bedroom", ask "what's on ESPN?", or switch provider with "use the My IPTV playlist".
+> **Voice control (optional):** say "watch ESPN", "put on channel 205", "switch to Sky Sports in the bedroom", ask "what's on ESPN?", or switch provider with "use the <playlist name> playlist".
 > - **AI conversation agents** (with *Control Home Assistant* turned on) work with no setup.
 > - **Home Assistant's built-in Assist** needs one file: copy [`examples/custom_sentences/en/iptv_manager.yaml`](https://github.com/ptmuldoon/ha-iptv-manager/blob/main/examples/custom_sentences/en/iptv_manager.yaml) to `custom_sentences/en/iptv_manager.yaml` in your Home Assistant config folder, then restart Home Assistant.
 > - To pick the right TV by voice, put each TV's media player (or its device) in the same **area** as the voice device in that room. Voice speaker setup: see [Voice speakers](#voice-speakers-home-assistant-voice-preview-edition-and-others).
@@ -313,7 +313,7 @@ Apps tuned by number (TvLok, Nobuffr, TiviMate) need the same playlist numbers a
 | TiviMate | `ar.tvplayer.tv` | channel number |
 | iMPlayer | `com.myiptvonline.implayer` | category, then channel. Tested on an onn 4K Pro (Android TV ADB). iMPlayer numbers channels 1, 2, 3 ... inside each category, so IPTV Manager opens the channel's category first, then picks the channel. See [iMPlayer](#implayer) |
 | Nobuffr | `com.nobuffr.app` | channel number. Tested on an onn 4K Pro (Android TV ADB): tunes in about a second from the full-screen player, also with its info banner open, but not from its guide screen. The app must have the same playlist loaded, with the same channel numbers. IPTV Manager can't read back which channel Nobuffr plays (Nobuffr shows it only in its own web dashboard, which has no API) |
-| IPTV Deck | `com.mistykuu.iptvdeck` | channel name. Tested on an onn 4K Pro (Android TV ADB), version 1.11.0. IPTV Manager asks IPTV Deck for each channel by its full name with Android's *play from search*, the request Google Assistant sends, because IPTV Deck's numbers can't be relied on: it takes at most 4 typed digits (16025 opens channel 5), and after a channel is opened by name its numbers count within that channel's category or search results. IPTV Deck picks its closest match: unique names land exactly (NBC WGRZ, 24/7: Star Wars Movies), but a name with close variants can land on one of them (US: ESPN opens US: ESPN 4K). Needs the Android TV (ADB) integration; with Android TV Remote the number is typed, so only channels up to 9999 work. IPTV Manager can't read back which channel IPTV Deck plays |
+| IPTV Deck | `com.mistykuu.iptvdeck` | channel name. Tested on an onn 4K Pro (Android TV ADB), version 1.11.0. IPTV Manager asks IPTV Deck for each channel by its full name with Android's *play from search*, the request Google Assistant sends, because IPTV Deck's numbers can't be relied on: it takes at most 4 typed digits (16025 opens channel 5), and after a channel is opened by name its numbers count within that channel's category or search results. IPTV Deck picks its closest match: unique names land exactly (24/7: Star Wars Movies), but a name with close variants can land on one of them (US: ESPN opens US: ESPN 4K). Needs the Android TV (ADB) integration; with Android TV Remote the number is typed, so only channels up to 9999 work. IPTV Manager can't read back which channel IPTV Deck plays |
 | OTT Navigator | `studio.scillarium.ottnavigator` | channel number |
 | Sparkle TV | `se.hedekonsult.sparkle` | channel number |
 | IPTV Smarters Pro | `com.nst.iptvsmarterstvbox` | channel number |
@@ -411,13 +411,13 @@ The last result is in the TV's diagnostics (`last_tune_check`).
 
 ### App channel numbers
 
-Apps tuned by number (TvLok, TiviMate, Nobuffr) normally use the playlist's numbers. Some let a channel carry **its own number** instead: in TvLok, a channel copied into a custom group can get a number like 2 for NBC 2. TvLok then shows that number in its guide (*Channel: 2* in the channel's options), and typing the playlist number no longer opens the channel.
+Apps tuned by number (TvLok, TiviMate, Nobuffr) normally use the playlist's numbers. Some let a channel carry **its own number** instead: in TvLok, a channel copied into a custom group can get a number like 206 for ESPN. TvLok then shows that number in its guide (*Channel: 2* in the channel's options), and typing the playlist number no longer opens the channel.
 
 List those channels in the TV's settings (✎ → *Settings* → *App channel numbers*), one per line, with the channel's name (or its playlist number), `=` and the app's number:
 
 ```
-NY | Buffalo | NBC WGRZ = 2
-NY | Buffalo | ABC 7 WKBW = 7
+US: ESPN = 206
+US: ESPN 2 = 207
 ```
 
 IPTV Manager then types the app's number for those channels and the playlist number for all others. Names match in any case; a name is safer than a playlist number, which can change when the provider renumbers. Apps that aren't tuned by number (iMPlayer, IPTV Deck) ignore the list.
@@ -656,7 +656,7 @@ Every time IPTV Manager tunes a TV, it fires the **`iptv_manager_channel_changed
 | `entity_id` | `media_player.family_room_tv_adb` | The TV's media player |
 | `tv` | `Family Room TV` | The TV's name in IPTV Manager |
 | `channel`, `number`, `group` | `US: ESPN`, `17132`, `USA \| Sports` | The channel tuned |
-| `playlist`, `playlist_id` | `My IPTV` | The TV's active playlist |
+| `playlist`, `playlist_id` | `<playlist name>` | The TV's active playlist |
 | `previous_channel` | `US: CNN` | The channel before (empty if IPTV Manager didn't know) |
 | `source` | `action`, `dropdown`, `next_previous`, `voice`, `app` | How it was started. `action` is `play_channel`, which the remote card and scripts use. `app` is a change made in the IPTV app itself (see [Following channel changes made in the app](#following-channel-changes-made-in-the-app)) |
 | `user_id`, `user_name` | `Pat` | The Home Assistant user who started it (empty for automations and the TV's own remote) |
@@ -700,10 +700,10 @@ actions:
 
 IPTV Manager adds two intents:
 
-- **`IPTVPlayChannel`**: "watch ESPN", "put on channel 205", "switch to Sky Sports in the bedroom", and "watch ESPN on My IPTV" (or "… on the My IPTV playlist") to take the channel from that playlist, which then becomes the TV's active playlist.
+- **`IPTVPlayChannel`**: "watch ESPN", "put on channel 205", "switch to Sky Sports in the bedroom", and "watch ESPN on <playlist name>" (or "… on the <playlist name> playlist") to take the channel from that playlist, which then becomes the TV's active playlist.
 - **`IPTVWhatsOn`**: "what's on ESPN", "what's on channel 205", "what's on the TV" / "what am I watching" (the channel playing now), with an optional room. Assist answers from the program guide: "US: ESPN is showing Monday Night Football until 11:15 PM, then SportsCenter". Decorative tags such as ᴸᶦᵛᵉ and emoji are left out of the spoken answer. When the TV is off, or another app is open instead of the IPTV app, "what's on the TV" says so ("Family Room TV is on Prime Video", "Family Room TV is off") rather than naming the last IPTV channel.
-- **`IPTVFindProgram`**: "what channel is the Sabres game on?", "when is Monday Night Football on?", "where can I watch the Sabres game?". Assist searches the program guide and only answers, it doesn't change the channel: "NHL Hockey: Sabres at Bruins is on MSG now, until 9:30 PM" or "… starts at 7:00 PM on MSG". It searches the TV's active playlist first, then its other playlists (or just the one you name: "… on the Backup playlist"). Needs a full guide, like guide search below.
-- **`IPTVSetPlaylist`**: "use the My IPTV playlist", "switch to the Backup IPTV playlist in the bedroom", "change the playlist to My IPTV", and "next playlist" / "switch to the other playlist" / "change the playlist" to move to the TV's next playlist.
+- **`IPTVFindProgram`**: "what channel is the Sabres game on?", "when is Monday Night Football on?", "where can I watch the Sabres game?". Assist searches the program guide and only answers, it doesn't change the channel: "NHL Hockey: Sabres at Bruins is on MSG now, until 9:30 PM" or "… starts at 7:00 PM on MSG". It searches the TV's active playlist first, then its other playlists (or just the one you name: "… on the <playlist name> playlist"). Needs a full guide, like guide search below.
+- **`IPTVSetPlaylist`**: "use the <playlist name> playlist", "switch to the <playlist name> playlist in the bedroom", "change the playlist to <playlist name>", and "next playlist" / "switch to the other playlist" / "change the playlist" to move to the TV's next playlist.
 
 - **AI conversation agents** (OpenAI, Anthropic, Google and others with *Control Home Assistant* turned on) can use it straight away; there's nothing to set up.
 - **Home Assistant's built-in Assist agent** needs the sentences: copy [`examples/custom_sentences/en/iptv_manager.yaml`](https://github.com/ptmuldoon/ha-iptv-manager/blob/main/examples/custom_sentences/en/iptv_manager.yaml) into your config folder as `custom_sentences/en/iptv_manager.yaml`, then restart Home Assistant (or run the `conversation.reload` action).
@@ -716,7 +716,7 @@ How it works:
   - **Naming a TV:** any words of its name in IPTV Manager, with or without "TV": "the bar TV", "the projector" and "basement bar TV" all find *Basement Bar TV* / *Basement Projector TV*. Words that fit several TVs ("basement TV") pick by room instead. A channel with exactly the spoken name wins unless you say "TV".
   - **Several TVs in one room:** the one that's on. When none or more than one is on, Assist asks which, naming them. With several TVs and no room, Assist asks too.
 - **Playlist:** said by its name in IPTV Manager (capitals don't matter; "the" and a trailing "playlist" are fine). Only the TV's own playlists count. The playlist sentences need the word *playlist*, so they're never mistaken for a channel. Switching playlist doesn't change the app on the TV, which needs the same provider loaded.
-- **Reply:** Assist says the channel it actually tuned ("Switching Family Room TV to US: ESPN HD") or the playlist now in use, so a wrong match is easy to spot. When something doesn't work it says why ("I couldn't find Golf in My IPTV", "Family Room TV has no playlist called Backup").
+- **Reply:** Assist says the channel it actually tuned ("Switching Family Room TV to US: ESPN HD") or the playlist now in use, so a wrong match is easy to spot. When something doesn't work it says why ("I couldn't find Golf in <playlist name>", "Family Room TV has no playlist called Backup").
 - **Your own sentences win:** custom sentences with a fixed list of channel names (for example "watch ESPN" mapped to an exact channel) are preferred over the wildcard. Keep those for channels where you want a specific feed, and let IPTV Manager catch the rest. Name your own lists something other than `iptv_channel`, `iptv_channel_number` and `iptv_playlist`.
 - Speech-to-text can mishear unusual channel names. If a name keeps going wrong, add it to your own sentence list, or say the channel number.
 

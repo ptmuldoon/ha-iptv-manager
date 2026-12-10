@@ -127,7 +127,7 @@
         "data_description": {
           "play_method": "Auto: Android TV players use the IPTV app chosen before; Kodi, Chromecast, VLC and others get the stream link directly.",
           "follow_app": "Every 15 seconds while the app is open, read which channel it plays (from the app's log, or the channel name it reports to Android, over ADB; TvLok and iMPlayer), so the dropdown, program info, watch time and the channel changed event also follow the remote and the app's guide.",
-          "app_numbers": "For channels the IPTV app gives its own number instead of the playlist's (TvLok does for channels copied into a custom group). One per line: the channel's name or playlist number, then = and the app's number, e.g. NY | Buffalo | NBC WGRZ = 2. Other channels are tuned by their playlist number.",
+          "app_numbers": "For channels the IPTV app gives its own number instead of the playlist's (TvLok does for channels copied into a custom group). One per line: the channel's name or playlist number, then = and the app's number, e.g. US: ESPN = 206. Other channels are tuned by their playlist number.",
           "wake_mac": "Sent before tuning, opening an app or pressing power when the box is off or Home Assistant can't reach it. Leave empty to not use Wake-on-LAN. Home Assistant knows this box as: {mac}. Many boxes only wake over Ethernet.",
           "wake_volume_device": "Before tuning, switch on the volume device chosen above (TV or soundbar) if it is off: with its own turn on, or with Wake-on-LAN to the MAC Home Assistant knows for it. For TVs that don't come on with the box (HDMI-CEC off)."
         }
@@ -146,7 +146,7 @@
       "invalid_playlist": "That URL did not return an M3U playlist ({reason}).",
       "invalid_epg": "That program guide link didn't work ({reason}). Check it, or leave the field empty.",
       "invalid_mac": "That isn't a MAC address. Use 12 hex digits, for example b0:b3:69:33:b8:eb.",
-      "invalid_app_numbers": "Write one channel per line as name = number, for example NY | Buffalo | NBC WGRZ = 2.",
+      "invalid_app_numbers": "Write one channel per line as name = number, for example US: ESPN = 206.",
       "unknown": "Unexpected error, see the Home Assistant log.",
       "password_required": "Enter the password for this server and username.",
       "already_configured": "This playlist is already set up.",
@@ -288,7 +288,7 @@
         "invalid_playlist": "That URL did not return an M3U playlist ({reason}).",
         "invalid_epg": "That program guide link didn't work ({reason}). Check it, or leave the field empty.",
         "invalid_mac": "That isn't a MAC address. Use 12 hex digits, for example b0:b3:69:33:b8:eb.",
-      "invalid_app_numbers": "Write one channel per line as name = number, for example NY | Buffalo | NBC WGRZ = 2.",
+      "invalid_app_numbers": "Write one channel per line as name = number, for example US: ESPN = 206.",
         "unknown": "Unexpected error, see the Home Assistant log.",
         "password_required": "Enter the password for this server and username.",
         "already_configured": "This playlist is already set up.",
@@ -342,7 +342,7 @@
           "data_description": {
             "play_method": "Auto: Android TV players use the IPTV app chosen before; Kodi, Chromecast, VLC and others get the stream link directly.",
             "follow_app": "Every 15 seconds while the app is open, read which channel it plays (from the app's log, or the channel name it reports to Android, over ADB; TvLok and iMPlayer), so the dropdown, program info, watch time and the channel changed event also follow the remote and the app's guide.",
-          "app_numbers": "For channels the IPTV app gives its own number instead of the playlist's (TvLok does for channels copied into a custom group). One per line: the channel's name or playlist number, then = and the app's number, e.g. NY | Buffalo | NBC WGRZ = 2. Other channels are tuned by their playlist number.",
+          "app_numbers": "For channels the IPTV app gives its own number instead of the playlist's (TvLok does for channels copied into a custom group). One per line: the channel's name or playlist number, then = and the app's number, e.g. US: ESPN = 206. Other channels are tuned by their playlist number.",
             "wake_mac": "Sent before tuning, opening an app or pressing power when the box is off or Home Assistant can't reach it. Leave empty to not use Wake-on-LAN. Home Assistant knows this box as: {mac}. Many boxes only wake over Ethernet.",
             "wake_volume_device": "Before tuning, switch on the volume device chosen above (TV or soundbar) if it is off: with its own turn on, or with Wake-on-LAN to the MAC Home Assistant knows for it. For TVs that don't come on with the box (HDMI-CEC off)."
           }
@@ -500,7 +500,7 @@
           "invalid_playlist": "That URL did not return an M3U playlist ({reason}).",
           "invalid_epg": "That program guide link didn't work ({reason}). Check it, or leave the field empty.",
           "invalid_mac": "That isn't a MAC address. Use 12 hex digits, for example b0:b3:69:33:b8:eb.",
-      "invalid_app_numbers": "Write one channel per line as name = number, for example NY | Buffalo | NBC WGRZ = 2."
+      "invalid_app_numbers": "Write one channel per line as name = number, for example US: ESPN = 206."
         },
         "abort": {
           "playlist_gone": "This playlist no longer exists."
@@ -533,7 +533,7 @@
           "invalid_playlist": "That URL did not return an M3U playlist ({reason}).",
           "invalid_epg": "That program guide link didn't work ({reason}). Check it, or leave the field empty.",
           "invalid_mac": "That isn't a MAC address. Use 12 hex digits, for example b0:b3:69:33:b8:eb.",
-      "invalid_app_numbers": "Write one channel per line as name = number, for example NY | Buffalo | NBC WGRZ = 2."
+      "invalid_app_numbers": "Write one channel per line as name = number, for example US: ESPN = 206."
         },
         "abort": {
           "playlist_gone": "This playlist no longer exists."
