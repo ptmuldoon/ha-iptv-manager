@@ -290,6 +290,17 @@ def find_channel(channels: list[Channel], query: str) -> Channel | None:
 _NAME_PREFIX_RE = re.compile(r"^[^:|]{1,30}[:|]\s*")
 
 
+# Audio-only channels: "Radio: CNN", or a radio / SiriusXM category. They lose ties to TV.
+# "Radio-Canada" is a TV network (ICI Radio-Canada Télé), not radio.
+_RADIO_NAME_RE = re.compile(r"^\W*radio\b(?!-canada)", re.IGNORECASE)
+_RADIO_GROUP_RE = re.compile(r"\bradio\b(?!-canada)|\bsirius\s*xm\b", re.IGNORECASE)
+
+
+def is_radio(channel: Channel) -> bool:
+    """True for audio-only channels (radio name tag, radio or SiriusXM category)."""
+    return bool(_RADIO_NAME_RE.match(channel.name) or _RADIO_GROUP_RE.search(channel.group))
+
+
 def _search_rank(name: str, query: str, words: list[str]) -> int | None:
     """How well a folded channel name matches a folded query (lower is better)."""
     if not all(w in name for w in words):
@@ -313,7 +324,8 @@ def search_channels(channels: list[Channel], query: str, limit: int = 25) -> lis
 
     Ranking: exact name, exact name without a provider tag ("US: ESPN" for "espn"),
     starts with the query as a whole word ("ESPN 2", not "ESPN+ 01"), starts with it,
-    contains it, then contains all its words. Ties keep playlist order.
+    contains it, then contains all its words. In a tie a TV channel beats a radio one
+    ("US: CNN" before "Radio: CNN"), then playlist order.
     """
     folded = " ".join(query.casefold().split())
     words = folded.split()
@@ -321,6 +333,6 @@ def search_channels(channels: list[Channel], query: str, limit: int = 25) -> lis
     for pos, ch in enumerate(channels):
         rank = _search_rank(ch.name.casefold(), folded, words)
         if rank is not None:
-            ranked.append((rank, pos, ch))
-    ranked.sort(key=lambda item: item[:2])
-    return [ch for _, _, ch in ranked[:limit]]
+            ranked.append((rank, is_radio(ch), pos, ch))
+    ranked.sort(key=lambda item: item[:3])
+    return [item[3] for item in ranked[:limit]]

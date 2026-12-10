@@ -54,6 +54,19 @@ def test_find():
     assert models.find_channel(home, "espn").number == 17132
     assert models.find_channel(home, "espn fhd").number == 17128
     assert models.find_channel(home, "espn+ 01").number == 9837
+    # 2026-12-09: "cnn" picked "Radio: CNN" (SiriusXM), earlier in the playlist than US: CNN
+    news = [models.Channel(i, n, name, f"http://x/{i}", g) for i, (n, name, g) in enumerate(
+        [(12782, "Radio: ESPN Radio", "USA | SiriusXM"), (12817, "Radio: CNN", "USA | SiriusXM"),
+         (13000, "CNN Talk", "Talk Radio"), (15384, "US: CNN", "USA | News"), (17132, "US: ESPN", "USA | Sports")])]
+    assert models.find_channel(news, "cnn").number == 15384
+    assert models.find_channel(news, "espn").number == 17132
+    assert models.find_channel(news, "espn radio").number == 12782
+    assert models.find_channel(news, "cnn talk").number == 13000  # a better match still wins
+    assert [c.number for c in models.search_channels(news, "cnn")] == [15384, 12817, 13000]
+    assert models.is_radio(news[0]) and models.is_radio(news[2]) and not models.is_radio(news[3])
+    assert not models.is_radio(models.Channel(0, 1, "Radiohead Live", "http://x", "Music"))
+    assert not models.is_radio(models.Channel(0, 1, "Radio-Canada Télé", "http://x", "CA | ICI Radio-Canada"))
+    assert models.is_radio(models.Channel(0, 1, "107.7 2day FM", "http://x", "CA | Radio Canada 🎵"))
     assert [c.name for c in models.search_channels(chans, "espn")] == ["ESPN HD", "ESPN2"]
 
 

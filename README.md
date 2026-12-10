@@ -703,7 +703,7 @@ data:
   entity_id: media_player.living_room_shield
   channel: "ESPN"        # or 105
 ```
-A name picks the best match among the channels your filter shows, the same order as the card's search: the exact name, then the name without its provider tag ("US: ESPN" for `ESPN`), then names starting with it as a whole word ("ESPN 2", not "ESPN+ 01: ..."), then names starting with it, containing it, or containing all its words. Equal matches keep playlist order.
+A name picks the best match among the channels your filter shows, the same order as the card's search: the exact name, then the name without its provider tag ("US: ESPN" for `ESPN`), then names starting with it as a whole word ("ESPN 2", not "ESPN+ 01: ..."), then names starting with it, containing it, or containing all its words. In a tie a TV channel beats a radio one (a name starting with "Radio", or a radio or SiriusXM category), then playlist order.
 
 **Force a method for one call** (e.g. send the URL to Kodi even if auto picked something else)
 ```yaml
