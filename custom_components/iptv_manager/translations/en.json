@@ -52,7 +52,7 @@
         },
         "data_description": {
           "name": "Shown on the TV's playlist select, the remote card's playlist picker and entity names. Entity IDs don't change.",
-          "full_guide": "Xtream: also download the provider's whole guide (xmltv.php) on the schedule below, so voice can find shows and games by name (\"put on the Sabres game\"). Only your visible categories are kept, but the download can be large.",
+          "full_guide": "Xtream: also download the provider's whole guide (xmltv.php) on the schedule below, so voice can find shows and games by name (\"put on the Maple Leafs game\"). Only your visible categories are kept, but the download can be large.",
           "refresh_time": "Refresh at this time every day instead of every few hours, for example at night so channel numbers change while nobody is watching. Leave empty to use the interval above.",
           "epg_update_interval": "M3U playlists with a program guide, and Xtream playlists with the full guide. The guide keeps programs until the next download plus 18 hours, so longer intervals store more. Refresh playlist also downloads the guide.",
           "user_agent": "Some providers only answer IPTV apps. Keep IPTVSmartersPlayer unless your provider needs another (e.g. okhttp/4.12.0 or TiviMate/5.1.6)."
@@ -216,7 +216,7 @@
           },
           "data_description": {
             "name": "Shown on the TV's playlist select, the remote card's playlist picker and entity names. Entity IDs don't change.",
-            "full_guide": "Xtream: also download the provider's whole guide (xmltv.php) on the schedule below, so voice can find shows and games by name (\"put on the Sabres game\"). Only your visible categories are kept, but the download can be large.",
+            "full_guide": "Xtream: also download the provider's whole guide (xmltv.php) on the schedule below, so voice can find shows and games by name (\"put on the Maple Leafs game\"). Only your visible categories are kept, but the download can be large.",
             "refresh_time": "Refresh at this time every day instead of every few hours, for example at night so channel numbers change while nobody is watching. Leave empty to use the interval above.",
           "epg_update_interval": "M3U playlists with a program guide, and Xtream playlists with the full guide. The guide keeps programs until the next download plus 18 hours, so longer intervals store more. Refresh playlist also downloads the guide.",
             "user_agent": "Some providers only answer IPTV apps. Keep IPTVSmartersPlayer unless your provider needs another (e.g. okhttp/4.12.0 or TiviMate/5.1.6)."

@@ -27,7 +27,7 @@ VOICE: dict[str, dict[str, Any]] = {
         "next_words": ["next", "other", "another"],
         # Words between a channel and a playlist name ("ESPN on <playlist name>", "205 from <playlist name>").
         "from_words": ["on", "from"],
-        # Words dropped from the end of a request for a show or event ("the Sabres game").
+        # Words dropped from the end of a request for a show or event ("the Maple Leafs game").
         "event_words": ["game", "match", "fight", "race", "event", "show", "live"],
         # Spoken forms of "24/7" before a show ("put on twenty four seven Seinfeld"): only that
         # show's 24/7 channel. Digit forms (24/7, 24-7, 24 7, 247) are understood in any language.
