@@ -12,6 +12,9 @@ the log and strips links (they hold the login) before anything is sent back.
 
 Quick channel surfing logs every channel passed, so a tune only counts once it has played
 for SETTLE seconds.
+
+The same lines confirm IPTV Manager's own tunes (async_confirm): the first channel the app
+shows after a tune is the one the typed number opened.
 """
 
 from __future__ import annotations
@@ -38,6 +41,7 @@ _LOGGER = logging.getLogger(__name__)
 POLL = timedelta(seconds=15)
 SETTLE = 8  # seconds a channel must play before it counts as watched
 TIMEOUT = 10
+CONFIRM_POLL = 2  # seconds between looks while confirming a tune
 
 # package -> (text that marks a tune line, for grep -F on the device; stream id pattern)
 APP_TUNE_LOGS: dict[str, tuple[str, re.Pattern[str]]] = {
@@ -93,9 +97,36 @@ class AppChannelWatcher:
         return async_track_time_interval(self.hass, self._on_tick, POLL)
 
     @callback
-    def own_tune(self) -> None:
-        """IPTV Manager is tuning: tune lines from before now are out of date."""
+    def own_tune(self) -> float:
+        """IPTV Manager is tuning: tune lines from before now are out of date. Returns now."""
         self._ignore_before = time.time()
+        return self._ignore_before
+
+    async def async_confirm(self, since: float, wait: float) -> tuple[str | None, bool]:
+        """(stream id, new): the first channel the app showed after `since` (Home Assistant
+        time), waiting up to `wait` seconds for it, with new=True. If it showed none, the
+        last channel it showed before (the app logs nothing when asked for the channel it is
+        already on) with new=False, or (None, False)."""
+        deadline = time.monotonic() + wait
+        latest: str | None = None
+        self._busy = True  # the regular poll would read the same lines meanwhile
+        try:
+            while True:
+                await asyncio.sleep(CONFIRM_POLL)
+                try:
+                    tunes = await self._async_read()
+                except Exception as err:  # noqa: BLE001 - ADB busy: try again
+                    _LOGGER.debug("%s: could not read the app's channel: %r", self.tv.name, err)
+                    tunes = []
+                for when, stream_id in tunes:
+                    if when >= since - 1:
+                        return stream_id, True
+                if tunes:
+                    latest = tunes[-1][1]
+                if time.monotonic() >= deadline:
+                    return latest, False
+        finally:
+            self._busy = False
 
     @callback
     def _on_tick(self, _now: Any) -> None:
@@ -117,10 +148,11 @@ class AppChannelWatcher:
         finally:
             self._busy = False
 
-    async def _async_check_once(self) -> None:
+    async def _async_read(self) -> list[tuple[float, str]]:
+        """The app's last tunes as [(Home Assistant time, stream id)], oldest first."""
         package = self.tv.default_app
-        if package is None:
-            return
+        if package is None or package not in APP_TUNE_LOGS:
+            return []
         async with asyncio.timeout(TIMEOUT):
             response = await self.hass.services.async_call(
                 "androidtv",
@@ -133,20 +165,25 @@ class AppChannelWatcher:
         if isinstance(response, dict):
             output = str((response.get(self.tv.player) or {}).get("adb_response") or "")
         tunes, device_now = parse_tunes(package, output)
-        if not tunes or device_now is None:
-            return
+        if device_now is None:
+            return []
         # Device time -> Home Assistant time (the clocks may differ a little).
         offset = device_now - time.time()
-        logged, stream_id = tunes[-1]
-        when = logged - offset
+        return [(logged - offset, stream_id) for logged, stream_id in tunes]
+
+    async def _async_check_once(self) -> None:
+        tunes = await self._async_read()
+        if not tunes:
+            return
+        when, stream_id = tunes[-1]
         self.last_seen = f"{stream_id} at {time.strftime('%H:%M:%S', time.localtime(when))}"
         if when < self._ignore_before - 1:
             return  # from before IPTV Manager's own tune; that one hasn't shown yet
         if time.time() - when < SETTLE:
             return  # just tuned, maybe surfing: look again next time
-        if self._seen == (logged, stream_id):
+        if self._seen is not None and self._seen[1] == stream_id and abs(self._seen[0] - when) < 3:
             return
-        self._seen = (logged, stream_id)
+        self._seen = (when, stream_id)
         current = self.tv.now_playing
         if current is not None and xtream_stream_id(current.url) == stream_id:
             return

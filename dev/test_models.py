@@ -122,6 +122,23 @@ def test_xtream():
     assert chans[1].logo is None and chans[0].tvg_id == "a.us"
 
 
+def test_app_numbers():
+    parse = models.parse_app_numbers
+    text = "NY | Buffalo | NBC WGRZ = 2\n\n# locals\n  16268=7  \nUS: CNN (Backup) = 1234"
+    nums = parse(text)
+    assert nums == {"NY | Buffalo | NBC WGRZ": 2, "16268": 7, "US: CNN (Backup)": 1234}, nums
+    assert parse("") == {} and parse(None) == {}
+    for bad in ("WGRZ", "WGRZ = two", "= 5", "WGRZ = 0", "WGRZ = 1234567"):
+        assert parse(bad) is None, bad
+    assert parse("A = B = 3") == {"A = B": 3}  # the last = splits
+    assert parse(models.format_app_numbers(nums)) == nums
+    ch = lambda n, name: models.Channel(index=0, number=n, name=name, url="u", group="g")
+    assert models.app_number(nums, ch(16025, "ny | buffalo | nbc wgrz")) == 2  # any case
+    assert models.app_number(nums, ch(16268, "NY | Buffalo | ABC 7 WKBW")) == 7  # by number
+    assert models.app_number(nums, ch(17132, "US: ESPN")) is None
+    assert models.app_number(None, ch(1, "x")) is None and models.app_number({}, ch(1, "x")) is None
+
+
 def test_roundtrip():
     ch = models.parse_m3u(SAMPLE)[0]
     assert models.Channel.from_dict(ch.as_dict()) == ch

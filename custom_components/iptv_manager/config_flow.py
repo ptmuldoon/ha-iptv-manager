@@ -71,6 +71,7 @@ from .const import (
     CONF_APP_DISPLAY_NAME,
     CONF_APP_LAUNCH_DELAY,
     CONF_APP_NAMES,
+    CONF_APP_NUMBERS,
     CONF_CATEGORIES,
     CONF_CHANNEL_FILTER,
     CONF_HIDDEN_GROUPS,
@@ -125,7 +126,7 @@ from .discovery import (
     discover_players,
 )
 from .entity import player_name, tv_title
-from .models import is_adult_group, visible_groups
+from .models import format_app_numbers, is_adult_group, parse_app_numbers, visible_groups
 from .app_watch import can_follow
 from .player import device_mac, normalize_mac, player_platform
 
@@ -617,7 +618,14 @@ class _TVSteps:
             mac_text = str(user_input.get(CONF_WAKE_MAC) or "").strip()
             if mac_text and normalize_mac(mac_text) is None:
                 errors[CONF_WAKE_MAC] = "invalid_mac"
+            app_numbers = parse_app_numbers(user_input.get(CONF_APP_NUMBERS))
+            if app_numbers is None:
+                errors[CONF_APP_NUMBERS] = "invalid_app_numbers"
         if user_input is not None and not errors:
+            if app_numbers:
+                self._tv[CONF_APP_NUMBERS] = app_numbers
+            else:
+                self._tv.pop(CONF_APP_NUMBERS, None)
             if mac := normalize_mac(user_input.get(CONF_WAKE_MAC)):
                 self._tv[CONF_WAKE_MAC] = mac
             else:
@@ -651,6 +659,13 @@ class _TVSteps:
         if can_follow(self.hass, self._tv[CONF_PLAYER], package):
             # Only shown where it works: Android TV (ADB) with an app that logs its tunes.
             fields[vol.Required(CONF_FOLLOW_APP, default=self._tv.get(CONF_FOLLOW_APP, True))] = bool
+        # Channels the app gives its own number (e.g. TvLok custom groups): one per line.
+        fields[
+            vol.Optional(
+                CONF_APP_NUMBERS,
+                description={"suggested_value": format_app_numbers(self._tv.get(CONF_APP_NUMBERS))},
+            )
+        ] = TextSelector(TextSelectorConfig(multiline=True))
         # Wake-on-LAN: off unless a MAC is entered (the one Home Assistant knows is shown).
         fields[vol.Optional(CONF_WAKE_MAC, description={"suggested_value": self._tv.get(CONF_WAKE_MAC)})] = str
         fields[vol.Required(CONF_WAKE_VOLUME, default=self._tv.get(CONF_WAKE_VOLUME, False))] = bool

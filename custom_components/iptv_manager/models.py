@@ -336,3 +336,40 @@ def search_channels(channels: list[Channel], query: str, limit: int = 25) -> lis
             ranked.append((rank, is_radio(ch), pos, ch))
     ranked.sort(key=lambda item: item[:3])
     return [item[3] for item in ranked[:limit]]
+
+
+# ------------------------------------------------------- the app's own channel numbers
+# Some apps let channels carry their own number instead of the playlist's (TvLok gives a
+# channel copied into a custom group a number like 2 for NBC 2), and then the playlist
+# number no longer tunes it. A TV keeps those as {channel name or playlist number: number}.
+_APP_NUMBER_LINE = re.compile(r"^(.+?)\s*=\s*(\d{1,6})\s*$")
+
+
+def parse_app_numbers(text: str | None) -> dict[str, int] | None:
+    """Lines "<channel name or playlist number> = <number in the app>" (blank lines and
+    lines starting with # are skipped). None when a line doesn't read that way."""
+    numbers: dict[str, int] = {}
+    for raw in (text or "").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if (m := _APP_NUMBER_LINE.match(line)) is None or int(m.group(2)) == 0:
+            return None
+        numbers[m.group(1).strip()] = int(m.group(2))
+    return numbers
+
+
+def format_app_numbers(numbers: dict[str, int] | None) -> str:
+    """The text a TV's app numbers are edited as."""
+    return "\n".join(f"{key} = {number}" for key, number in (numbers or {}).items())
+
+
+def app_number(numbers: dict[str, int] | None, channel: Channel) -> int | None:
+    """The app's own number for the channel: matched by name (any case), else by number."""
+    if not numbers:
+        return None
+    name = channel.name.casefold()
+    for key, number in numbers.items():
+        if key.casefold() == name:
+            return number
+    return numbers.get(str(channel.number))
