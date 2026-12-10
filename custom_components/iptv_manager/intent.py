@@ -1,7 +1,7 @@
 """Voice: IPTVPlayChannel ("watch ESPN", "put on channel 205 in the bedroom", "watch ESPN on
 <playlist name>"), IPTVSetPlaylist ("use the <playlist name> playlist", "switch to the next playlist") and
 IPTVWhatsOn ("what's on ESPN", "what's on the TV") and IPTVFindProgram ("what channel is the
-Sabres game on": answers from the program guide, never tunes).
+Maple Leafs game on": answers from the program guide, never tunes).
 
 Home Assistant loads this file itself (intent platform). The handler also becomes a tool
 for AI conversation agents. Sentences for the built-in Assist agent ship separately as
@@ -178,7 +178,7 @@ def _find(playlist, query: str, voice: Voice):
     if len(words) > 1 and (shorter := voice.strip_trailing(words, "channel_words")) != words:
         tries.append(" ".join(shorter))
     if len(words) > 1 and (shorter := voice.strip_trailing(words, "event_words")) != words:
-        tries.append(" ".join(shorter))  # "buffalo sabres game" -> "buffalo sabres"
+        tries.append(" ".join(shorter))  # "toronto maple leafs game" -> "toronto maple leafs"
     for text in tries:
         if not text:
             continue
@@ -194,7 +194,7 @@ def _find(playlist, query: str, voice: Voice):
 
 def _request_words(query: str, voice: Voice) -> list[str]:
     """A spoken request without a leading article or a trailing channel / event word
-    ("the Buffalo Sabres game" -> ["Buffalo", "Sabres"])."""
+    ("the Toronto Maple Leafs game" -> ["Toronto", "Maple", "Leafs"])."""
     words = voice.strip_leading(query.split())
     if len(words) > 1:
         words = voice.strip_trailing(voice.strip_trailing(words, "event_words"), "channel_words")
@@ -577,7 +577,7 @@ class FindProgramIntent(intent.IntentHandler):
     description = (
         "Tells which channel a show or sports event is on and when, by searching the IPTV "
         "program guide (on now or within the next day). Only answers; it doesn't change the "
-        "channel. Give the show or event (for example the Buffalo Sabres game), optionally "
+        "channel. Give the show or event (for example the Toronto Maple Leafs game), optionally "
         "the room the TV is in."
     )
 
@@ -642,7 +642,7 @@ class FindProgramIntent(intent.IntentHandler):
                 response.async_set_speech(voice.say("program_not_found", title=spoken))
             return response
 
-        # A team or event channel's guide often just repeats its name ("US: BUFFALO SABRES"):
+        # A team or event channel's guide often just repeats its name ("US: TORONTO MAPLE LEAFS"):
         # prefer a real program title, else say the channel.
         def placeholder(hit) -> bool:
             return loose_name(hit[1]["title"]) == loose_name(hit[0].name)

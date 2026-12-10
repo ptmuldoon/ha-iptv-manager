@@ -79,17 +79,17 @@ check(epg.header_epg_urls("#EXTINF:-1,x\nhttp://s\n") == [], "no header")
 check(epg.split_urls(" http://a/x.xml ,\nhttp://b/y.xml.gz ") == ["http://a/x.xml", "http://b/y.xml.gz"], "split typed links")
 check(epg.parse_time("bad") is None and epg.parse_time("20261207180000+0100") == t("2026-12-07 17:00"), "time parsing")
 
-# title search (voice: "put on the Sabres game")
-check(epg.title_words("NHL Hockey: Sabres at Bruins \u1d38\u1da6\u1d5b\u1d49") == ["nhl", "hockey", "sabres", "at", "bruins"], "title words")
-check(epg.title_matches(["sabre"], "NHL Hockey: Sabres at Bruins") and not epg.title_matches(["sabres", "leafs"], "NHL Hockey: Sabres at Bruins"), "prefix, all words")
+# title search (voice: "put on the Maple Leafs game")
+check(epg.title_words("NHL Hockey: Maple Leafs at Bruins \u1d38\u1da6\u1d5b\u1d49") == ["nhl", "hockey", "maple", "leafs", "at", "bruins"], "title words")
+check(epg.title_matches(["leaf"], "NHL Hockey: Maple Leafs at Bruins") and not epg.title_matches(["leafs", "canadiens"], "NHL Hockey: Maple Leafs at Bruins"), "prefix, all words")
 G = epg.Guide(programmes={
-    "msg": [(NOW - 600, NOW + 3000, "NHL Hockey: Sabres at Bruins"), (NOW + 3000, NOW + 6000, "Sabres Postgame")],
-    "tsn": [(NOW + 7200, NOW + 9000, "NHL Hockey: Sabres at Bruins")],
-    "old": [(NOW - 9000, NOW - 3600, "NHL Hockey: Sabres at Leafs")],
-    "far": [(NOW + 40 * 3600, NOW + 41 * 3600, "Sabres Classic")]})
-hits = G.search(["sabres", "bruins"], NOW, 26 * 3600)
+    "msg": [(NOW - 600, NOW + 3000, "NHL Hockey: Maple Leafs at Bruins"), (NOW + 3000, NOW + 6000, "Maple Leafs Postgame")],
+    "tsn": [(NOW + 7200, NOW + 9000, "NHL Hockey: Maple Leafs at Bruins")],
+    "old": [(NOW - 9000, NOW - 3600, "NHL Hockey: Maple Leafs at Canadiens")],
+    "far": [(NOW + 40 * 3600, NOW + 41 * 3600, "Maple Leafs Classic")]})
+hits = G.search(["leafs", "bruins"], NOW, 26 * 3600)
 check(sorted(k for k, *_ in hits) == ["msg", "tsn"], hits)
-check([k for k, *_ in G.search(["sabres"], NOW, 26 * 3600)].count("far") == 0, "beyond the search window")
+check([k for k, *_ in G.search(["leafs"], NOW, 26 * 3600)].count("far") == 0, "beyond the search window")
 check(G.search([], NOW, 3600) == [], "no words, no hits")
 
 # broken XML raises (the coordinator turns that into a warning, keeping the old guide)
