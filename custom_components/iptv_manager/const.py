@@ -22,6 +22,7 @@ CONF_PLAYER = "player"  # TV: its media player
 CONF_PLAYLISTS = "playlists"  # TV: playlist sub-entry ids it can use (missing = every playlist)
 CONF_VOLUME_PLAYER = "volume_player"  # TV: media player that takes the volume keys
 CONF_FOLLOW_APP = "follow_app"  # TV: follow channel changes made in the app (default on)
+CONF_APP_NUMBERS = "app_numbers"  # TV: {channel name or playlist number: the IPTV app's own number}
 CONF_WAKE_MAC = "wake_mac"  # TV: Wake-on-LAN MAC of the box, sent before tuning when it is asleep
 CONF_WAKE_VOLUME = "wake_volume_device"  # TV: also switch on the volume device (TV / soundbar)
 CONF_LEGACY_IDS = "legacy_ids"  # hub: {pre-1.0 config entry id: playlist sub-entry id}

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 from collections.abc import Callable, Mapping
 from datetime import timedelta
 import logging
@@ -28,6 +29,7 @@ from .const import (
     CONF_ANDROID_PACKAGE,
     CONF_APP_LAUNCH_DELAY,
     CONF_APP_NAMES,
+    CONF_APP_NUMBERS,
     CONF_FOLLOW_APP,
     CONF_IPTV_APP,
     CONF_PLAY_METHOD,
@@ -44,13 +46,21 @@ from .const import (
     FAVORITES_GROUP,
     MAX_SELECT_OPTIONS,
     METHOD_AUTO,
+    METHOD_CHANNEL_NUMBER,
     STORAGE_VERSION,
     TV_STATE_STORE,
 )
 from .app_watch import AppChannelWatcher, can_follow
 from .coordinator import IPTVData, PlaylistCoordinator, channel_label
-from .discovery import app_display_name, async_installed_packages, get_app, looks_like_iptv
-from .models import Channel
+from .discovery import (
+    NUMBERS_PLAYLIST,
+    IPTVApp,
+    app_display_name,
+    async_installed_packages,
+    get_app,
+    looks_like_iptv,
+)
+from .models import Channel, app_number, xtream_stream_id
 from .limits import async_check, channel_blocked
 from .player import (
     async_claim_input,
@@ -60,6 +70,7 @@ from .player import (
     device_mac,
     normalize_mac,
     player_platform,
+    resolve_method,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -74,6 +85,12 @@ INPUT_SETTLE = 3  # then this long for the TV to finish starting up
 # A request for the channel just tuned, this soon after, is a repeat (a double tap, or
 # the card, a voice request and an automation at once): it's dropped, not typed again.
 REPEAT_WINDOW = 5
+# After typing a number in an app that logs its tunes (TvLok), IPTV Manager waits this long
+# for the app to show a channel and checks it's the one asked for. If not, the playlist is
+# refreshed (at most every SYNC_REFRESH_GAP seconds) in case the provider renumbered
+# channels, and the channel is tuned once more by its new number.
+TUNE_CHECK_WAIT = 20
+SYNC_REFRESH_GAP = 600
 
 
 class TVStateStore:
@@ -127,6 +144,9 @@ class TV:
         # One tune at a time: digits typed by two tunes at once mix into a wrong number.
         self._tune_lock = asyncio.Lock()
         self._last_tune: tuple[tuple[Any, ...], float] | None = None  # (channel key, when done)
+        self._tune_gen = 0  # bumped by every tune and app change: a check of an older one stops
+        self._sync_refresh_at: float | None = None  # monotonic time of the last check refresh
+        self.last_tune_check: str | None = None  # for diagnostics
 
     @callback
     def _cancel_programme_timer(self) -> None:
@@ -544,6 +564,7 @@ class TV:
         app_package: str | None = None,
         source: str = SOURCE_ACTION,
         context: Context | None = None,
+        retry: bool = False,
     ) -> None:
         """Tune the TV. A channel from another of its playlists makes that one active.
 
@@ -555,7 +576,9 @@ class TV:
         """
         await async_check(self, self._data.limits, channel, source, context)
         async with self._tune_lock:
-            await self._async_play_locked(channel, playlist, method, app_package, source, context)
+            await self._async_play_locked(
+                channel, playlist, method, app_package, source, context, retry
+            )
 
     @staticmethod
     def _tune_key(channel: Channel) -> tuple[Any, ...]:
@@ -579,6 +602,7 @@ class TV:
         app_package: str | None,
         source: str,
         context: Context | None,
+        retry: bool = False,
     ) -> None:
         if self._is_repeat(channel):
             _LOGGER.debug("%s: %s was just tuned, repeat request dropped", self.name, channel.number)
@@ -589,13 +613,16 @@ class TV:
             _LOGGER.warning("%s: wake before tuning failed: %s", self.name, err)
         previous = self.now_playing
         package = self.default_app if app_package is None else app_package
-        self.app_watch.own_tune()
+        app = None if package in (None, "", APP_NONE) else get_app(package)
+        play_method = method or self.settings.get(CONF_PLAY_METHOD, METHOD_AUTO)
+        self._tune_gen += 1
+        since = self.app_watch.own_tune()
         await async_play_on_player(
             self.hass,
             self.player,
-            channel,
-            method or self.settings.get(CONF_PLAY_METHOD, METHOD_AUTO),
-            None if package in (None, "", APP_NONE) else get_app(package),
+            self._with_app_number(channel, app),
+            play_method,
+            app,
             float(self.settings.get(CONF_APP_LAUNCH_DELAY, DEFAULT_APP_LAUNCH_DELAY)),
             pool.data if (pool := playlist or self.active) is not None else None,
         )
@@ -607,6 +634,125 @@ class TV:
         self._last_tune = (self._tune_key(channel), time.monotonic())
         self.async_update_listeners()
         await self._async_fire_changed(channel, previous, source, context)
+        if self._checks_tune(app, play_method):
+            self._start_tune_check(channel, playlist, since, source, context, retry)
+
+    def _with_app_number(self, channel: Channel, app: IPTVApp | None) -> Channel:
+        """The channel with the app's own number, when the TV's settings give it one."""
+        if app is not None and app.numbers != NUMBERS_PLAYLIST:
+            return channel  # tuned by category or name: numbers aren't typed
+        number = app_number(self.settings.get(CONF_APP_NUMBERS), channel)
+        if number is None or number == channel.number:
+            return channel
+        _LOGGER.debug("%s: %s is number %s in the app", self.name, channel.name, number)
+        return replace(channel, number=number)
+
+    def _checks_tune(self, app: IPTVApp | None, method: str) -> bool:
+        """The number typed can be checked: the TV's own app logs its tunes (TvLok, ADB)."""
+        return (
+            app is not None
+            and app.package == self.default_app
+            and app.numbers == NUMBERS_PLAYLIST
+            and self.follows_app
+            and resolve_method(self.hass, self.player, method, app) == METHOD_CHANNEL_NUMBER
+        )
+
+    @callback
+    def _start_tune_check(
+        self,
+        channel: Channel,
+        playlist: PlaylistCoordinator | None,
+        since: float,
+        source: str,
+        context: Context | None,
+        retry: bool,
+    ) -> None:
+        self.hass.async_create_background_task(
+            self._async_check_tune(channel, playlist, since, source, context, retry, self._tune_gen),
+            f"iptv_manager check tune {self.player}",
+        )
+
+    async def _async_check_tune(
+        self,
+        channel: Channel,
+        playlist: PlaylistCoordinator | None,
+        since: float,
+        source: str,
+        context: Context | None,
+        retry: bool,
+        gen: int,
+    ) -> None:
+        """Check the app opened the channel asked for; if not, refresh and tune it again."""
+        expected = xtream_stream_id(channel.url)
+        if expected is None:
+            return
+        seen, new = await self.app_watch.async_confirm(since, TUNE_CHECK_WAIT)
+        if gen != self._tune_gen:
+            return  # another tune (or a change in the app) came since
+        asked = f"{channel.number} {channel.name}"
+        if not new and seen == expected:
+            self.last_tune_check = f"{asked}: confirmed (already playing)"
+            _LOGGER.debug("%s: the app was already on %s", self.name, asked)
+            return
+        if not new:
+            self.last_tune_check = f"{asked}: the app showed no channel within {TUNE_CHECK_WAIT} s"
+            _LOGGER.info(
+                "%s: %s showed no channel within %s s of tuning %s. If the app gives this "
+                "channel its own number (a channel copied into a custom group can have one), "
+                "add it under App channel numbers in the TV's settings",
+                self.name, self.default_app_name or "The app", TUNE_CHECK_WAIT, asked,
+            )
+            return
+        if seen == expected:
+            self.last_tune_check = f"{asked}: confirmed"
+            _LOGGER.debug("%s: the app confirmed %s", self.name, asked)
+            return
+        pool = playlist or self.active
+        app_name = self.default_app_name or "The app"
+        played = pool.channel_by_stream_id(seen) if pool is not None else None
+        got = f"{played.number} {played.name}" if played is not None else f"stream {seen}"
+        self.last_tune_check = f"{asked}: the app played {got}"
+        if retry:
+            _LOGGER.warning(
+                "%s: %s still played %s after tuning %s again by its new number",
+                self.name, app_name, got, asked,
+            )
+            return
+        refreshed = False
+        if pool is not None and (
+            self._sync_refresh_at is None
+            or time.monotonic() - self._sync_refresh_at > SYNC_REFRESH_GAP
+        ):
+            self._sync_refresh_at = time.monotonic()
+            _LOGGER.info(
+                "%s: %s played %s instead of %s; refreshing %s in case the provider "
+                "renumbered channels",
+                self.name, app_name, got, asked, pool.title,
+            )
+            await pool.async_refresh()
+            refreshed = pool.problem is None
+        if gen != self._tune_gen:
+            return
+        fresh = pool.channel_by_stream_id(expected) if pool is not None else None
+        if fresh is not None and fresh.number != channel.number:
+            _LOGGER.info(
+                "%s: %s is now number %s (was %s): tuning it again",
+                self.name, channel.name, fresh.number, channel.number,
+            )
+            self.last_tune_check = f"{asked}: renumbered to {fresh.number}, tuned again"
+            await self.async_play(fresh, playlist, source=source, context=context, retry=True)
+            return
+        if fresh is None and refreshed:
+            why = f"{channel.name} is no longer in {pool.title}"
+        elif refreshed:
+            why = (
+                f"{pool.title} still gives it number {channel.number}, so {app_name}'s own "
+                "playlist may be out of date (refresh it in the app), or something on screen "
+                "took the number"
+            )
+        else:
+            why = "the playlist couldn't be refreshed just now, so the numbers weren't checked"
+        _LOGGER.warning("%s: %s played %s instead of %s: %s", self.name, app_name, got, asked, why)
 
     async def async_app_changed(self, channel: Channel, playlist: PlaylistCoordinator) -> None:
         """The IPTV app changed channel by itself (remote, its guide): follow it.
@@ -614,6 +760,7 @@ class TV:
         Limits can't refuse this one (it is already playing); its watch time counts.
         """
         previous = self.now_playing
+        self._tune_gen += 1  # a check of IPTV Manager's last tune is out of date now
         if playlist is not self.active:
             self.set_active(playlist)
         self.now_playing = channel

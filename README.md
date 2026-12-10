@@ -401,6 +401,26 @@ Changing channels works with TiviMate and the other IPTV apps (see [Known apps](
 - Limits can't stop a channel picked in the app, because it's already playing by then. Its watch time still counts.
 - **Reading the channel back works with TvLok only.** IPTV Manager still changes channels in TiviMate and the other apps as usual, but it can't see changes made inside them: they don't report the channel they play in a way IPTV Manager can read (TiviMate was checked: it logs nothing about channel changes and shows the channel only in its few-second banner. Nobuffr was checked too: it reports the channel only to its own web dashboard, which has no API, and its terms don't allow automated access). With those apps, and on Android TV Remote, Roku and Apple TV, IPTV Manager knows the channels it tuned itself.
 
+**Checking IPTV Manager's own tunes (TvLok):** after typing a channel number, IPTV Manager waits up to 20 seconds for TvLok to report the stream it opened and compares it with the channel asked for:
+- **The right channel:** nothing more happens.
+- **Another channel:** the provider may have renumbered channels since the last refresh. The playlist is refreshed (at most every 10 minutes) and, if the channel has a new number, it's tuned once more by that number. If the number didn't change, a warning in the log says TvLok's own playlist may be out of date (refresh it in TvLok).
+- **No channel at all:** usually the stream didn't start, or TvLok gives the channel its own number (see [App channel numbers](#app-channel-numbers)). It's noted in the log.
+
+The last result is in the TV's diagnostics (`last_tune_check`).
+
+### App channel numbers
+
+Apps tuned by number (TvLok, TiviMate, Nobuffr) normally use the playlist's numbers. Some let a channel carry **its own number** instead: in TvLok, a channel copied into a custom group can get a number like 2 for NBC 2. TvLok then shows that number in its guide (*Channel: 2* in the channel's options), and typing the playlist number no longer opens the channel.
+
+List those channels in the TV's settings (✎ → *Settings* → *App channel numbers*), one per line, with the channel's name (or its playlist number), `=` and the app's number:
+
+```
+NY | Buffalo | NBC WGRZ = 2
+NY | Buffalo | ABC 7 WKBW = 7
+```
+
+IPTV Manager then types the app's number for those channels and the playlist number for all others. Names match in any case; a name is safer than a playlist number, which can change when the provider renumbers. Apps that aren't tuned by number (iMPlayer, IPTV Deck) ignore the list.
+
 ### Favorites
 
 Each TV has its own favorites, one list per playlist (channel names differ between providers). They're saved by channel name, so they survive the provider renumbering channels.
