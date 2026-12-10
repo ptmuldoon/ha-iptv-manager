@@ -490,7 +490,17 @@ show_search: true  # channel search box
 show_playlist_picker: true  # playlist dropdown when the player is in several playlists
 show_app_picker: true  # IPTV app dropdown when the box has several IPTV apps (switching reloads IPTV Manager)
 hide_missing_apps: true     # hide app buttons for apps not installed on the device (ADB, Roku, Apple TV)
+voice_button: assist  # assist: Home Assistant Assist for this TV; device: the box's own assistant (Google, Alexa)
+assist_pipeline:      # optional Assist pipeline id (empty: your preferred pipeline)
+assist_speak: true    # speak Assist's answer on the phone or tablet
 ```
+
+**Voice button (Assist for this TV).** The remote's mic key (assistant, voice or search, depending on the style) talks to **Home Assistant Assist** through your phone's or tablet's microphone. The request is sent as coming from this card's TV, so "watch ESPN" or "what's on" act on this TV, the way a Voice PE speaker picks the TV in its room. Anything else Assist understands works too ("turn off the family room lights").
+- Press the mic key and speak. It stops by itself when you pause (or press it again). What was heard and Assist's answer show in a strip at the top of the card, and the answer is spoken on the phone (`assist_speak: false` to keep it silent).
+- A follow-up within 5 minutes continues the conversation (for example answering "Which TV?").
+- Browsers only allow the microphone on secure pages: the Home Assistant app, or Home Assistant over **https** (Nabu Casa or your own certificate). On a plain `http://` address, or without a microphone, the mic key opens a text box: type the request instead.
+- It uses your preferred Assist pipeline (its speech-to-text and conversation agent), or the one set in `assist_pipeline`.
+- `voice_button: device` sends the key to the box instead, opening its own assistant (Google Assistant, Alexa, Roku search), which listens through the real remote.
 
 **Category and channel dropdowns** sit under the number pad, above search. *Category* lists *All channels*, *★ Favorites* and the categories visible in the active playlist (the ones ticked in the playlist's category filter). Picking one sets the TV's *Channel group*, so the device page and next/previous follow it too. Tuning a channel any other way than next/previous switches the category to that channel's group (*★ Favorites* stays when the channel is a favorite). *Channel* lists that category's channels and tunes the one you pick. A dropdown lists at most 500 channels (to keep Home Assistant's database small). For *All channels* or a category with more, it shows the first 500 and says how many there are, for example *Showing the first 500 of 2,000 channels in this category*; search, the number pad and favorites reach the rest. When the channel playing isn't in the list, the dropdown shows it as *Playing: …*.
 
