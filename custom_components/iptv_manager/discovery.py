@@ -36,6 +36,10 @@ PLATFORM_LABELS = {
 }
 
 
+NUMBERS_PLAYLIST = "playlist"
+NUMBERS_GROUP = "group"
+
+
 @dataclass(slots=True, frozen=True)
 class IPTVApp:
     """An Android app that can show IPTV channels."""
@@ -45,6 +49,9 @@ class IPTVApp:
     # channel_number: the app keeps the playlist itself; type the number to tune.
     # android_intent: a video player; hand it the stream URL.
     mode: str
+    # How the app numbers channels: NUMBERS_PLAYLIST (the playlist's channel number) or
+    # NUMBERS_GROUP (1, 2, 3 ... inside each category; the category is opened first).
+    numbers: str = NUMBERS_PLAYLIST
 
 
 KNOWN_APPS: dict[str, IPTVApp] = {
@@ -53,7 +60,7 @@ KNOWN_APPS: dict[str, IPTVApp] = {
         IPTVApp("com.tvlok.app", "TvLok", METHOD_CHANNEL_NUMBER),
         IPTVApp("ar.tvplayer.tv", "TiviMate", METHOD_CHANNEL_NUMBER),
         IPTVApp("com.nobuffr.app", "Nobuffr", METHOD_CHANNEL_NUMBER),
-        IPTVApp("com.myiptvonline.implayer", "iMPlayer", METHOD_CHANNEL_NUMBER),
+        IPTVApp("com.myiptvonline.implayer", "iMPlayer", METHOD_CHANNEL_NUMBER, NUMBERS_GROUP),
         IPTVApp("studio.scillarium.ottnavigator", "OTT Navigator", METHOD_CHANNEL_NUMBER),
         IPTVApp("se.hedekonsult.sparkle", "Sparkle TV", METHOD_CHANNEL_NUMBER),
         IPTVApp("com.nst.iptvsmarterstvbox", "IPTV Smarters Pro", METHOD_CHANNEL_NUMBER),

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import dataclass
+import html
 import logging
 import re
 import socket
@@ -18,8 +20,14 @@ from .const import (
     METHOD_STREAM,
     VOLUME_KEYS,
 )
-from .discovery import ANDROID_PLATFORMS, IPTVApp, app_display_name, match_roku_app
-from .models import Channel
+from .discovery import (
+    ANDROID_PLATFORMS,
+    NUMBERS_GROUP,
+    IPTVApp,
+    app_display_name,
+    match_roku_app,
+)
+from .models import Channel, Playlist
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -135,8 +143,12 @@ async def async_play_on_player(
     method: str,
     app: IPTVApp | None = None,
     launch_delay: float = 6,
+    playlist: Playlist | None = None,
 ) -> None:
-    """Play a channel on a media player using the given method."""
+    """Play a channel on a media player using the given method.
+
+    `playlist` (the channel's) is needed by apps that number channels inside each group.
+    """
     method = resolve_method(hass, entity_id, method, app)
     platform = player_platform(hass, entity_id)
     _LOGGER.debug(
@@ -164,6 +176,14 @@ async def async_play_on_player(
     if method == METHOD_CHANNEL_NUMBER:
         if app is not None and platform in ANDROID_PLATFORMS:
             await _ensure_app_open(hass, entity_id, platform, app.package, launch_delay)
+        if (
+            platform == "androidtv"
+            and app is not None
+            and app.numbers == NUMBERS_GROUP
+            and playlist is not None
+        ):
+            await async_tune_in_group(hass, entity_id, channel, playlist, app)
+            return
         digits = str(channel.number)
         if platform == "androidtv":
             keys = " ".join(f"KEYCODE_{d}" for d in digits)
@@ -516,22 +536,8 @@ async def async_tv_chose_input(hass: HomeAssistant, entity_id: str) -> bool:
     it can't be told (not ADB, no answer), so the caller claims the input to be safe."""
     if player_platform(hass, entity_id) != "androidtv":
         return False
-    try:
-        async with asyncio.timeout(10):
-            response = await hass.services.async_call(
-                "androidtv",
-                "adb_command",
-                {"entity_id": entity_id, "command": CEC_SOURCE_COMMAND},
-                blocking=True,
-                return_response=True,
-            )
-    except Exception as err:  # noqa: BLE001 - ADB busy or gone: claim the input anyway
-        _LOGGER.debug("Could not read the CEC state of %s: %r", entity_id, err)
-        return False
-    output = ""
-    if isinstance(response, dict):
-        output = str((response.get(entity_id) or {}).get("adb_response") or "")
-    return tv_chose_box(output)
+    output = await _adb_output(hass, entity_id, CEC_SOURCE_COMMAND, 10)
+    return tv_chose_box(output or "")
 
 
 async def _adb(hass: HomeAssistant, entity_id: str, command: str) -> None:
@@ -541,6 +547,242 @@ async def _adb(hass: HomeAssistant, entity_id: str, command: str) -> None:
         {"entity_id": entity_id, "command": command},
         blocking=True,
     )
+
+
+async def _adb_output(
+    hass: HomeAssistant, entity_id: str, command: str, timeout: float
+) -> str | None:
+    """Run an ADB shell command and return what it printed; None when ADB didn't answer."""
+    try:
+        async with asyncio.timeout(timeout):
+            response = await hass.services.async_call(
+                "androidtv",
+                "adb_command",
+                {"entity_id": entity_id, "command": command},
+                blocking=True,
+                return_response=True,
+            )
+    except Exception as err:  # noqa: BLE001 - ADB busy or gone: the caller decides
+        _LOGGER.debug("No ADB answer from %s: %r", entity_id, err)
+        return None
+    if isinstance(response, dict):
+        return str((response.get(entity_id) or {}).get("adb_response") or "")
+    return ""
+
+
+# ------------------------------------------------- apps that number channels per group
+# iMPlayer numbers channels 1, 2, 3 ... inside the category it shows, and a typed number
+# only reaches that category. To tune, IPTV Manager moves with the D-pad and reads the screen
+# (a uiautomator text dump of the views, cut on the device to the few ids below):
+#   Live TV screen ("groupName" = the playing channel's group, highlighted "title" = the
+#       channel playing): LEFT opens the category list; a typed number tunes that place in
+#       the category the list shows (usually the playing channel's);
+#   category list (focus on "groupRowLayout", highlighted "name" = the category): UP/DOWN,
+#       RIGHT opens the category with its first channel highlighted;
+#   channel list (focus on "channelRowLayout", "titleTextView" = the category, highlighted
+#       "name" = the channel): UP/DOWN, OK plays it and returns to Live TV.
+# A dump takes about 3 s on an onn 4K Pro and each ADB call about 1 s more, so the keys of a
+# step and the dump after them go in one shell command, and the whole route is sent at once
+# and then checked: same category = the number (2 calls), another = LEFT, the categories,
+# RIGHT, the channels in one go, then OK (3 calls); a wrong guess is corrected from the screen.
+# A key takes about 25 ms in iMPlayer's lists and the Android TV integration gives up on an
+# ADB call after 9 s, so long routes (a channel 400 rows down, 200 categories away) are split
+# into calls of KEYS_PER_CALL keys, and the dump gets a call of its own after them.
+SCREEN_FILE = "/data/local/tmp/iptv_manager_screen.xml"
+SCREEN_MARK = "IPTVM_SCREEN"  # printed first: no mark = the read failed, not an empty screen
+KEYS_MARK = "IPTVM_KEYS"  # printed after a keys-only call: no mark = it failed
+_SCREEN_IDS = "groupName|titleTextView|name|title|groupRowLayout|channelRowLayout"
+_NODE_ATTR_RE = re.compile(r'([\w-]+)="([^"]*)"')
+KEY_PAUSE = 0.5  # seconds between key groups (the next view must have the focus)
+SCREEN_SETTLE = 0.6  # seconds for the app to draw after keys, before the dump
+NUMBER_SETTLE = 2.0  # seconds for a typed number to tune
+MOVE_TRIES = 5
+KEYS_PER_CALL = 150  # about 4 s of keys per ADB call
+KEYS_WITH_DUMP = 60  # keys sent in the same call as the dump (about 3 s)
+READ_TRIES = 3
+READ_RETRY_WAIT = 3.0  # seconds before reading again after a failed read
+
+KEY_BACK, KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_OK = 4, 19, 20, 21, 22, 23
+KEY_DIGIT_0 = 7
+
+
+def screen_command(package: str) -> str:
+    """ADB shell command printing the app's on-screen views that tell where it is."""
+    if not re.fullmatch(r"[\w.]+", package):
+        raise ValueError(f"Invalid Android package name: {package}")
+    ids = f"{package}:id/({_SCREEN_IDS})\""
+    return (
+        f"echo {SCREEN_MARK}; uiautomator dump {SCREEN_FILE} >/dev/null 2>&1; "
+        f"tr '>' '\\n' < {SCREEN_FILE} | grep -E '{ids}'; rm -f {SCREEN_FILE}"
+    )
+
+
+def key_script(groups: list[list[int]], settle: float) -> str:
+    """Shell commands pressing each group of keys, a pause between groups and `settle` after."""
+    parts = [f"input keyevent {' '.join(str(k) for k in g)}" for g in groups if g]
+    if not parts:
+        return ""
+    return f"; sleep {KEY_PAUSE}; ".join(parts) + f"; sleep {settle}; "
+
+
+def key_calls(groups: list[list[int]], limit: int = KEYS_PER_CALL) -> list[list[list[int]]]:
+    """The key groups cut into ADB calls of at most `limit` keys (a long group is split)."""
+    calls: list[list[list[int]]] = []
+    current: list[list[int]] = []
+    count = 0
+    for group in groups:
+        while group:
+            if count == limit:
+                calls.append(current)
+                current, count = [], 0
+            part, group = group[: limit - count], group[limit - count :]
+            current.append(part)
+            count += len(part)
+    if current:
+        calls.append(current)
+    return calls
+
+
+def moves(step: int) -> list[int]:
+    """D-pad presses moving a list highlight `step` rows (down when positive)."""
+    return [KEY_DOWN] * step if step > 0 else [KEY_UP] * -step
+
+
+@dataclass(slots=True, frozen=True)
+class AppScreen:
+    """Where the app is: view "guide" (Live TV), "groups" (category list), "channels"
+    (a category's channel list) or "other"."""
+
+    view: str
+    group: str | None = None  # guide: playing channel's group; lists: the category
+    selected: str | None = None  # guide, channels: the highlighted channel's name
+
+
+def parse_screen(output: str) -> AppScreen:
+    """Read screen_command's output."""
+    nodes: list[tuple[str, str, bool, bool]] = []
+    for line in output.splitlines():
+        attrs = dict(_NODE_ATTR_RE.findall(line))
+        rid = attrs.get("resource-id", "").rpartition("/")[2]
+        if rid:
+            nodes.append(
+                (
+                    rid,
+                    html.unescape(attrs.get("text", "")).strip(),
+                    attrs.get("selected") == "true",
+                    attrs.get("focused") == "true",
+                )
+            )
+    focused = {rid for rid, _, _, focus in nodes if focus}
+    picked = next((text for rid, text, sel, _ in nodes if rid == "name" and sel), None)
+    if "groupRowLayout" in focused:
+        return AppScreen("groups", picked)
+    if "channelRowLayout" in focused:
+        title = next((text for rid, text, _, _ in nodes if rid == "titleTextView"), None)
+        return AppScreen("channels", title, picked)
+    group = next((text for rid, text, _, _ in nodes if rid == "groupName" and text), None)
+    if group is not None:
+        playing = next((text for rid, text, sel, _ in nodes if rid == "title" and sel), None)
+        return AppScreen("guide", group, playing)
+    return AppScreen("other")
+
+
+def nearest_place(names: list[str], name: str | None, expected: int) -> int | None:
+    """1-based place of `name` in `names` closest to `expected` (names can repeat)."""
+    places = [i + 1 for i, n in enumerate(names) if n == name]
+    return min(places, key=lambda p: abs(p - expected)) if places else None
+
+
+async def async_tune_in_group(
+    hass: HomeAssistant,
+    entity_id: str,
+    channel: Channel,
+    playlist: Playlist,
+    app: IPTVApp,
+) -> None:
+    """Tune an app that numbers channels per group: open the channel's group, then the channel."""
+    name = app.name
+    place = playlist.position_in_group(channel)
+    order = playlist.category_order()
+    if place is None or channel.group not in order:
+        raise HomeAssistantError(f"'{channel.name}' isn't in the playlist any more")
+    target = order.index(channel.group)
+    names = [ch.name for ch in playlist.channels if ch.group == channel.group]
+    dump = screen_command(app.package)
+    down_to_channel = moves(place - 1)
+
+    async def run(groups: list[list[int]], settle: float = SCREEN_SETTLE) -> AppScreen:
+        """Press the keys, then read the screen (one ADB call unless the keys are many)."""
+        prefix = ""
+        if sum(len(g) for g in groups) <= KEYS_WITH_DUMP:
+            prefix = key_script(groups, settle)
+        else:
+            for call in key_calls(groups):
+                output = await _adb_output(hass, entity_id, key_script(call, 0) + f"echo {KEYS_MARK}", 30)
+                if output is None or KEYS_MARK not in output:
+                    raise HomeAssistantError(f"Lost the ADB connection to {name}'s device")
+            prefix = f"sleep {settle}; "
+        for attempt in range(READ_TRIES):
+            output = await _adb_output(hass, entity_id, prefix + dump, 30)
+            if output is not None and SCREEN_MARK in output:
+                screen = parse_screen(output)
+                _LOGGER.debug("%s screen: %s", name, screen)
+                return screen
+            prefix = ""  # the keys may have been pressed: read again without them
+            _LOGGER.debug("%s: screen read failed (try %d)", name, attempt + 1)
+            await asyncio.sleep(READ_RETRY_WAIT)
+            # The Android TV integration reconnects ADB on its next update: ask for it now.
+            try:
+                await hass.services.async_call(
+                    "homeassistant", "update_entity", {"entity_id": entity_id}, blocking=True
+                )
+            except Exception as err:  # noqa: BLE001 - try the read anyway
+                _LOGGER.debug("Updating %s failed: %r", entity_id, err)
+        raise HomeAssistantError(f"Couldn't read {name}'s screen over ADB")
+
+    screen = await run([])
+    for _ in range(2):  # a menu or dialog on top: back out of it
+        if screen.view != "other":
+            break
+        screen = await run([[KEY_BACK]])
+    if screen.view == "other":
+        raise HomeAssistantError(f"{name} isn't showing Live TV; open Live TV in {name} and try again")
+
+    if screen.view == "guide" and screen.group == channel.group:
+        screen = await run([[KEY_DIGIT_0 + int(d) for d in str(place)]], NUMBER_SETTLE)
+        if screen.view == "guide" and screen.selected == channel.name:
+            return
+        _LOGGER.debug("%s: the number didn't reach '%s'; going through the categories", name, channel.name)
+    if screen.view == "guide":
+        # The list normally shows the playing channel's category: the whole route at once.
+        if screen.group in order:
+            step = target - order.index(screen.group)
+            screen = await run([[KEY_LEFT], moves(step), [KEY_RIGHT], down_to_channel])
+        else:
+            screen = await run([[KEY_LEFT]])
+
+    for _ in range(MOVE_TRIES):
+        if screen.view == "groups":
+            if screen.group not in order:
+                raise HomeAssistantError(
+                    f"{name} shows the category '{screen.group}', which this playlist doesn't "
+                    f"have; is {name} using the same playlist?"
+                )
+            step = target - order.index(screen.group)
+            screen = await run([moves(step), [KEY_RIGHT], down_to_channel])
+        elif screen.view == "channels" and screen.group != channel.group:
+            screen = await run([[KEY_LEFT]])
+        elif screen.view == "channels":
+            at = nearest_place(names, screen.selected, place)
+            if at is None:
+                raise HomeAssistantError(f"{name} highlights a channel this playlist doesn't have")
+            if at == place:
+                await _adb(hass, entity_id, f"input keyevent {KEY_OK}")
+                return
+            screen = await run([moves(place - at)])
+        else:
+            break
+    raise HomeAssistantError(f"Couldn't reach '{channel.name}' in {name}")
 
 
 # ------------------------------------------------------------ Wake-on-LAN

@@ -58,9 +58,30 @@ class Playlist:
 
     channels: list[Channel]
     groups: list[str] = field(init=False)
+    # The provider's category order (Xtream get_live_categories); empty for M3U.
+    categories: list[str] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         self.groups = list(dict.fromkeys(ch.group for ch in self.channels))
+
+    def category_order(self) -> list[str]:
+        """Groups in the order apps list them: the provider's category order, then any group
+        it doesn't name, in playlist order. Categories without channels are left out."""
+        have = set(self.groups)
+        order = [c for c in dict.fromkeys(self.categories) if c in have]
+        listed = set(order)
+        return order + [g for g in self.groups if g not in listed]
+
+    def position_in_group(self, channel: Channel) -> int | None:
+        """1-based place of the channel inside its group, in playlist (channel number) order:
+        the number apps such as iMPlayer show and accept for it."""
+        place = 0
+        for ch in self.channels:
+            if ch.group == channel.group:
+                place += 1
+                if ch.index == channel.index:
+                    return place
+        return None
 
 
 # ------------------------------------------------------------------ filtering
@@ -188,6 +209,15 @@ def parse_m3u(text: str, live_only: bool = True) -> list[Channel]:
     return channels
 
 
+def category_names(categories: list[Any]) -> list[str]:
+    """Category names of an Xtream get_live_categories reply, in the provider's order."""
+    return [
+        str(cat.get("category_name") or UNGROUPED)
+        for cat in categories or []
+        if isinstance(cat, dict)
+    ]
+
+
 def build_xtream_channels(
     categories: list[dict[str, Any]],
     streams: list[dict[str, Any]],
@@ -250,17 +280,10 @@ def find_channel(channels: list[Channel], query: str) -> Channel | None:
         for ch in channels:
             if ch.number == number:
                 return ch
-    folded = query.casefold()
-    for predicate in (
-        lambda name: name == folded,
-        lambda name: name.startswith(folded),
-        lambda name: folded in name,
-        lambda name: all(word in name for word in folded.split()),
-    ):
-        for ch in channels:
-            if predicate(ch.name.casefold()):
-                return ch
-    return None
+    # The search ranking: "espn" is "US: ESPN" (exact once the provider tag is off), not
+    # the first name that merely starts with it ("ESPN+ 01: Fairways of Life ...").
+    found = search_channels(channels, query, 1)
+    return found[0] if found else None
 
 
 # A leading provider tag such as "US: ", "Amazon US: " or "WA | ".

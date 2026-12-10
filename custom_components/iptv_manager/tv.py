@@ -597,6 +597,7 @@ class TV:
             method or self.settings.get(CONF_PLAY_METHOD, METHOD_AUTO),
             None if package in (None, "", APP_NONE) else get_app(package),
             float(self.settings.get(CONF_APP_LAUNCH_DELAY, DEFAULT_APP_LAUNCH_DELAY)),
+            pool.data if (pool := playlist or self.active) is not None else None,
         )
         if playlist is not None:
             self.set_active(playlist)

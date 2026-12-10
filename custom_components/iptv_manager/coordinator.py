@@ -213,7 +213,10 @@ class PlaylistCoordinator(DataUpdateCoordinator[Playlist]):
         if not data:
             return
         try:
-            self._cached = Playlist([Channel.from_dict(c) for c in data["channels"]])
+            self._cached = Playlist(
+                [Channel.from_dict(c) for c in data["channels"]],
+                [str(c) for c in data.get("categories") or []],
+            )
             self.last_refresh = dt_util.parse_datetime(data.get("fetched_at") or "")
             if isinstance(data.get("account"), dict):
                 self.account = data["account"]
@@ -451,7 +454,7 @@ class PlaylistCoordinator(DataUpdateCoordinator[Playlist]):
             self._epg = dict(list(self._epg.items())[-100:])
         return current
 
-    async def _async_fetch(self, account: dict[str, Any]) -> list[Channel]:
+    async def _async_fetch(self, account: dict[str, Any], categories: list[str]) -> list[Channel]:
         session = async_get_clientsession(self.hass)
         data = self.settings
         user_agent = data.get(CONF_USER_AGENT)
@@ -464,6 +467,7 @@ class PlaylistCoordinator(DataUpdateCoordinator[Playlist]):
                 data.get(CONF_OUTPUT_FORMAT, DEFAULT_OUTPUT_FORMAT),
                 user_agent,
                 account,
+                categories,
             )
         text = await fetch_m3u_text(session, data[CONF_M3U_URL], user_agent)
         self.header_epg = header_epg_urls(text)
@@ -472,8 +476,9 @@ class PlaylistCoordinator(DataUpdateCoordinator[Playlist]):
 
     async def _async_update_data(self) -> Playlist:
         account: dict[str, Any] = {}
+        categories: list[str] = []
         try:
-            channels = await self._async_fetch(account)
+            channels = await self._async_fetch(account, categories)
             if not channels:
                 raise IPTVError("Playlist contained no channels")
         except IPTVError as err:
@@ -507,11 +512,12 @@ class PlaylistCoordinator(DataUpdateCoordinator[Playlist]):
             {
                 "fetched_at": self.last_refresh.isoformat(),
                 "channels": [ch.as_dict() for ch in channels],
+                "categories": categories,
                 "account": self.account,
                 "epg_header": self.header_epg,
             }
         )
-        playlist = Playlist(channels)
+        playlist = Playlist(channels, categories)
         _LOGGER.info(
             "Loaded %d channels in %d groups for %s",
             len(channels),

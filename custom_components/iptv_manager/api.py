@@ -14,7 +14,7 @@ from typing import Any
 import aiohttp
 
 from .const import DEFAULT_USER_AGENT
-from .models import build_xtream_channels, Channel
+from .models import build_xtream_channels, category_names, Channel
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -250,22 +250,27 @@ async def fetch_xtream_channels(
     extension: str,
     user_agent: str | None = None,
     account: dict[str, Any] | None = None,
+    categories: list[str] | None = None,
 ) -> list[Channel]:
     """Download live categories and streams from an Xtream Codes server.
 
-    With `account` given, it's filled with account_summary() of the login reply.
+    With `account` given, it's filled with account_summary() of the login reply; with
+    `categories` given, it's filled with the category names in the provider's order.
     """
     user_info = await validate_xtream(session, server, username, password, user_agent)
     if account is not None:
         account.update(account_summary(user_info))
-    categories, streams = await asyncio.gather(
+    cats, streams = await asyncio.gather(
         _xtream_get(session, server, username, password, "get_live_categories", user_agent=user_agent),
         _xtream_get(session, server, username, password, "get_live_streams", user_agent=user_agent),
     )
     if not isinstance(streams, list):
         raise CannotConnect("Unexpected get_live_streams response")
+    cats = cats if isinstance(cats, list) else []
+    if categories is not None:
+        categories[:] = category_names(cats)
     return build_xtream_channels(
-        categories if isinstance(categories, list) else [],
+        cats,
         streams,
         server,
         username,
