@@ -10,7 +10,7 @@
 # used, or the only TV if there's one.
 # {iptv_playlist:playlist} is a playlist (provider) name as shown in IPTV Manager. The
 # word "playlist" is required in the playlist sentences, so they can't be mistaken for
-# a channel. "watch ESPN on Backup" tunes ESPN from the Backup playlist and makes it active.
+# a channel. "watch ESPN on <playlist name>" tunes ESPN from that playlist and makes it active.
 # "What's on ESPN" / "what's on the TV" answer from the program guide (IPTVWhatsOn).
 # "What channel is the Sabres game on" / "when is Monday Night Football on" search the
 # program guide and answer where and when, without changing the channel (IPTVFindProgram).

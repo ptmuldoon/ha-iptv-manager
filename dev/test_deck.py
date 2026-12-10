@@ -36,15 +36,15 @@ DECK = discovery.KNOWN_APPS[DECK_PKG]
 check(DECK.name == "IPTV Deck" and DECK.mode == discovery.METHOD_CHANNEL_NUMBER, "IPTV Deck tunes by number")
 check(DECK.numbers == discovery.NUMBERS_NAME and DECK.max_digits == 4, "IPTV Deck: by name, 4 digits")
 check(discovery.KNOWN_APPS["com.tvlok.app"].max_digits == 0, "TvLok has no digit limit")
-cmd = player.play_from_search_command(DECK_PKG, "NY | Buffalo | It's WGRZ")
-check(shlex.split(cmd)[-1] == "NY | Buffalo | It's WGRZ" and cmd.startswith("am start -a android.media.action.MEDIA_PLAY_FROM_SEARCH -p com.mistykuu.iptvdeck --es query "), cmd)
+cmd = player.play_from_search_command(DECK_PKG, "US: ESPN's \"Monday\" | $HOME")
+check(shlex.split(cmd)[-1] == "US: ESPN's \"Monday\" | $HOME" and cmd.startswith("am start -a android.media.action.MEDIA_PLAY_FROM_SEARCH -p com.mistykuu.iptvdeck --es query "), cmd)
 
 # --- the playlist: groups interleaved, numbers past 4 digits
 def ch(i, number, name, group):
     return models.Channel(index=i, number=number, name=name, url=f"http://x/live/u/p/{i}.ts", group=group)
 CH = [ch(0, 2, "JP: Nippon TV", "Japan"), ch(1, 5, "JP: TV Asahi", "Japan"),
       ch(2, 1234, "NFHS Network 1144", "USA | NFHS"), ch(3, 12135, "US: ESPN 4K", "USA | Sports"),
-      ch(4, 12200, "AK | Juneau | NBC KATH", "USA | Local NBC"), ch(5, 16025, "NY | Buffalo | NBC WGRZ", "USA | Local NBC"),
+      ch(4, 12200, "US: CNN", "USA | News"), ch(5, 16025, "US: CNN International", "USA | News"),
       ch(6, 17132, "US: ESPN", "USA | Sports"), ch(7, 21536, "24/7: Star Wars Movies", "24/7"),
       ch(8, 30000, "US: ESPN & Friends", "USA | Other")]
 PL = models.Playlist(CH, [])

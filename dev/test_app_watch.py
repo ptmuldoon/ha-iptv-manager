@@ -137,7 +137,7 @@ check(aw.parse_session(
     "    state=PlaybackState {state=PLAYING(3), position=0, buffered position=0, speed=1.0, updated=1}\n"
     "    metadata: size=2, description=US: ESPN FHD, null, null") == ("US: ESPN FHD", True), "title and playing")
 check(aw.parse_session("state=PlaybackState {state=PAUSED(2), position=0}\ndescription=US: CNN, null, null") == ("US: CNN", False), "paused")
-check(aw.parse_session("description=NY | Buffalo, NBC WGRZ, Live, null") == ("NY | Buffalo, NBC WGRZ", False), "commas in the name")
+check(aw.parse_session("description=US: ESPN, College GameDay, Live, null") == ("US: ESPN, College GameDay", False), "commas in the name")
 check(aw.parse_session("description=null, null, null") == (None, False), "no title")
 check(aw.parse_session("") == (None, False), "no session")
 cmd = aw.session_command(IMP)

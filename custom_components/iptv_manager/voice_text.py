@@ -21,11 +21,11 @@ VOICE: dict[str, dict[str, Any]] = {
         "leading_words": ["the"],
         # Words dropped from the end of a spoken channel name ("golf channel" -> "golf").
         "channel_words": ["channel"],
-        # Words dropped from the end of a spoken playlist name ("the Backup playlist").
+        # Words dropped from the end of a spoken playlist name ("the <playlist name> playlist").
         "playlist_words": ["playlist", "list", "provider"],
         # Playlist "names" that mean the TV's next playlist ("switch to the other playlist").
         "next_words": ["next", "other", "another"],
-        # Words between a channel and a playlist name ("ESPN on Backup", "205 from Home").
+        # Words between a channel and a playlist name ("ESPN on <playlist name>", "205 from <playlist name>").
         "from_words": ["on", "from"],
         # Words dropped from the end of a request for a show or event ("the Sabres game").
         "event_words": ["game", "match", "fight", "race", "event", "show", "live"],
