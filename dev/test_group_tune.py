@@ -1,0 +1,311 @@
+"""Checks for tuning apps that number channels inside each group (iMPlayer), Home Assistant
+stubbed out. Run: python dev/test_group_tune.py
+
+A fake iMPlayer answers the D-pad keys and the screen command the way the real one did on an
+onn 4K Pro (2026-12-09): the Live TV screen, LEFT = category list, RIGHT = that category's
+channels, OK = play, a typed number = that place in the group being shown. Nothing talks to a
+real device.
+"""
+import asyncio, importlib.util, pathlib, sys, types
+_here = pathlib.Path(__file__).resolve().parents[1]
+PKG = str(_here if (_here / "player.py").exists() else _here / "custom_components" / "iptv_manager")
+# --- fake homeassistant ---
+def mod(name, **kw):
+    m = types.ModuleType(name); m.__dict__.update(kw); sys.modules[name] = m; return m
+class HAErr(Exception): pass
+mod("homeassistant"); mod("homeassistant.core", HomeAssistant=object)
+mod("homeassistant.exceptions", HomeAssistantError=HAErr, ServiceValidationError=HAErr)
+class Entry:
+    def __init__(s, eid, platform): s.entity_id = eid; s.platform = platform; s.device_id = "d"; s.domain = "media_player"; s.disabled_by = None
+ENTRIES = {"media_player.adb": Entry("media_player.adb", "androidtv")}
+class Reg:
+    entities = ENTRIES
+    def async_get(s, eid): return ENTRIES.get(eid)
+er = mod("homeassistant.helpers.entity_registry", async_get=lambda hass: Reg(), async_entries_for_device=lambda r, d: [])
+drm = mod("homeassistant.helpers.device_registry", CONNECTION_NETWORK_MAC="mac",
+          async_get=lambda hass: types.SimpleNamespace(async_get=lambda dev_id: None))
+mod("homeassistant.helpers", entity_registry=er, device_registry=drm)
+spec = importlib.util.spec_from_file_location("iptv", f"{PKG}/__init__.py", submodule_search_locations=[PKG])
+sys.modules["iptv"] = importlib.util.module_from_spec(spec)
+def load(name):
+    s = importlib.util.spec_from_file_location(f"iptv.{name}", f"{PKG}/{name}.py"); m = importlib.util.module_from_spec(s)
+    sys.modules[f"iptv.{name}"] = m; s.loader.exec_module(m); return m
+for n in ("const", "models", "discovery"): load(n)
+player = load("player"); models = sys.modules["iptv.models"]; discovery = sys.modules["iptv.discovery"]
+player.SCREEN_SETTLE = player.NUMBER_SETTLE = player.READ_RETRY_WAIT = 0
+
+ok = 0
+def check(cond, msg):
+    global ok
+    assert cond, msg; ok += 1
+
+IMP = "com.myiptvonline.implayer"
+IMPLAYER = discovery.KNOWN_APPS[IMP]
+check(IMPLAYER.numbers == discovery.NUMBERS_GROUP, "iMPlayer numbers per group")
+check(discovery.KNOWN_APPS["com.tvlok.app"].numbers == discovery.NUMBERS_PLAYLIST, "TvLok numbers by playlist")
+
+# --- the playlist: numbers sorted, groups interleaved (as an Xtream panel's streams are)
+def ch(i, name, group):
+    return models.Channel(index=i, number=1000 + i, name=name, url=f"http://x/live/u/p/{i}.ts", group=group)
+CH = [ch(0, "Relax : Night Lights", "24/7 | Relaxation"), ch(1, "Relax : Frozen Calm", "24/7 | Relaxation"),
+      ch(2, "US: ESPN FHD", "USA | Sports"), ch(3, "US: ESPN 2 FHD", "USA | Sports"),
+      ch(4, "US: FOX Sports 1 FHD", "USA | Sports"), ch(5, "US: ESPN", "USA | Sports"),
+      ch(6, "LoFi - City Hideout", "24/7 | Relaxation"), ch(7, "US: ESPN", "USA | Sports"),
+      ch(8, "US: CNN", "USA | News"), ch(9, "Fight Night", "Fight Club")]
+# provider order differs from playlist order, names an empty category, and repeats none
+CATS = ["EN | 4K UHD", "Fight Club", "24/7 | Relaxation", "Empty", "USA | Sports", "USA | News"]
+PL = models.Playlist(CH, CATS)
+
+# --- models
+check(models.category_names([{"category_name": "A"}, {"category_name": ""}, "junk", {"category_name": "B"}]) == ["A", "Ungrouped", "B"], "category_names")
+check(PL.category_order() == ["Fight Club", "24/7 | Relaxation", "USA | Sports", "USA | News"], PL.category_order())
+check(models.Playlist(CH).category_order() == ["24/7 | Relaxation", "USA | Sports", "USA | News", "Fight Club"], "M3U: playlist order")
+check(models.Playlist(CH, ["USA | News"]).category_order()[0] == "USA | News", "unnamed groups follow")
+check(PL.position_in_group(CH[6]) == 3 and PL.position_in_group(CH[7]) == 5 and PL.position_in_group(CH[8]) == 1, "positions")
+check(PL.position_in_group(ch(99, "Gone", "USA | Sports")) is None, "unknown channel")
+check(player.nearest_place(["a", "b", "a", "a"], "a", 3) == 3 and player.nearest_place(["a", "b", "a"], "a", 1) == 1, "nearest")
+check(player.nearest_place(["a"], "z", 1) is None, "nearest: missing")
+
+# --- screen command and parsing
+cmd = player.screen_command(IMP)
+check(cmd.startswith("echo IPTVM_SCREEN; uiautomator dump ") and f"grep -E '{IMP}:id/(" in cmd and cmd.endswith("rm -f /data/local/tmp/iptv_manager_screen.xml"), cmd)
+try:
+    player.screen_command("bad;rm"); check(False, "unsafe package accepted")
+except ValueError:
+    check(True, "")
+
+def node(rid, text="", selected=False, focused=False, pkg=IMP):
+    t = text.replace("&", "&amp;").replace("🌴", "&#127796;")
+    return (f'<node index="0" text="{t}" resource-id="{pkg}:id/{rid}" class="android.widget.TextView" '
+            f'package="{pkg}" focusable="true" focused="{str(focused).lower()}" selected="{str(selected).lower()}" '
+            f'bounds="[0,0][10,10]" /')
+# real line shape from the device: emoji as a character entity, & escaped
+s = player.parse_screen("\n".join([node("groupName", "24/7 | Relaxation 🌴")]))
+check(s == player.AppScreen("guide", "24/7 | Relaxation 🌴"), s)
+s = player.parse_screen("\n".join([node("title", "No Information"), node("groupName", "USA | Sports"),
+    node("title", "US: ESPN", selected=True), node("title", "US: ESPN News")]))
+check(s == player.AppScreen("guide", "USA | Sports", "US: ESPN"), s)
+s = player.parse_screen("\n".join([node("titleTextView", "Playlists"), node("name", "Fight Club"),
+    node("groupRowLayout", focused=True), node("name", "NFL & NCAAF", selected=True), node("name", "US: ESPN FHD")]))
+check(s == player.AppScreen("groups", "NFL & NCAAF"), s)
+s = player.parse_screen("\n".join([node("titleTextView", "USA | Sports"), node("channelRowLayout", focused=True),
+    node("name", "US: ESPN FHD", selected=True), node("name", "US: ESPN 2 FHD")]))
+check(s == player.AppScreen("channels", "USA | Sports", "US: ESPN FHD"), s)
+check(player.parse_screen("") == player.AppScreen("other"), "nothing on screen")
+check(player.parse_screen("MYCHECK\nrandom") == player.AppScreen("other"), "noise")
+
+# --- a fake iMPlayer
+class FakeIMPlayer:
+    """Categories as the app lists them (`cats`), channels per category in playlist order."""
+    def __init__(s, cats=None, view="guide", group="24/7 | Relaxation", playing=0, right_on_playing=False):
+        s.cats = cats or ["★ Favorites", "Fight Club", "24/7 | Relaxation", "USA | Sports", "USA | News"]
+        s.by_cat = {c: [x for x in CH if x.group == c] for c in s.cats}
+        s.view, s.list_group, s.playing = view, group, CH[playing]
+        s.cat_i = s.ch_i = 0
+        s.right_on_playing = right_on_playing
+        s.keys, s.reads, s.adb, s.typed, s.drop, s.most = [], 0, True, "", 0, 0
+    def key(s, k):
+        s.keys.append(k)
+        if s.view == "other":
+            if k == 4: s.view = "guide"
+        elif s.view == "guide":
+            if k == 21: s.view = "groups"; s.cat_i = s.cats.index(s.list_group)
+            elif 7 <= k <= 16: s.typed += str(k - 7)  # tuned when typing stops
+        elif s.view == "groups":
+            if k == 20: s.cat_i = min(s.cat_i + 1, len(s.cats) - 1)
+            elif k == 19: s.cat_i = max(s.cat_i - 1, 0)
+            elif k == 4: s.view = "guide"
+            elif k == 22:
+                s.view = "channels"; chans = s.by_cat[s.cats[s.cat_i]]
+                s.ch_i = chans.index(s.playing) if s.right_on_playing and s.playing in chans else 0
+            elif 7 <= k <= 16: pass  # typing does nothing in the lists (seen on the device)
+        elif s.view == "channels":
+            chans = s.by_cat[s.cats[s.cat_i]]
+            if k == 20: s.ch_i = min(s.ch_i + 1, len(chans) - 1)
+            elif k == 19: s.ch_i = max(s.ch_i - 1, 0)
+            elif k == 21: s.view = "groups"
+            elif k == 23: s.playing = chans[s.ch_i]; s.list_group = s.cats[s.cat_i]; s.view = "guide"
+    def commit(s):
+        n, s.typed = int(s.typed or 0), ""; chans = s.by_cat[s.list_group]
+        if 1 <= n <= len(chans): s.playing = chans[n - 1]
+    def screen(s):
+        s.reads += 1
+        if s.view == "guide":  # header: the playing channel; rows: the list being shown
+            rows = [node("title", x.name, selected=x is s.playing) for x in s.by_cat[s.list_group]]
+            return "\n".join([node("title", "No Information"), node("groupName", s.playing.group)] + rows)
+        if s.view == "groups":
+            lines = [node("titleTextView", "Playlists")]
+            for i, c in enumerate(s.cats):
+                if i == s.cat_i: lines.append(node("groupRowLayout", focused=True))
+                lines.append(node("name", c, selected=i == s.cat_i))
+            return "\n".join(lines + [node("name", x.name) for x in s.by_cat[s.cats[s.cat_i]]])
+        if s.view == "channels":
+            c = s.cats[s.cat_i]; lines = [node("titleTextView", c)]
+            for i, x in enumerate(s.by_cat[c]):
+                if i == s.ch_i: lines.append(node("channelRowLayout", focused=True))
+                lines.append(node("name", x.name, selected=i == s.ch_i))
+            return "\n".join(lines)
+        return ""
+
+class Services:
+    def __init__(s, dev): s.dev = dev; s.calls = []; s.scripts = []
+    async def async_call(s, domain, service, data, blocking=False, return_response=False):
+        s.calls.append((domain, service, data.get("command") or data))
+        if domain == "androidtv" and service == "adb_command":
+            c = data["command"]
+            if not s.dev.adb: raise RuntimeError("adb gone")
+            if c.startswith("input keyevent KEYCODE_"):  # the playlist-number typing
+                return None
+            s.scripts.append(c)
+            if s.dev.drop:  # the integration logs the ADB error and answers nothing
+                s.dev.drop -= 1
+                return {data["entity_id"]: {"adb_response": None}} if return_response else None
+            out = []
+            for part in c.split("; "):  # keys, pauses, marks, then maybe the screen dump
+                if part.startswith("input keyevent "):
+                    keys = part.split()[2:]; s.dev.most = max(s.dev.most, len(keys))
+                    for k in keys: s.dev.key(int(k))
+                    s.dev.commit()
+                elif part.startswith("echo "):
+                    out.append(part[5:])
+                elif part.startswith("uiautomator dump"):
+                    out.append(s.dev.screen()); break
+            return {data["entity_id"]: {"adb_response": "\n".join(out)}} if return_response else None
+            if "hdmi_control" in c:
+                return {data["entity_id"]: {"adb_response": ""}}
+        return None
+class States:
+    def __init__(s, app): s.app = app
+    def get(s, eid): return types.SimpleNamespace(state="playing", attributes={"app_id": s.app})
+class Hass:
+    def __init__(s, dev, app=IMP): s.services = Services(dev); s.states = States(app)
+
+def tune(dev, channel, playlist=PL):
+    hass = Hass(dev)
+    asyncio.run(player.async_tune_in_group(hass, "media_player.adb", channel, playlist, IMPLAYER))
+    return hass
+
+def fails(dev, channel, text, playlist=PL):
+    try:
+        tune(dev, channel, playlist)
+    except HAErr as err:
+        check(text in str(err), str(err)); return
+    check(False, f"no error for {channel.name}")
+
+check(player.key_script([], 1) == "" and player.key_script([[4], []], 2) == "input keyevent 4; sleep 2; ", "key_script")
+check(player.moves(2) == [20, 20] and player.moves(-1) == [19] and player.moves(0) == [], "moves")
+# same group on the Live TV screen: the place in the group, then a check of what plays
+dev = FakeIMPlayer(group="24/7 | Relaxation", playing=0)
+tune(dev, CH[6])
+check(dev.playing is CH[6] and dev.keys == [10] and dev.reads == 2, (dev.keys, dev.reads))
+# a two-digit place types both digits
+many = [ch(i, f"Relax {i}", "24/7 | Relaxation") for i in range(12)]
+dev = FakeIMPlayer(); dev.by_cat["24/7 | Relaxation"] = many; dev.playing = many[0]
+tune(dev, many[11], models.Playlist(many, CATS))
+check(dev.playing is many[11] and dev.keys == [8, 9], dev.keys)
+
+# another group: LEFT, down to the category, RIGHT, down to the channel, OK
+dev = FakeIMPlayer(group="24/7 | Relaxation", playing=0)
+hass = tune(dev, CH[4])
+check(dev.playing is CH[4] and dev.view == "guide" and dev.list_group == "USA | Sports", dev.playing)
+check(dev.keys == [21, 20, 22, 20, 20, 23], dev.keys)
+# three ADB calls: read, the route + read, OK; two screen dumps
+sc = hass.services.scripts
+check(len(sc) == 3 and sum("uiautomator" in c for c in sc) == 2, sc)
+check(sc[1].startswith("input keyevent 21; sleep 0.5; input keyevent 20; sleep 0.5; input keyevent 22; sleep 0.5; input keyevent 20 20; sleep 0; echo IPTVM_SCREEN; uiautomator dump"), sc[1])
+check(sc[2] == "input keyevent 23", sc[2])
+# then a same-group tune types the number
+tune(dev, CH[2]); check(dev.playing is CH[2] and dev.keys[-1] == 8, dev.keys)
+# upwards, and to the first channel of a category (no DOWN in the list)
+dev = FakeIMPlayer(group="USA | News", playing=8)
+tune(dev, CH[9]); check(dev.playing is CH[9] and dev.keys == [21, 19, 19, 19, 22, 23], dev.keys)
+# duplicate names: the second "US: ESPN" (place 5) is reached, not the first (place 4)
+dev = FakeIMPlayer(group="24/7 | Relaxation", playing=0)
+tune(dev, CH[7]); check(dev.playing is CH[7], dev.playing)
+dev = FakeIMPlayer(group="24/7 | Relaxation", playing=0)
+tune(dev, CH[5]); check(dev.playing is CH[5], dev.playing)
+# the app hides a category: the first move overshoots and is corrected from the screen
+dev = FakeIMPlayer(cats=["Fight Club", "USA | Sports", "USA | News"], group="Fight Club", playing=9)
+tune(dev, CH[4]); check(dev.playing is CH[4], dev.playing)
+check(dev.keys == [21, 20, 20, 22, 20, 20, 21, 19, 22, 20, 20, 23], dev.keys)
+# RIGHT lands on the playing channel when it's in that category: moves from there
+dev = FakeIMPlayer(group="USA | News", playing=8, right_on_playing=True)
+dev.list_group = "USA | News"; dev.playing = CH[4]  # playing ESPN... list shows News
+tune(dev, CH[3]); check(dev.playing is CH[3], dev.playing)
+check(dev.keys[0] == 9 and dev.keys[1] == 21 and dev.keys[-1] == 23, dev.keys)  # number, then categories
+# starting in the category list or a channel list
+dev = FakeIMPlayer(view="groups"); dev.cat_i = 1
+tune(dev, CH[8]); check(dev.playing is CH[8] and dev.keys[0] == 20, dev.keys)
+dev = FakeIMPlayer(view="channels"); dev.cat_i = dev.cats.index("USA | Sports"); dev.ch_i = 3
+tune(dev, CH[2]); check(dev.playing is CH[2] and dev.keys[0] == 19, dev.keys)
+dev = FakeIMPlayer(view="channels"); dev.cat_i = dev.cats.index("Fight Club")
+tune(dev, CH[1]); check(dev.playing is CH[1] and dev.keys[0] == 21, dev.keys)
+# a dialog or menu on top: BACK once
+dev = FakeIMPlayer(view="other", group="USA | Sports", playing=2)
+tune(dev, CH[4]); check(dev.playing is CH[4] and dev.keys == [4, 10], dev.keys)
+
+# errors: nothing changed on screen it can't read, other playlist, no ADB, channel gone
+class Stuck(FakeIMPlayer):
+    def key(s, k): s.keys.append(k)
+fails(Stuck(view="other"), CH[4], "isn't showing Live TV")
+dev = FakeIMPlayer(cats=["Other provider", "Fight Club"], group="Other provider")
+dev.by_cat["Other provider"] = []; dev.view = "groups"; dev.cat_i = 0
+fails(dev, CH[8], "is iMPlayer using the same playlist?")
+dev = FakeIMPlayer(); dev.adb = False
+fails(dev, CH[4], "Couldn't read iMPlayer's screen")
+fails(FakeIMPlayer(), ch(99, "Gone", "USA | Sports"), "isn't in the playlist")
+dev = FakeIMPlayer(); dev.by_cat["USA | Sports"] = [CH[3]]  # app's list lacks the channel
+fails(dev, CH[4], "highlights a channel" if False else "Couldn't reach")
+check(dev.keys[-1] != 23, "no OK when the channel wasn't reached")
+
+# key_calls: long routes cut into ADB calls of at most KEYS_PER_CALL keys
+check(player.key_calls([[21], [20] * 3, [22]], 4) == [[[21], [20, 20, 20]], [[22]]], player.key_calls([[21], [20] * 3, [22]], 4))
+check(player.key_calls([[20] * 5], 2) == [[[20, 20]], [[20, 20]], [[20]]], "split one long group")
+check(player.key_calls([], 5) == [] and player.key_calls([[], [4]], 5) == [[[4]]], "empty groups")
+
+# a far channel (the 24/7: Game of Thrones case, 2026-12-09: 212 categories away, place 388
+# of 2000, about 600 keys in one call timed out the ADB read): cut into calls, still tuned
+far_cats = [f"Cat {i}" for i in range(260)]
+far = [ch(i, f"Show {i}", "Cat 250") for i in range(450)] + [ch(450, "ESPN", "Cat 10")]
+far += [ch(1000 + i, f"Filler {i}", c) for i, c in enumerate(far_cats)]  # no empty categories
+far_pl = models.Playlist(far, far_cats)
+dev = FakeIMPlayer(cats=far_cats, group="Cat 10"); dev.by_cat = {c: [x for x in far if x.group == c] for c in far_cats}; dev.playing = far[450]
+hass = tune(dev, far[399], far_pl)
+check(dev.playing is far[399], dev.playing)
+check(dev.most <= player.KEYS_PER_CALL, f"{dev.most} keys in one call")
+dumps = [c for c in hass.services.scripts if "uiautomator" in c]
+check(all(c.count("input keyevent") == 0 or sum(len(x.split()) - 2 for x in c.split("; ") if x.startswith("input keyevent")) <= player.KEYS_WITH_DUMP for c in dumps), "dumps carry few keys")
+check(all("echo IPTVM_KEYS" in c for c in hass.services.scripts if "uiautomator" not in c and c != "input keyevent 23"), "keys-only calls are marked")
+
+# a dropped ADB read is retried (after asking the integration to reconnect), not taken as "other"
+dev = FakeIMPlayer(group="24/7 | Relaxation", playing=0); dev.drop = 1
+hass = tune(dev, CH[4])
+check(dev.playing is CH[4], dev.playing)
+check(any(c[:2] == ("homeassistant", "update_entity") for c in hass.services.calls), "reconnect asked")
+dev = FakeIMPlayer(); dev.drop = 99
+fails(dev, CH[4], "Couldn't read iMPlayer's screen")
+dev = FakeIMPlayer(cats=far_cats, group="Cat 10"); dev.by_cat = {c: [x for x in far if x.group == c] for c in far_cats}; dev.playing = far[450]
+class DropKeys(Services):
+    async def async_call(s, domain, service, data, blocking=False, return_response=False):
+        c = data.get("command", "") if isinstance(data, dict) else ""
+        if "IPTVM_KEYS" in c: return {data["entity_id"]: {"adb_response": None}}
+        return await super().async_call(domain, service, data, blocking, return_response)
+hass = Hass(dev); hass.services = DropKeys(dev)
+try:
+    asyncio.run(player.async_tune_in_group(hass, "media_player.adb", far[399], far_pl, IMPLAYER)); check(False, "no error")
+except HAErr as err:
+    check("Lost the ADB connection" in str(err), str(err))
+
+# --- async_play_on_player: iMPlayer goes through the groups, TvLok types the number
+dev = FakeIMPlayer(group="24/7 | Relaxation", playing=0)
+hass = Hass(dev)
+asyncio.run(player.async_play_on_player(hass, "media_player.adb", CH[4], "auto", IMPLAYER, 0, PL))
+check(dev.playing is CH[4], "routed to the group tune")
+hass = Hass(FakeIMPlayer(), app="com.tvlok.app")
+asyncio.run(player.async_play_on_player(hass, "media_player.adb", CH[4], "auto", discovery.KNOWN_APPS["com.tvlok.app"], 0, PL))
+check(hass.services.calls[-1][2] == "input keyevent KEYCODE_1 KEYCODE_0 KEYCODE_0 KEYCODE_4", hass.services.calls)
+hass = Hass(FakeIMPlayer())  # no playlist given: the old number typing
+asyncio.run(player.async_play_on_player(hass, "media_player.adb", CH[4], "auto", IMPLAYER, 0))
+check(hass.services.calls[-1][2].startswith("input keyevent KEYCODE_1"), hass.services.calls)
+
+print(f"group tune: {ok} checks passed")

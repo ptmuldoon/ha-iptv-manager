@@ -48,6 +48,12 @@ def test_find():
     assert models.find_channel(chans, "espn").name == "ESPN HD"  # prefix before contains
     assert models.find_channel(chans, "international").name == "CNN, International"
     assert models.find_channel(chans, "nope") is None
+    # 2026-12-09: "espn" picked the first name starting with it, an ESPN+ event feed
+    home = [models.Channel(i, n, name, f"http://x/{i}", "G") for i, (n, name) in enumerate(
+        [(9837, "ESPN+ 01: Fairways of Life with Matt Adams"), (17128, "US: ESPN FHD"), (17132, "US: ESPN")])]
+    assert models.find_channel(home, "espn").number == 17132
+    assert models.find_channel(home, "espn fhd").number == 17128
+    assert models.find_channel(home, "espn+ 01").number == 9837
     assert [c.name for c in models.search_channels(chans, "espn")] == ["ESPN HD", "ESPN2"]
 
 

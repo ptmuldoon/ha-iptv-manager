@@ -181,7 +181,12 @@ def async_setup_services(hass: HomeAssistant) -> None:
                 await tv.async_play(channel, pool, method, app, context=call.context)
             else:
                 await async_play_on_player(
-                    hass, entity_id, channel, method or METHOD_AUTO, get_app(app) if app else None
+                    hass,
+                    entity_id,
+                    channel,
+                    method or METHOD_AUTO,
+                    get_app(app) if app else None,
+                    playlist=pool.data,
                 )
 
     async def step(call: ServiceCall, delta: int) -> None:

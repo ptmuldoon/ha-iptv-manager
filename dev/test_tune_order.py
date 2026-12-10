@@ -32,7 +32,7 @@ class Channel:
 
 clock = [1000.0]
 typed, busy = [], [0]
-async def fake_play_on_player(hass, player, channel, method, app, delay):
+async def fake_play_on_player(hass, player, channel, method, app, delay, playlist=None):
     busy[0] += 1
     check(busy[0] == 1, "two tunes typed at once")
     await asyncio.sleep(0.05)
@@ -53,7 +53,7 @@ exec("class Tune:\n" + textwrap.indent(body, "    "), g)
 
 POOL = [Channel(n, f"Ch {n}", f"u{n}") for n in (101, 102, 103, 104)]
 class FakeTV(g["Tune"]):
-    name = "TV"; player = "media_player.adb"; settings = {}; default_app = None; hass = None
+    name = "TV"; player = "media_player.adb"; settings = {}; default_app = None; hass = None; active = None
     def __init__(s):
         s._tune_lock = asyncio.Lock(); s._last_tune = None; s.now_playing = None
         s._data = types.SimpleNamespace(limits=[]); s.current_channels = POOL

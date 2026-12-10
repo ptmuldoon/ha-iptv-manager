@@ -296,8 +296,8 @@ Make a Home Assistant backup before updating. Actions that used `config_entry_id
 |---|---|---|
 | TvLok | `com.tvlok.app` | channel number. Tested on an onn 4K Pro. On Android TV (ADB), IPTV Manager also follows channel changes made in TvLok ([details](#following-channel-changes-made-in-the-app)) |
 | TiviMate | `ar.tvplayer.tv` | channel number |
-| iMPlayer | `com.myiptvonline.implayer` | channel number (not confirmed yet). The app must have the same playlist loaded, with the same channel numbers |
-| Nobuffr | `com.nobuffr.app` | channel number (not confirmed yet). The app must have the same playlist loaded, with the same channel numbers. IPTV Manager can't read back which channel Nobuffr plays (Nobuffr shows it only in its own web dashboard, which has no API) |
+| iMPlayer | `com.myiptvonline.implayer` | category, then channel. Tested on an onn 4K Pro (Android TV ADB). iMPlayer numbers channels 1, 2, 3 ... inside each category, so IPTV Manager opens the channel's category first, then picks the channel. See [iMPlayer](#implayer) |
+| Nobuffr | `com.nobuffr.app` | channel number. Tested on an onn 4K Pro (Android TV ADB): tunes in about a second from the full-screen player, also with its info banner open, but not from its guide screen. The app must have the same playlist loaded, with the same channel numbers. IPTV Manager can't read back which channel Nobuffr plays (Nobuffr shows it only in its own web dashboard, which has no API) |
 | OTT Navigator | `studio.scillarium.ottnavigator` | channel number |
 | Sparkle TV | `se.hedekonsult.sparkle` | channel number |
 | IPTV Smarters Pro | `com.nst.iptvsmarterstvbox` | channel number |
@@ -315,6 +315,21 @@ A package you type yourself is tuned by channel number.
 3. The channel number is typed in, or the stream link is opened in the app.
 
 A TV changes channel one request at a time: one sent while another is still typing waits for it, so two numbers never mix. A request for the channel that was just tuned, within 5 seconds, is dropped as a repeat (a double tap, or the card and a voice request at once). Next/previous presses in a row each move on a channel.
+
+### iMPlayer
+
+iMPlayer numbers channels inside the category it shows: the first channel of every category is 1. A typed number only reaches channels in the category on screen. So with iMPlayer, IPTV Manager tunes the way you would with the remote, using Android TV (ADB):
+
+- **Same category as the channel playing:** it types the channel's place in that category, then checks that the right channel plays.
+- **Another category:** it opens the category list (left), moves to the channel's category, opens it (right), moves to the channel and presses OK.
+
+It reads iMPlayer's screen as text (Android's `uiautomator`, cut down on the device to the category and channel names) to know where it is and to correct a wrong guess. No picture is taken and no stream links are read. With an Xtream login, IPTV Manager uses the provider's category order, which is the order iMPlayer lists them in.
+
+What you need:
+
+- **The same playlist (or Xtream login) in iMPlayer**, with categories and channels in the provider's order (iMPlayer's default).
+- **iMPlayer on its Live TV screen.** IPTV Manager presses back up to twice to leave a menu or dialog, but it won't go to Live TV from iMPlayer's home menu. iMPlayer reopens on Live TV when it was last left there.
+- **Patience:** reading the screen takes about 3 seconds on an onn 4K Pro, and each press of a direction key about 25 ms. A channel in the same category takes about 12 seconds, a nearby category about 16 to 25. A channel far down a long list takes longer: *24/7: Game of Thrones* (212 categories away, number 388 of 2,000 in its category) took 48 seconds.
 
 ## Entities
 
@@ -358,6 +373,7 @@ actions:
     target:
       entity_id: media_player.family_room_tv_adb
 ```
+
 
 ### Following channel changes made in the app
 
@@ -687,6 +703,7 @@ data:
   entity_id: media_player.living_room_shield
   channel: "ESPN"        # or 105
 ```
+A name picks the best match among the channels your filter shows, the same order as the card's search: the exact name, then the name without its provider tag ("US: ESPN" for `ESPN`), then names starting with it as a whole word ("ESPN 2", not "ESPN+ 01: ..."), then names starting with it, containing it, or containing all its words. Equal matches keep playlist order.
 
 **Force a method for one call** (e.g. send the URL to Kodi even if auto picked something else)
 ```yaml
