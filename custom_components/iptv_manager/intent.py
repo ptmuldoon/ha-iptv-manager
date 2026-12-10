@@ -79,11 +79,22 @@ def _player_area(hass: HomeAssistant, entity_id: str) -> str | None:
     return None
 
 
+def _tv_of_device(hass: HomeAssistant, tvs: list[TV], device_id: str) -> TV | None:
+    """The TV whose media player is on this device (the remote card sends its TV's device)."""
+    registry = er.async_get(hass)
+    for tv in tvs:
+        entry = registry.async_get(tv.player)
+        if entry is not None and entry.device_id == device_id:
+            return tv
+    return None
+
+
 def _pick_tv(
     hass: HomeAssistant, voice: Voice, tvs: list[TV], area_name: str | None, device_id: str | None
 ) -> TV:
-    """The TV in the named area, else in the voice device's area, else the only TV. With
-    several TVs in the area: the one that's on, else ask which (by name)."""
+    """The TV in the named area, else the TV whose own device asked, else the TV in the
+    voice device's area, else the only TV. With several TVs in the area: the one that's
+    on, else ask which (by name)."""
     if area_name:
         if (area_id := _area_id(hass, area_name)) is None:
             raise intent.IntentHandleError(voice.say("no_area", area=area_name))
@@ -91,6 +102,8 @@ def _pick_tv(
         if not in_area:
             raise intent.IntentHandleError(voice.say("no_tv_in_area", area=area_name))
         return _one_tv(voice, in_area, area_name)
+    if device_id and (own := _tv_of_device(hass, tvs, device_id)) is not None:
+        return own  # asked from the TV itself (its remote card's voice button)
     if device_id and (device := dr.async_get(hass).async_get(device_id)) and device.area_id:
         in_area = [tv for tv in tvs if _player_area(hass, tv.player) == device.area_id]
         if in_area:

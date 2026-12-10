@@ -4,6 +4,7 @@
  *   type: custom:iptv-remote-card
  *   entity: media_player.onn_4k
  *   style: auto | onn | onn_pro | firetv | streamer | appletv | shield | roku | classic
+ *   voice_button: assist (default: Home Assistant Assist for this TV) | device (the box's assistant)
  *
  * Button layouts are modelled on common streaming-device remotes. Brand logos are
  * not reproduced; app buttons are plain text pills you can configure.
@@ -529,7 +530,27 @@ button { font: inherit; -webkit-tap-highlight-color: transparent; touch-action: 
 .results .num { color: var(--secondary-text-color); font-variant-numeric: tabular-nums; min-width: 2.5em; }
 .results .grp { margin-left: auto; font-size: .75rem; color: var(--secondary-text-color); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40%; }
 .muted { color: var(--secondary-text-color); font-size: .85rem; padding: 4px; }
+/* Assist strip: what was heard and the answer (voice button) */
+.assist { display: flex; flex-direction: column; gap: 4px; margin: 0 0 10px; padding: 8px 12px; border-radius: 12px;
+  background: var(--secondary-background-color, rgba(127,127,127,.12)); font-size: .9rem; line-height: 1.3; }
+.assist[hidden], .assist [hidden] { display: none; }
+.assist .said { color: var(--secondary-text-color); font-style: italic; }
+.assist .reply { color: var(--primary-text-color); }
+.assist .reply.err { color: var(--error-color, #db4437); }
+.assist input { font: inherit; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--divider-color); background: var(--card-background-color); color: var(--primary-text-color); }
+.listening { animation: iptv-listen 1.1s ease-in-out infinite; }
+@keyframes iptv-listen { 50% { box-shadow: 0 0 0 7px rgba(234, 67, 53, .45); } }
 `;
+
+// The voice key runs Home Assistant Assist as if asked from this TV (its device), so "watch
+// ESPN" tunes this TV. voice_button: device sends the key to the box's own assistant instead.
+const VOICE_KEYS = new Set(["ASSIST", "SEARCH"]);
+const ASSIST_MAX_MS = 15000; // stop listening after this long even without a pause
+const ASSIST_CHUNK = 4096; // samples per audio message sent to Home Assistant
+const RECORDER_WORKLET = `class IptvRecorder extends AudioWorkletProcessor {
+  process(inputs) { const ch = inputs[0] && inputs[0][0]; if (ch) this.port.postMessage(ch.slice(0)); return true; }
+}
+registerProcessor("iptv-recorder", IptvRecorder);`;
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
@@ -539,7 +560,7 @@ class IPTVRemoteCard extends HTMLElement {
     if (config.style && config.style !== "auto" && !SKINS[config.style]) {
       throw new Error(`Unknown style '${config.style}'. Use auto, ${Object.keys(SKINS).join(", ")}`);
     }
-    this._config = { show_remote: true, show_now_playing: true, show_favorites: true, favorites_style: "dropdown", show_numpad: true, show_dropdowns: true, show_search: true, show_playlist_picker: true, show_app_picker: true, ...config };
+    this._config = { show_remote: true, show_now_playing: true, show_favorites: true, favorites_style: "dropdown", show_numpad: true, show_dropdowns: true, show_search: true, show_playlist_picker: true, show_app_picker: true, voice_button: "assist", assist_speak: true, ...config };
     this._rendered = false;
     if (this._hass) this._render();
   }
@@ -554,7 +575,12 @@ class IPTVRemoteCard extends HTMLElement {
     }, 60000);
   }
 
-  disconnectedCallback() { clearInterval(this._tick); }
+  disconnectedCallback() {
+    clearInterval(this._tick);
+    // Leaving the page: release the microphone and end any Assist run.
+    this._assistStopRecording();
+    this._assistUnsub?.();
+  }
 
   set hass(hass) {
     this._hass = hass;
@@ -622,9 +648,18 @@ class IPTVRemoteCard extends HTMLElement {
         { name: "show_playlist_picker", selector: { boolean: {} } },
         { name: "show_app_picker", selector: { boolean: {} } },
         { name: "hide_missing_apps", selector: { boolean: {} } },
+        {
+          name: "voice_button",
+          selector: { select: { mode: "dropdown", options: [
+            { value: "assist", label: "Home Assistant Assist, for this TV" },
+            { value: "device", label: "The box's own assistant (Google, Alexa...)" },
+          ] } },
+        },
+        { name: "assist_pipeline", selector: { assist_pipeline: { include_last_used: false } } },
+        { name: "assist_speak", selector: { boolean: {} } },
       ],
       computeLabel: (s) =>
-        ({ entity: "Media player", style: "Remote style", name: "Title", show_remote: "Show the remote (off: just now playing, favorites, dropdowns and search)", show_now_playing: "Show now playing", show_favorites: "Show favorite channels", favorites_style: "Favorites as", show_numpad: "Show channel number pad", show_dropdowns: "Show category and channel dropdowns", show_search: "Show channel search", show_playlist_picker: "Show playlist picker (players in several playlists)", show_app_picker: "Show IPTV app picker (boxes with several IPTV apps)", hide_missing_apps: "Hide app buttons for apps that aren't installed (ADB, Roku, Apple TV)" }[s.name]),
+        ({ entity: "Media player", style: "Remote style", name: "Title", show_remote: "Show the remote (off: just now playing, favorites, dropdowns and search)", show_now_playing: "Show now playing", show_favorites: "Show favorite channels", favorites_style: "Favorites as", show_numpad: "Show channel number pad", show_dropdowns: "Show category and channel dropdowns", show_search: "Show channel search", show_playlist_picker: "Show playlist picker (players in several playlists)", show_app_picker: "Show IPTV app picker (boxes with several IPTV apps)", hide_missing_apps: "Hide app buttons for apps that aren't installed (ADB, Roku, Apple TV)", voice_button: "Voice button", assist_pipeline: "Assist pipeline (empty: your preferred one)", assist_speak: "Speak Assist's answer on this phone or tablet" }[s.name]),
     };
   }
 
@@ -727,6 +762,216 @@ class IPTVRemoteCard extends HTMLElement {
     el.addEventListener("keydown", (ev) => {
       if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); fn(false); }
     });
+  }
+
+  /* ------------------------------------------------------------ assist */
+  _voiceAssist() { return this._config.voice_button !== "device"; }
+
+  /** Voice key: start listening, or stop when already listening. Without a microphone
+   * (a page that isn't https, an old browser), a text box asks instead. */
+  _assist() {
+    if (this._rec) return this._assistStopRecording();
+    const canRecord = window.isSecureContext && navigator.mediaDevices?.getUserMedia && window.AudioWorkletNode;
+    if (!canRecord) return this._assistAsk();
+    this._assistListen();
+  }
+
+  _assistAsk() {
+    const box = this.shadowRoot?.querySelector(".assist");
+    const input = box?.querySelector(".ask");
+    if (!input) return;
+    clearTimeout(this._assistHide);
+    input.hidden = !input.hidden;
+    box.hidden = input.hidden && !this._assistState?.visible;
+    if (!input.hidden) input.focus();
+  }
+
+  /** Show what was heard and the answer; hide the strip a while after the run ends. */
+  _assistShow(said, reply, error = false) {
+    // Kept on the card, so a redraw (installed apps arriving, an app switch) keeps it.
+    const st = (this._assistState ||= { said: "", reply: "", error: false });
+    st.visible = true;
+    if (said !== undefined) st.said = said;
+    if (reply !== undefined) { st.reply = reply; st.error = !!error; }
+    clearTimeout(this._assistHide);
+    this._assistPaint();
+  }
+
+  _assistPaint() {
+    const box = this.shadowRoot?.querySelector(".assist");
+    const st = this._assistState;
+    if (!box || !st) return;
+    box.hidden = !st.visible && box.querySelector(".ask").hidden;
+    box.querySelector(".said").textContent = st.said;
+    const el = box.querySelector(".reply");
+    el.textContent = st.reply;
+    el.classList.toggle("err", st.error);
+  }
+
+  _assistDone() {
+    clearTimeout(this._assistHide);
+    this._assistHide = setTimeout(() => {
+      if (this._assistState) this._assistState.visible = false;
+      this._assistPaint();
+    }, 12000);
+  }
+
+  _setListening(on) {
+    this.shadowRoot?.querySelectorAll("[data-key]").forEach((el) => {
+      if (VOICE_KEYS.has(el.dataset.key)) el.classList.toggle("listening", on);
+    });
+  }
+
+  _assistText(text) {
+    this._assistShow(`\u201c${text}\u201d`, "\u2026");
+    this._assistRun({ text }, false).catch((err) => { this._assistShow(undefined, err?.message || String(err), true); this._assistDone(); });
+  }
+
+  async _assistListen() {
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    } catch (err) {
+      this._assistShow("", `Microphone not available (${err?.message || err}). Type instead:`, true);
+      return this._assistAsk();
+    }
+    const ctx = new AudioContext();
+    const url = URL.createObjectURL(new Blob([RECORDER_WORKLET], { type: "text/javascript" }));
+    try {
+      await ctx.audioWorklet.addModule(url);
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+    const node = new AudioWorkletNode(ctx, "iptv-recorder");
+    ctx.createMediaStreamSource(stream).connect(node);
+    // Audio is queued until Home Assistant names the stream's handler id (run-start).
+    this._audio = { handler: null, queue: [], ended: false };
+    this._rec = { stream, ctx, node, parts: [], length: 0 };
+    node.port.onmessage = (ev) => this._assistAudio(ev.data);
+    this._setListening(true);
+    this._haptic("medium");
+    this._assistShow("Listening\u2026", "");
+    this._recTimer = setTimeout(() => this._assistStopRecording(), ASSIST_MAX_MS);
+    try {
+      await this._assistRun({ sample_rate: ctx.sampleRate }, true);
+    } catch (err) {
+      this._assistStopRecording();
+      this._assistShow("", err?.message || String(err), true);
+      this._assistDone();
+    }
+  }
+
+  /** Recorder frames (float) -> 16-bit PCM messages of ASSIST_CHUNK samples. */
+  _assistAudio(frame, flush = false) {
+    const rec = this._rec;
+    if (!rec) return;
+    if (frame) { rec.parts.push(frame); rec.length += frame.length; }
+    if (!rec.length || (!flush && rec.length < ASSIST_CHUNK)) return;
+    const pcm = new Int16Array(rec.length);
+    let i = 0;
+    for (const part of rec.parts) for (const v of part) pcm[i++] = Math.max(-1, Math.min(1, v)) * 0x7fff;
+    rec.parts = [];
+    rec.length = 0;
+    this._assistSend(new Uint8Array(pcm.buffer));
+  }
+
+  /** One binary message: the handler id byte, then the audio (none = end of audio). */
+  _assistSend(bytes) {
+    const audio = this._audio;
+    if (!audio) return;
+    if (audio.handler === null) return void audio.queue.push(bytes);
+    const msg = new Uint8Array(1 + bytes.length);
+    msg[0] = audio.handler;
+    msg.set(bytes, 1);
+    this._hass.connection.socket.send(msg);
+  }
+
+  _assistStopRecording() {
+    clearTimeout(this._recTimer);
+    const rec = this._rec;
+    if (!rec) return;
+    this._assistAudio(null, true);
+    this._rec = null;
+    rec.stream.getTracks().forEach((t) => t.stop());
+    rec.ctx.close().catch(() => {});
+    this._setListening(false);
+    const audio = this._audio;
+    if (audio && !audio.ended) {
+      audio.ended = true;
+      if (audio.handler !== null) this._assistSend(new Uint8Array(0));
+    }
+  }
+
+  /** Run the Assist pipeline as this TV's device, so IPTV Manager's intents pick this TV. */
+  async _assistRun(input, audio) {
+    const ent = this._hass.entities?.[this._config.entity];
+    const msg = {
+      type: "assist_pipeline/run",
+      start_stage: audio ? "stt" : "intent",
+      end_stage: this._config.assist_speak === false ? "intent" : "tts",
+      input,
+    };
+    if (ent?.device_id) msg.device_id = ent.device_id;
+    if (this._config.assist_pipeline) msg.pipeline = this._config.assist_pipeline;
+    // Keep the conversation for follow-ups ("which TV?" -> "the bar") for 5 minutes.
+    if (this._assistConv && Date.now() - this._assistConvAt < 300000) msg.conversation_id = this._assistConv;
+    this._assistUnsub?.();
+    let unsub = null;
+    let finished = false;
+    const finish = () => {
+      finished = true;
+      if (unsub) { unsub(); unsub = null; }
+      if (this._assistUnsub === stop) this._assistUnsub = null;
+      this._assistDone();
+    };
+    const stop = () => finish();
+    this._assistUnsub = stop;
+    unsub = await this._hass.connection.subscribeMessage((ev) => {
+      const d = ev.data || {};
+      switch (ev.type) {
+        case "run-start": {
+          const a = this._audio;
+          if (audio && a) {
+            a.handler = d.runner_data?.stt_binary_handler_id ?? null;
+            if (a.handler !== null) {
+              a.queue.splice(0).forEach((b) => this._assistSend(b));
+              if (a.ended) this._assistSend(new Uint8Array(0));
+            }
+          }
+          break;
+        }
+        case "stt-vad-end":
+          this._assistStopRecording();
+          break;
+        case "stt-end":
+          this._assistStopRecording();
+          this._assistShow(d.stt_output?.text ? `\u201c${d.stt_output.text}\u201d` : "", "\u2026");
+          break;
+        case "intent-end": {
+          const out = d.intent_output || {};
+          const resp = out.response || {};
+          if (out.conversation_id) { this._assistConv = out.conversation_id; this._assistConvAt = Date.now(); }
+          this._assistShow(undefined, resp.speech?.plain?.speech || "Done", resp.response_type === "error");
+          break;
+        }
+        case "tts-end":
+          if (d.tts_output?.url) {
+            try {
+              new Audio(this._hass.hassUrl(d.tts_output.url)).play()?.catch?.(() => {});
+            } catch (_err) { /* no audio output: the answer is on the card */ }
+          }
+          break;
+        case "error":
+          this._assistStopRecording();
+          this._assistShow(undefined, d.message || d.code || "Assist failed", true);
+          finish();
+          break;
+        case "run-end":
+          finish();
+          break;
+      }
+    }, msg);
+    if (finished && unsub) { unsub(); unsub = null; }
   }
 
   /* ------------------------------------------------------------ render */
@@ -853,12 +1098,14 @@ class IPTVRemoteCard extends HTMLElement {
         <div class="wrap ${this._config.show_remote === false ? "compact" : ""}">
           ${title ? `<div class="title">${esc(title)}</div>` : ""}
           ${picker}
+          ${this._voiceAssist() ? `<div class="assist" hidden aria-live="polite"><div class="said"></div><div class="reply"></div><input type="text" class="ask" placeholder="Ask Home Assistant\u2026" aria-label="Ask Home Assistant" hidden></div>` : ""}
           ${this._config.show_remote === false ? "" : `<div class="${skin.grid ? "classic" : `remote ${skinName} ${skin.vars["--glow"] ? "lit" : ""}`}" style="${vars}" aria-label="${skin.label} remote">${body}</div>`}
           ${now || favs || pad || dropdowns || search ? `<div class="panel">${now}${favs}${pad}${dropdowns}${search}</div>` : ""}
         </div>
       </ha-card>`;
 
     root.querySelectorAll("[data-key]").forEach((el) => {
+      if (VOICE_KEYS.has(el.dataset.key) && this._voiceAssist()) return this._bind(el, () => this._assist());
       if (el.hasAttribute("data-hold")) this._bindHold(el, (long) => this._key(el.dataset.key, long));
       else this._bind(el, () => this._key(el.dataset.key), el.hasAttribute("data-repeat"));
     });
@@ -870,6 +1117,16 @@ class IPTVRemoteCard extends HTMLElement {
       const app = apps[Number(el.dataset.app)];
       this._bind(el, () => this._launch(app.app));
     });
+    root.querySelector(".assist .ask")?.addEventListener("keydown", (ev) => {
+      if (ev.key !== "Enter") return;
+      const text = ev.target.value.trim();
+      if (!text) return;
+      ev.target.value = "";
+      ev.target.hidden = true;
+      this._assistText(text);
+    });
+    this._setListening(!!this._rec);
+    this._assistPaint();
     this._digits = "";
     root.querySelectorAll("[data-digit]").forEach((el) => this._bind(el, () => this._digit(el.dataset.digit)));
     root.querySelector(".plbar .pl")?.addEventListener("change", (ev) => {
