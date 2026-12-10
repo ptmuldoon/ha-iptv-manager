@@ -298,6 +298,7 @@ Make a Home Assistant backup before updating. Actions that used `config_entry_id
 | TiviMate | `ar.tvplayer.tv` | channel number |
 | iMPlayer | `com.myiptvonline.implayer` | category, then channel. Tested on an onn 4K Pro (Android TV ADB). iMPlayer numbers channels 1, 2, 3 ... inside each category, so IPTV Manager opens the channel's category first, then picks the channel. See [iMPlayer](#implayer) |
 | Nobuffr | `com.nobuffr.app` | channel number. Tested on an onn 4K Pro (Android TV ADB): tunes in about a second from the full-screen player, also with its info banner open, but not from its guide screen. The app must have the same playlist loaded, with the same channel numbers. IPTV Manager can't read back which channel Nobuffr plays (Nobuffr shows it only in its own web dashboard, which has no API) |
+| IPTV Deck | `com.mistykuu.iptvdeck` | channel number. Not tested yet. It loads the Home playlist on an onn 4K Pro, but doesn't report the channel it plays, so IPTV Manager can't read it back |
 | OTT Navigator | `studio.scillarium.ottnavigator` | channel number |
 | Sparkle TV | `se.hedekonsult.sparkle` | channel number |
 | IPTV Smarters Pro | `com.nst.iptvsmarterstvbox` | channel number |

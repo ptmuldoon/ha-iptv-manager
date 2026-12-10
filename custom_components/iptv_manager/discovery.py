@@ -60,6 +60,7 @@ KNOWN_APPS: dict[str, IPTVApp] = {
         IPTVApp("com.tvlok.app", "TvLok", METHOD_CHANNEL_NUMBER),
         IPTVApp("ar.tvplayer.tv", "TiviMate", METHOD_CHANNEL_NUMBER),
         IPTVApp("com.nobuffr.app", "Nobuffr", METHOD_CHANNEL_NUMBER),
+        IPTVApp("com.mistykuu.iptvdeck", "IPTV Deck", METHOD_CHANNEL_NUMBER),
         IPTVApp("com.myiptvonline.implayer", "iMPlayer", METHOD_CHANNEL_NUMBER, NUMBERS_GROUP),
         IPTVApp("studio.scillarium.ottnavigator", "OTT Navigator", METHOD_CHANNEL_NUMBER),
         IPTVApp("se.hedekonsult.sparkle", "Sparkle TV", METHOD_CHANNEL_NUMBER),
