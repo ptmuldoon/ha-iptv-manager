@@ -38,6 +38,10 @@ PLATFORM_LABELS = {
 
 NUMBERS_PLAYLIST = "playlist"
 NUMBERS_GROUP = "group"
+# Asked for each channel by name (Android's "play from search") instead of a number: the
+# app's own numbers can't be relied on (IPTV Deck takes 4 digits, and after a channel is
+# opened by name its numbers count within that channel's category or search results).
+NUMBERS_NAME = "name"
 
 
 @dataclass(slots=True, frozen=True)
@@ -49,9 +53,12 @@ class IPTVApp:
     # channel_number: the app keeps the playlist itself; type the number to tune.
     # android_intent: a video player; hand it the stream URL.
     mode: str
-    # How the app numbers channels: NUMBERS_PLAYLIST (the playlist's channel number) or
-    # NUMBERS_GROUP (1, 2, 3 ... inside each category; the category is opened first).
+    # How the app numbers channels: NUMBERS_PLAYLIST (the playlist's channel number),
+    # NUMBERS_GROUP (1, 2, 3 ... inside each category; the category is opened first) or
+    # NUMBERS_NAME (not by number: the app is asked for the channel by name; ADB only).
     numbers: str = NUMBERS_PLAYLIST
+    # The longest channel number the app takes from the remote (0: no limit).
+    max_digits: int = 0
 
 
 KNOWN_APPS: dict[str, IPTVApp] = {
@@ -60,7 +67,7 @@ KNOWN_APPS: dict[str, IPTVApp] = {
         IPTVApp("com.tvlok.app", "TvLok", METHOD_CHANNEL_NUMBER),
         IPTVApp("ar.tvplayer.tv", "TiviMate", METHOD_CHANNEL_NUMBER),
         IPTVApp("com.nobuffr.app", "Nobuffr", METHOD_CHANNEL_NUMBER),
-        IPTVApp("com.mistykuu.iptvdeck", "IPTV Deck", METHOD_CHANNEL_NUMBER),
+        IPTVApp("com.mistykuu.iptvdeck", "IPTV Deck", METHOD_CHANNEL_NUMBER, NUMBERS_NAME, 4),
         IPTVApp("com.myiptvonline.implayer", "iMPlayer", METHOD_CHANNEL_NUMBER, NUMBERS_GROUP),
         IPTVApp("studio.scillarium.ottnavigator", "OTT Navigator", METHOD_CHANNEL_NUMBER),
         IPTVApp("se.hedekonsult.sparkle", "Sparkle TV", METHOD_CHANNEL_NUMBER),

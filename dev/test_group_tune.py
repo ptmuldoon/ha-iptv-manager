@@ -43,8 +43,6 @@ IMP = "com.myiptvonline.implayer"
 IMPLAYER = discovery.KNOWN_APPS[IMP]
 check(IMPLAYER.numbers == discovery.NUMBERS_GROUP, "iMPlayer numbers per group")
 check(discovery.KNOWN_APPS["com.tvlok.app"].numbers == discovery.NUMBERS_PLAYLIST, "TvLok numbers by playlist")
-deck = discovery.KNOWN_APPS["com.mistykuu.iptvdeck"]
-check(deck.name == "IPTV Deck" and deck.mode == discovery.METHOD_CHANNEL_NUMBER and deck.numbers == discovery.NUMBERS_PLAYLIST, "IPTV Deck tunes by playlist number")
 
 # --- the playlist: numbers sorted, groups interleaved (as an Xtream panel's streams are)
 def ch(i, name, group):

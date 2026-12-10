@@ -7,6 +7,7 @@ from dataclasses import dataclass
 import html
 import logging
 import re
+import shlex
 import socket
 
 from homeassistant.core import HomeAssistant
@@ -23,6 +24,7 @@ from .const import (
 from .discovery import (
     ANDROID_PLATFORMS,
     NUMBERS_GROUP,
+    NUMBERS_NAME,
     IPTVApp,
     app_display_name,
     match_roku_app,
@@ -184,7 +186,19 @@ async def async_play_on_player(
         ):
             await async_tune_in_group(hass, entity_id, channel, playlist, app)
             return
+        if platform == "androidtv" and app is not None and app.numbers == NUMBERS_NAME:
+            # IPTV Deck: ask for the channel by name; its typed numbers aren't reliable.
+            await _adb(hass, entity_id, play_from_search_command(app.package, channel.name))
+            return
         digits = str(channel.number)
+        if app is not None and app.max_digits and len(digits) > app.max_digits:
+            _LOGGER.warning(
+                "%s takes channel numbers up to %s digits, so #%s may open another channel; "
+                "with the Android TV (ADB) integration it is tuned by name instead",
+                app.name,
+                app.max_digits,
+                digits,
+            )
         if platform == "androidtv":
             keys = " ".join(f"KEYCODE_{d}" for d in digits)
             await _adb(hass, entity_id, f"input keyevent {keys}")
@@ -215,6 +229,17 @@ async def async_play_on_player(
         return
 
     raise HomeAssistantError(f"Unknown play method: {method}")
+
+
+def play_from_search_command(package: str, query: str) -> str:
+    """ADB command asking an app to play `query`: Android's "play from search" (what
+    Google Assistant sends for "play X on <app>"). The app picks its best match."""
+    if not re.fullmatch(r"[\w.]+", package):
+        raise ServiceValidationError(f"Invalid Android package name: {package}")
+    return (
+        "am start -a android.media.action.MEDIA_PLAY_FROM_SEARCH"
+        f" -p {package} --es query {shlex.quote(query)}"
+    )
 
 
 async def _play_on_roku(hass: HomeAssistant, entity_id: str, channel: Channel) -> None:
