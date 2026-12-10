@@ -1,0 +1,86 @@
+"""Checks for apps tuned by name (IPTV Deck), Home Assistant stubbed out.
+Run: python dev/test_deck.py
+
+IPTV Deck 1.11.0 on an onn 4K Pro (2026-12-10) took at most 4 typed digits, and after a
+channel was opened by name its typed numbers counted within that channel's category or
+search results, so IPTV Manager always asks it for the channel by name (play from search).
+Nothing talks to a real device.
+"""
+import asyncio, html, importlib.util, pathlib, shlex, sys, types
+_here = pathlib.Path(__file__).resolve().parents[1]
+PKG = str(_here if (_here / "player.py").exists() else _here / "custom_components" / "iptv_manager")
+def mod(name, **kw):
+    m = types.ModuleType(name); m.__dict__.update(kw); sys.modules[name] = m; return m
+class HAErr(Exception): pass
+mod("homeassistant"); mod("homeassistant.core", HomeAssistant=object)
+mod("homeassistant.exceptions", HomeAssistantError=HAErr, ServiceValidationError=HAErr)
+ENTRY = types.SimpleNamespace(entity_id="media_player.adb", platform="androidtv", device_id="d", domain="media_player", disabled_by=None)
+er = mod("homeassistant.helpers.entity_registry", async_get=lambda hass: types.SimpleNamespace(async_get=lambda e: ENTRY, entities={}), async_entries_for_device=lambda r, d: [])
+drm = mod("homeassistant.helpers.device_registry", CONNECTION_NETWORK_MAC="mac", async_get=lambda hass: types.SimpleNamespace(async_get=lambda d: None))
+mod("homeassistant.helpers", entity_registry=er, device_registry=drm)
+spec = importlib.util.spec_from_file_location("iptv", f"{PKG}/__init__.py", submodule_search_locations=[PKG])
+sys.modules["iptv"] = importlib.util.module_from_spec(spec)
+def load(name):
+    s = importlib.util.spec_from_file_location(f"iptv.{name}", f"{PKG}/{name}.py"); m = importlib.util.module_from_spec(s)
+    sys.modules[f"iptv.{name}"] = m; s.loader.exec_module(m); return m
+for n in ("const", "models", "discovery"): load(n)
+player = load("player"); models = sys.modules["iptv.models"]; discovery = sys.modules["iptv.discovery"]
+
+ok = 0
+def check(cond, msg):
+    global ok
+    assert cond, msg; ok += 1
+
+DECK_PKG = "com.mistykuu.iptvdeck"
+DECK = discovery.KNOWN_APPS[DECK_PKG]
+check(DECK.name == "IPTV Deck" and DECK.mode == discovery.METHOD_CHANNEL_NUMBER, "IPTV Deck tunes by number")
+check(DECK.numbers == discovery.NUMBERS_NAME and DECK.max_digits == 4, "IPTV Deck: by name, 4 digits")
+check(discovery.KNOWN_APPS["com.tvlok.app"].max_digits == 0, "TvLok has no digit limit")
+cmd = player.play_from_search_command(DECK_PKG, "NY | Buffalo | It's WGRZ")
+check(shlex.split(cmd)[-1] == "NY | Buffalo | It's WGRZ" and cmd.startswith("am start -a android.media.action.MEDIA_PLAY_FROM_SEARCH -p com.mistykuu.iptvdeck --es query "), cmd)
+
+# --- the playlist: groups interleaved, numbers past 4 digits
+def ch(i, number, name, group):
+    return models.Channel(index=i, number=number, name=name, url=f"http://x/live/u/p/{i}.ts", group=group)
+CH = [ch(0, 2, "JP: Nippon TV", "Japan"), ch(1, 5, "JP: TV Asahi", "Japan"),
+      ch(2, 1234, "NFHS Network 1144", "USA | NFHS"), ch(3, 12135, "US: ESPN 4K", "USA | Sports"),
+      ch(4, 12200, "AK | Juneau | NBC KATH", "USA | Local NBC"), ch(5, 16025, "NY | Buffalo | NBC WGRZ", "USA | Local NBC"),
+      ch(6, 17132, "US: ESPN", "USA | Sports"), ch(7, 21536, "24/7: Star Wars Movies", "24/7"),
+      ch(8, 30000, "US: ESPN & Friends", "USA | Other")]
+PL = models.Playlist(CH, [])
+
+class Services:
+    def __init__(s): s.calls = []
+    async def async_call(s, domain, service, data, blocking=False, return_response=False):
+        s.calls.append((domain, service, data.get("command", data) if isinstance(data, dict) else data))
+class States:
+    def __init__(s, platform_app): s.app = platform_app
+    def get(s, eid): return types.SimpleNamespace(state="playing", attributes={"app_id": s.app}, name="TV")
+class Hass:
+    def __init__(s, app=DECK_PKG): s.services = Services(); s.states = States(app)
+
+def play(channel, app=DECK, playlist=PL, platform="androidtv"):
+    ENTRY.platform = platform
+    hass = Hass(app.package)
+    asyncio.run(player.async_play_on_player(hass, "media_player.adb", channel, "auto", app, 0, playlist))
+    return [c[2] for c in hass.services.calls]
+
+# every channel, short or long number, any list: by name, never typed
+for c in (CH[0], CH[2], CH[5], CH[7]):
+    cmds = play(c)
+    check(len(cmds) == 1 and shlex.split(cmds[0])[-1] == c.name and "-p com.mistykuu.iptvdeck" in cmds[0], cmds)
+    check(not any(str(x).startswith("input keyevent") for x in cmds), "nothing typed")
+# no playlist given: still by name
+check(shlex.split(play(CH[5], playlist=None)[0])[-1] == CH[5].name, "by name without a playlist")
+# names with shell characters stay one argument
+odd = ch(9, 30001, "US: Tom & Jerry's \"Toons\" | $HOME `x`", "Kids")
+check(shlex.split(play(odd)[0])[-1] == odd.name, play(odd))
+# TvLok (no limit, by number) is unchanged
+check(play(CH[5], discovery.KNOWN_APPS["com.tvlok.app"]) == ["input keyevent KEYCODE_1 KEYCODE_6 KEYCODE_0 KEYCODE_2 KEYCODE_5"], "TvLok types")
+# without ADB (Android TV Remote), IPTV Deck gets the number, as other apps do
+ENTRY.platform = "androidtv_remote"
+hass = Hass()
+asyncio.run(player.async_play_on_player(hass, "media_player.adb", CH[2], "auto", DECK, 0, PL))
+check(hass.services.calls[-1][:2] == ("media_player", "play_media"), hass.services.calls)
+
+print(f"deck: {ok} checks passed")
