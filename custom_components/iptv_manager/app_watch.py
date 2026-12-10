@@ -15,6 +15,11 @@ for SETTLE seconds.
 
 The same lines confirm IPTV Manager's own tunes (async_confirm): the first channel the app
 shows after a tune is the one the typed number opened.
+
+Apps that log nothing but report the channel playing to Android's media session (iMPlayer
+puts the channel name in the session's description) are followed by name instead: the
+name must be the same on two looks in a row (so surfing past channels doesn't count), and
+is looked up exactly in the TV's playlists.
 """
 
 from __future__ import annotations
@@ -48,6 +53,9 @@ APP_TUNE_LOGS: dict[str, tuple[str, re.Pattern[str]]] = {
     "com.tvlok.app": ("FIRST_FRAME source=", re.compile(r":live:(\d+)\b")),
 }
 
+# Apps followed through the media session (channel name), not their log.
+APP_MEDIA_SESSIONS: set[str] = {"com.myiptvonline.implayer"}
+
 _PACKAGE_RE = re.compile(r"^[\w.]+$")
 _MARKER_RE = re.compile(r"^[\w .:=-]+$")
 _EPOCH_RE = re.compile(r"^\s*(\d+(?:\.\d+)?)\s")
@@ -55,8 +63,45 @@ _NOW_RE = re.compile(r"^now=(\d+)\s*$", re.MULTILINE)
 
 
 def can_follow(hass: HomeAssistant, player: str, package: str | None) -> bool:
-    """The TV is on Android TV (ADB) and its IPTV app logs its tunes."""
-    return bool(package) and package in APP_TUNE_LOGS and player_platform(hass, player) == "androidtv"
+    """The TV is on Android TV (ADB) and its IPTV app logs its tunes or reports them to the
+    media session."""
+    return (
+        bool(package)
+        and (package in APP_TUNE_LOGS or package in APP_MEDIA_SESSIONS)
+        and player_platform(hass, player) == "androidtv"
+    )
+
+
+def session_command(package: str) -> str:
+    """Shell command: the app's media session lines (state, description), links removed."""
+    if not _PACKAGE_RE.match(package):
+        raise ValueError("unsafe package")
+    return (
+        f"dumpsys media_session | grep -A 30 'package={package}' "
+        "| grep -E 'state=PlaybackState|description=' | head -n 4"
+        " | sed -E 's#[a-zA-Z]+://[^ ,]*#<link>#g'"
+    )
+
+
+_STATE_RE = re.compile(r"state=PlaybackState \{state=(\w+)\((\d+)\)")
+_DESCRIPTION_RE = re.compile(r"description=(.*)$")
+
+
+def parse_session(output: str) -> tuple[str | None, bool]:
+    """(the session's title, playing) from session_command output. Android prints the
+    description as "<title>, <subtitle>, <description>"; the title is the channel name."""
+    title: str | None = None
+    playing = False
+    for line in output.splitlines():
+        if (state := _STATE_RE.search(line)) and state.group(2) == "3":  # STATE_PLAYING
+            playing = True
+        if title is None and (desc := _DESCRIPTION_RE.search(line)):
+            text = desc.group(1).strip()
+            parts = text.rsplit(", ", 2) if text.count(", ") >= 2 else [text]
+            name = parts[0].strip()
+            if name and name != "null":
+                title = name
+    return title, playing
 
 
 def tune_command(package: str) -> str:
@@ -90,6 +135,7 @@ class AppChannelWatcher:
         self._busy = False
         self._ignore_before = 0.0  # Home Assistant time of IPTV Manager's own last tune
         self._seen: tuple[float, str] | None = None
+        self._session_name: str | None = None  # media session apps: the name seen last time
         self.last_seen: str | None = None  # for diagnostics: "<stream id> at <time>"
 
     @callback
@@ -171,7 +217,55 @@ class AppChannelWatcher:
         offset = device_now - time.time()
         return [(logged - offset, stream_id) for logged, stream_id in tunes]
 
+    async def _async_check_session(self, package: str) -> None:
+        """Media session apps (iMPlayer): follow the channel name the app reports."""
+        async with asyncio.timeout(TIMEOUT):
+            response = await self.hass.services.async_call(
+                "androidtv",
+                "adb_command",
+                {"entity_id": self.tv.player, "command": session_command(package)},
+                blocking=True,
+                return_response=True,
+            )
+        output = ""
+        if isinstance(response, dict):
+            output = str((response.get(self.tv.player) or {}).get("adb_response") or "")
+        name, playing = parse_session(output)
+        if not playing or not name:
+            self._session_name = None
+            return
+        self.last_seen = f"{name} at {time.strftime('%H:%M:%S')}"
+        if name != self._session_name:
+            self._session_name = name  # new: count it once it's still there next time
+            return
+        if self.tv.tuning:
+            return  # IPTV Manager is changing channel itself right now
+        current = self.tv.now_playing
+        if current is not None and current.name == name:
+            return
+        found = self._find_name(name)
+        if found is None:
+            _LOGGER.debug("%s: the app plays %s, not a channel name in its playlists", self.tv.name, name)
+            return
+        playlist, channel = found
+        _LOGGER.debug("%s: the app changed to %s %s", self.tv.name, channel.number, channel.name)
+        await self.tv.async_app_changed(channel, playlist)
+
+    def _find_name(self, name: str) -> tuple[PlaylistCoordinator, Channel] | None:
+        """The channel with exactly this name: in the active playlist, else another one."""
+        active = self.tv.active
+        playlists = self.tv.playlists
+        if active is not None:
+            playlists = [active, *(p for p in playlists if p is not active)]
+        for playlist in playlists:
+            if (channel := playlist.channel_by_name(name)) is not None:
+                return playlist, channel
+        return None
+
     async def _async_check_once(self) -> None:
+        if (package := self.tv.default_app) in APP_MEDIA_SESSIONS:
+            await self._async_check_session(package)
+            return
         tunes = await self._async_read()
         if not tunes:
             return

@@ -4,7 +4,8 @@
  *   type: custom:iptv-remote-card
  *   entity: media_player.onn_4k
  *   style: auto | onn | onn_pro | firetv | streamer | appletv | shield | roku | classic
- *   voice_button: assist (default: Home Assistant Assist for this TV) | device (the box's assistant)
+ *   voice_button: assist (default: Home Assistant Assist for this TV) | device (the box's assistant) | none
+ *   transparent: true (no card background, for pop-ups)
  *
  * Button layouts are modelled on common streaming-device remotes. Brand logos are
  * not reproduced; app buttons are plain text pills you can configure.
@@ -312,6 +313,7 @@ const SKINS = {
       ["DPAD_LEFT", "DPAD_CENTER", "DPAD_RIGHT"],
       [["VOLUME_UP", "VOLUME_DOWN"], ["DPAD_DOWN", "VOLUME_MUTE"], ["CHANNEL_UP", "CHANNEL_DOWN"]],
       ["MEDIA_REWIND", "MEDIA_PLAY_PAUSE", "MEDIA_FAST_FORWARD"],
+      ["ASSIST"],
       "APPS",
     ],
     apps: [
@@ -358,6 +360,8 @@ const SKINS = {
 const CSS = `
 :host { display: block; }
 ha-card { overflow: hidden; }
+/* transparent: true, for a card inside a pop-up or another card's background */
+ha-card.transparent { background: none; box-shadow: none; border: none; }
 .wrap { display: flex; flex-wrap: wrap; gap: 20px; justify-content: center; align-items: flex-start; padding: 18px 12px; }
 .title { width: 100%; text-align: center; font-weight: 500; font-size: 1.05rem; color: var(--primary-text-color); margin: -4px 0 -6px; }
 
@@ -462,6 +466,8 @@ button { font: inherit; -webkit-tap-highlight-color: transparent; touch-action: 
 /* classic grid style */
 .classic { flex: 1 1 260px; max-width: 420px; display: flex; flex-direction: column; gap: 10px; }
 .grow { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.grow.one { grid-template-columns: 1fr; }
+.gbtn.wide { display: flex; align-items: center; justify-content: center; gap: 8px; font: inherit; font-size: .95rem; }
 .gstack { display: flex; flex-direction: column; gap: 10px; }
 .gbtn { height: var(--g-h); border-radius: var(--g-r); border: none; padding: 0; background: var(--g-btn); color: var(--g-fg);
   display: grid; place-items: center; transition: transform .06s ease, filter .06s ease; }
@@ -560,7 +566,7 @@ class IPTVRemoteCard extends HTMLElement {
     if (config.style && config.style !== "auto" && !SKINS[config.style]) {
       throw new Error(`Unknown style '${config.style}'. Use auto, ${Object.keys(SKINS).join(", ")}`);
     }
-    this._config = { show_remote: true, show_now_playing: true, show_favorites: true, favorites_style: "dropdown", show_numpad: true, show_dropdowns: true, show_search: true, show_playlist_picker: true, show_app_picker: true, voice_button: "assist", assist_speak: true, ...config };
+    this._config = { show_remote: true, show_now_playing: true, show_favorites: true, favorites_style: "dropdown", show_numpad: false, show_dropdowns: true, show_search: true, show_playlist_picker: true, show_app_picker: true, voice_button: "assist", assist_speak: true, ...config };
     this._rendered = false;
     if (this._hass) this._render();
   }
@@ -653,13 +659,15 @@ class IPTVRemoteCard extends HTMLElement {
           selector: { select: { mode: "dropdown", options: [
             { value: "assist", label: "Home Assistant Assist, for this TV" },
             { value: "device", label: "The box's own assistant (Google, Alexa...)" },
+            { value: "none", label: "Hide the voice button" },
           ] } },
         },
         { name: "assist_pipeline", selector: { assist_pipeline: { include_last_used: false } } },
         { name: "assist_speak", selector: { boolean: {} } },
+        { name: "transparent", selector: { boolean: {} } },
       ],
       computeLabel: (s) =>
-        ({ entity: "Media player", style: "Remote style", name: "Title", show_remote: "Show the remote (off: just now playing, favorites, dropdowns and search)", show_now_playing: "Show now playing", show_favorites: "Show favorite channels", favorites_style: "Favorites as", show_numpad: "Show channel number pad", show_dropdowns: "Show category and channel dropdowns", show_search: "Show channel search", show_playlist_picker: "Show playlist picker (players in several playlists)", show_app_picker: "Show IPTV app picker (boxes with several IPTV apps)", hide_missing_apps: "Hide app buttons for apps that aren't installed (ADB, Roku, Apple TV)", voice_button: "Voice button", assist_pipeline: "Assist pipeline (empty: your preferred one)", assist_speak: "Speak Assist's answer on this phone or tablet" }[s.name]),
+        ({ entity: "Media player", style: "Remote style", name: "Title", show_remote: "Show the remote (off: just now playing, favorites, dropdowns and search)", show_now_playing: "Show now playing", show_favorites: "Show favorite channels", favorites_style: "Favorites as", show_numpad: "Show channel number pad", show_dropdowns: "Show category and channel dropdowns", show_search: "Show channel search", show_playlist_picker: "Show playlist picker (players in several playlists)", show_app_picker: "Show IPTV app picker (boxes with several IPTV apps)", hide_missing_apps: "Hide app buttons for apps that aren't installed (ADB, Roku, Apple TV)", voice_button: "Voice button", assist_pipeline: "Assist pipeline (empty: your preferred one)", assist_speak: "Speak Assist's answer on this phone or tablet", transparent: "Transparent background (inside a pop-up)" }[s.name]),
     };
   }
 
@@ -765,7 +773,7 @@ class IPTVRemoteCard extends HTMLElement {
   }
 
   /* ------------------------------------------------------------ assist */
-  _voiceAssist() { return this._config.voice_button !== "device"; }
+  _voiceAssist() { return !["device", "none"].includes(this._config.voice_button); }
 
   /** Voice key: start listening, or stop when already listening. Without a microphone
    * (a page that isn't https, an old browser), a text box asks instead. */
@@ -1030,6 +1038,7 @@ class IPTVRemoteCard extends HTMLElement {
       if (key === "VOLUME") return this._rocker(skin.plain_volume ? "" : "VOL", "VOLUME_UP", "VOLUME_DOWN", "mdi:plus", "mdi:minus");
       if (key === "CHANNEL") return this._rocker(skin.plain_channel ? "" : "CH", "CHANNEL_UP", "CHANNEL_DOWN", "mdi:chevron-up", "mdi:chevron-down");
       const b = BUTTONS[key];
+      if (VOICE_KEYS.has(key) && this._config.voice_button === "none") return `<span class="spacer"></span>`;
       return `<button class="btn ${b.cls || ""} ${skin.classes?.[key] || ""}" data-key="${key}" ${b.repeat ? "data-repeat" : ""} ${b.hold ? "data-hold" : ""} title="${b.label}" aria-label="${b.label}"><ha-icon icon="${skin.icons?.[key] || b.icon}"></ha-icon></button>`;
     };
 
@@ -1094,7 +1103,7 @@ class IPTVRemoteCard extends HTMLElement {
     const picker = playlistPicker || appPicker ? `<div class="plbar">${appPicker}${playlistPicker}</div>` : "";
 
     root.innerHTML = `<style>${CSS}</style>
-      <ha-card>
+      <ha-card class="${this._config.transparent ? "transparent" : ""}">
         <div class="wrap ${this._config.show_remote === false ? "compact" : ""}">
           ${title ? `<div class="title">${esc(title)}</div>` : ""}
           ${picker}
@@ -1176,11 +1185,16 @@ class IPTVRemoteCard extends HTMLElement {
 
   /** Body of a grid style: rows of three cells; an array cell stacks its keys. */
   _gridBody(skin, apps) {
-    const key = (k) => {
+    const key = (k, wide = false) => {
       const b = BUTTONS[k];
-      return `<button class="gbtn" data-key="${k}" ${b.repeat ? "data-repeat" : ""} ${b.hold ? "data-hold" : ""} title="${b.label}" aria-label="${b.label}"><ha-icon icon="${b.icon}"></ha-icon></button>`;
+      const text = wide && VOICE_KEYS.has(k) ? `<span>${this._voiceAssist() ? "Ask Home Assistant" : esc(b.label)}</span>` : "";
+      return `<button class="gbtn ${wide ? "wide" : ""}" data-key="${k}" ${b.repeat ? "data-repeat" : ""} ${b.hold ? "data-hold" : ""} title="${b.label}" aria-label="${b.label}"><ha-icon icon="${b.icon}"></ha-icon>${text}</button>`;
     };
     return skin.layout.map((row) => {
+      if (Array.isArray(row) && row.length === 1 && typeof row[0] === "string") {
+        if (VOICE_KEYS.has(row[0]) && this._config.voice_button === "none") return "";
+        return `<div class="grow one">${key(row[0], true)}</div>`;
+      }
       if (row === "APPS") {
         return `<div class="gapps">${apps
           .map((a, i) => {
