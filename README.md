@@ -292,6 +292,20 @@ Make a Home Assistant backup before updating. Actions that used `config_entry_id
 
 ### Known apps
 
+#### Which app works best
+
+Ranked by how well each app works with IPTV Manager, from tests on an onn 4K Pro (Android TV ADB) with a ~41,000-channel Xtream playlist (December 2026):
+
+| Rank | App | Tune time | Right channel? | Knows what's playing? | Watch out for |
+|---|---|---|---|---|---|
+| 1 | **TvLok** | ~1 s | Exact, by number | Yes, including changes made with the TV's own remote | An error box when it opens (an expired event, say) can swallow the number |
+| 2 | **Nobuffr** | ~1 s | Exact, by number | No | Doesn't tune from its guide screen |
+| 3 | **TiviMate** | ~1 s | Exact, by number | No | Not re-tested in the latest round |
+| 4 | **iMPlayer** | 12–48 s | Exact: opens the category, then checks the channel name on screen | Channel name only | Slow, more so for categories far down its list |
+| 5 | **IPTV Deck** | ~3 s | By name: unique names work, similar names can miss (US: ESPN opens US: ESPN 4K) | No | Its 4-digit number limit and loose name match can only be fixed in the app |
+
+Apps tuned by number (TvLok, Nobuffr, TiviMate) need the same playlist numbers as IPTV Manager: if the provider renumbers channels, press **Refresh playlist** so both copies match.
+
 | App | Package | How it's tuned |
 |---|---|---|
 | TvLok | `com.tvlok.app` | channel number. Tested on an onn 4K Pro. On Android TV (ADB), IPTV Manager also follows channel changes made in TvLok ([details](#following-channel-changes-made-in-the-app)) |
