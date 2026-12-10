@@ -131,6 +131,43 @@ async def run():
     check(tv.changes[-1] == "BBC", tv.changes)
 asyncio.run(run())
 
+# Media session apps (iMPlayer): followed by the channel name Android reports.
+IMP = "com.myiptvonline.implayer"
+check(aw.parse_session(
+    "    state=PlaybackState {state=PLAYING(3), position=0, buffered position=0, speed=1.0, updated=1}\n"
+    "    metadata: size=2, description=US: ESPN FHD, null, null") == ("US: ESPN FHD", True), "title and playing")
+check(aw.parse_session("state=PlaybackState {state=PAUSED(2), position=0}\ndescription=US: CNN, null, null") == ("US: CNN", False), "paused")
+check(aw.parse_session("description=NY | Buffalo, NBC WGRZ, Live, null") == ("NY | Buffalo, NBC WGRZ", False), "commas in the name")
+check(aw.parse_session("description=null, null, null") == (None, False), "no title")
+check(aw.parse_session("") == (None, False), "no session")
+cmd = aw.session_command(IMP)
+check(cmd.startswith("dumpsys media_session | grep -A 30 'package=com.myiptvonline.implayer'") and "<link>" in cmd, cmd)
+try:
+    aw.session_command("x; rm -rf /"); check(False, "unsafe package accepted")
+except ValueError:
+    check(True, "")
+async def session():
+    t = TV(); t.default_app = IMP; t.tuning = False
+    t.main.chans = {"1": models.Channel(name="US: ESPN FHD", url=U.format(1), number=17128, index=0)}
+    t.main.channel_by_name = lambda n: next((c for c in t.main.chans.values() if c.name == n), None)
+    t.other.channel_by_name = lambda n: None
+    sw = aw.AppChannelWatcher(t)
+    def show(name, state=3):
+        t.hass.services.output = f"state=PlaybackState {{state=X({state}), position=0}}\ndescription={name}, null, null"
+    show("US: ESPN FHD")
+    await sw._async_check_once(); check(t.changes == [], "seen once: not yet")
+    await sw._async_check_once(); check(t.changes == ["US: ESPN FHD"], t.changes)
+    await sw._async_check_once(); check(t.changes == ["US: ESPN FHD"], "same channel: no repeat")
+    show("Somebody else"); await sw._async_check_once(); await sw._async_check_once()
+    check(t.changes == ["US: ESPN FHD"], "unknown name ignored")
+    show("US: ESPN FHD", state=2); t.now_playing = None; await sw._async_check_once(); await sw._async_check_once()
+    check(t.changes == ["US: ESPN FHD"], "paused: ignored")
+    show("US: ESPN FHD"); t.tuning = True; await sw._async_check_once(); await sw._async_check_once()
+    check(t.changes == ["US: ESPN FHD"], "not while IPTV Manager is tuning")
+    t.tuning = False; await sw._async_check_once()
+    check(t.changes == ["US: ESPN FHD", "US: ESPN FHD"], "after the tune: followed")
+asyncio.run(session())
+
 # Wake-on-LAN helpers (player.py)
 player = sys.modules["iptv.player"]
 check(player.normalize_mac("B0-B3-69-33-B8-EB") == "b0:b3:69:33:b8:eb", "dashes, upper case")

@@ -44,7 +44,7 @@ A custom integration that loads an IPTV channel list from an **M3U URL** or an *
 ## Features
 
 - **Two source types**: M3U/M3U8 URL, or Xtream Codes (server + username + password, via `player_api.php`)
-- **Scheduled refresh** every 1 to 168 hours, plus a *Refresh playlist* button and service
+- **Scheduled refresh** every 1 to 168 hours, or once a day at a time you pick, plus a *Refresh playlist* button and service
 - **Offline cache**: the last good playlist is saved to `.storage`, so channels work after a restart even if the provider is down. A failed refresh keeps the old list.
 - **Playlists and TVs set up separately**: add each provider once, add each TV once, then pick which playlists each TV can use
 - **Per TV**: an *IPTV channel* dropdown, a *Channel group* select, *Next / Previous channel* buttons and, with several playlists, an *IPTV playlist* select, all on the TV's own device page
@@ -115,6 +115,7 @@ Add the integration once (*Add integration → IPTV Manager*). It asks for your 
 1. Choose **M3U playlist URL** or **Xtream Codes login** and give the playlist a name. The login or URL is checked before saving.
 2. **Playlist settings**:
    - **Update the playlist every**: hours between downloads (default 24)
+   - **Or refresh once a day at** (optional): a time of day instead, for example 04:00, so a provider that renumbers channels does it while nobody is watching. Then the interval above isn't used.
    - **Download the full program guide (for voice search)** (Xtream playlists only, off by default): also downloads the provider's whole guide (`xmltv.php`), keeping only your visible categories, so voice can find shows and games by name. It can be big: about 190 MB per download for a provider with 41,000 channels, stored as a 27 MB cache.
    - **Update the program guide every** (M3U playlists, and Xtream with the full guide): hours between guide downloads (default 12; see [Program guide for M3U playlists](#program-guide-for-m3u-playlists))
    - **Live TV only**: skip `/movie/` and `/series/` entries (M3U only; Xtream always loads live streams)
@@ -301,7 +302,7 @@ Ranked by how well each app works with IPTV Manager, from tests on an onn 4K Pro
 | 1 | **TvLok** | ~1 s | Exact, by number | Yes, including changes made with the TV's own remote | An error box when it opens (an expired event, say) can swallow the number |
 | 2 | **Nobuffr** | ~1 s | Exact, by number | No | Doesn't tune from its guide screen |
 | 3 | **TiviMate** | ~1 s | Exact, by number | No | Not re-tested in the latest round |
-| 4 | **iMPlayer** | 12–48 s | Exact: opens the category, then checks the channel name on screen | Channel name only | Slow, more so for categories far down its list |
+| 4 | **iMPlayer** | 12–48 s | Exact: opens the category, then checks the channel name on screen | Yes, by channel name (not yet checked live) | Slow, more so for categories far down its list |
 | 5 | **IPTV Deck** | ~3 s | By name: unique names work, similar names can miss (US: ESPN opens US: ESPN 4K) | No | Its 4-digit number limit and loose name match can only be fixed in the app |
 
 Apps tuned by number (TvLok, Nobuffr, TiviMate) need the same playlist numbers as IPTV Manager: if the provider renumbers channels, press **Refresh playlist** so both copies match.
@@ -392,14 +393,14 @@ actions:
 
 ### Following channel changes made in the app
 
-Changing channels works with TiviMate and the other IPTV apps (see [Known apps](#known-apps)). Reading the channel back from the app is different: only **TvLok** reports it, on **Android TV (ADB)** devices. There, IPTV Manager also notices channel changes you make in the app itself: with the TV's remote, the app's guide or its number pad. While the app is open, it asks the device every 15 seconds which stream the app last tuned, and looks up that stream in the TV's playlists. The channel dropdown, the remote card's now playing and program info, watch time and the channel changed event (`source: app`) then follow along.
+Changing channels works with TiviMate and the other IPTV apps (see [Known apps](#known-apps)). Reading the channel back from the app is different: only **TvLok** and **iMPlayer** report it, on **Android TV (ADB)** devices. TvLok logs the stream it plays; iMPlayer tells Android the channel's name (its media session), which IPTV Manager looks up exactly in the TV's playlists, so it needs the same channel names as the playlist (not yet checked live). There, IPTV Manager also notices channel changes you make in the app itself: with the TV's remote, the app's guide or its number pad. While the app is open, it asks the device every 15 seconds which stream the app last tuned, and looks up that stream in the TV's playlists. The channel dropdown, the remote card's now playing and program info, watch time and the channel changed event (`source: app`) then follow along.
 
 - It's on by default. Turn it off in the TV's settings (✎ → *Settings* → *Follow channel changes made in the app*). The option only shows on TVs where it works.
 - It needs an **Xtream** playlist (the stream id is in its links) and the playlist the app is playing in IPTV Manager.
 - A channel counts once it has played for about 10 seconds, so flicking through channels doesn't log every one you pass. The change shows up 10 to 25 seconds after you switch.
 - It reads the app's own Android log over ADB. The device filters the lines and removes the stream links (they contain your login) before anything is sent to Home Assistant.
 - Limits can't stop a channel picked in the app, because it's already playing by then. Its watch time still counts.
-- **Reading the channel back works with TvLok only.** IPTV Manager still changes channels in TiviMate and the other apps as usual, but it can't see changes made inside them: they don't report the channel they play in a way IPTV Manager can read (TiviMate was checked: it logs nothing about channel changes and shows the channel only in its few-second banner. Nobuffr was checked too: it reports the channel only to its own web dashboard, which has no API, and its terms don't allow automated access). With those apps, and on Android TV Remote, Roku and Apple TV, IPTV Manager knows the channels it tuned itself.
+- **Reading the channel back works with TvLok and iMPlayer only.** IPTV Manager still changes channels in TiviMate and the other apps as usual, but it can't see changes made inside them: they don't report the channel they play in a way IPTV Manager can read (TiviMate was checked: it logs nothing about channel changes and shows the channel only in its few-second banner. Nobuffr was checked too: it reports the channel only to its own web dashboard, which has no API, and its terms don't allow automated access). With those apps, and on Android TV Remote, Roku and Apple TV, IPTV Manager knows the channels it tuned itself.
 
 **Checking IPTV Manager's own tunes (TvLok):** after typing a channel number, IPTV Manager waits up to 20 seconds for TvLok to report the stream it opened and compares it with the channel asked for:
 - **The right channel:** nothing more happens.
@@ -484,15 +485,16 @@ show_remote: true       # false: no remote, just now playing, favorites, dropdow
 show_now_playing: true  # the channel / open-app box (what's on now with a progress bar, what's next, a favorite star); false hides it
 show_favorites: true    # the TV's favorite channels
 favorites_style: dropdown  # dropdown (gold star; also adds/removes the channel playing) or buttons
-show_numpad: true  # channel number pad
+show_numpad: false  # channel number pad (off by default: pick channels by name, dropdown or search)
 show_dropdowns: true  # category and channel dropdowns (the TV's Channel group and IPTV channel selects)
 show_search: true  # channel search box
 show_playlist_picker: true  # playlist dropdown when the player is in several playlists
 show_app_picker: true  # IPTV app dropdown when the box has several IPTV apps (switching reloads IPTV Manager)
 hide_missing_apps: true     # hide app buttons for apps not installed on the device (ADB, Roku, Apple TV)
-voice_button: assist  # assist: Home Assistant Assist for this TV; device: the box's own assistant (Google, Alexa)
+voice_button: assist  # assist: Home Assistant Assist for this TV; device: the box's own assistant (Google, Alexa); none: no voice key
 assist_pipeline:      # optional Assist pipeline id (empty: your preferred pipeline)
 assist_speak: true    # speak Assist's answer on the phone or tablet
+transparent: false    # true: no card background or shadow (for a card inside a pop-up)
 ```
 
 **Voice button (Assist for this TV).** The remote's mic key (assistant, voice or search, depending on the style) talks to **Home Assistant Assist** through your phone's or tablet's microphone. The request is sent as coming from this card's TV, so "watch ESPN" or "what's on" act on this TV, the way a Voice PE speaker picks the TV in its room. Anything else Assist understands works too ("turn off the family room lights").
@@ -500,7 +502,8 @@ assist_speak: true    # speak Assist's answer on the phone or tablet
 - A follow-up within 5 minutes continues the conversation (for example answering "Which TV?").
 - Browsers only allow the microphone on secure pages: the Home Assistant app, or Home Assistant over **https** (Nabu Casa or your own certificate). On a plain `http://` address, or without a microphone, the mic key opens a text box: type the request instead.
 - It uses your preferred Assist pipeline (its speech-to-text and conversation agent), or the one set in `assist_pipeline`.
-- `voice_button: device` sends the key to the box instead, opening its own assistant (Google Assistant, Alexa, Roku search), which listens through the real remote.
+- The Classic grid style shows it as a wide *Ask Home Assistant* button under the playback keys.
+- `voice_button: none` hides the voice key. `voice_button: device` sends the key to the box instead, opening its own assistant (Google Assistant, Alexa, Roku search), which listens through the real remote.
 
 **Category and channel dropdowns** sit under the number pad, above search. *Category* lists *All channels*, *★ Favorites* and the categories visible in the active playlist (the ones ticked in the playlist's category filter). Picking one sets the TV's *Channel group*, so the device page and next/previous follow it too. Tuning a channel any other way than next/previous switches the category to that channel's group (*★ Favorites* stays when the channel is a favorite). *Channel* lists that category's channels and tunes the one you pick. A dropdown lists at most 500 channels (to keep Home Assistant's database small). For *All channels* or a category with more, it shows the first 500 and says how many there are, for example *Showing the first 500 of 2,000 channels in this category*; search, the number pad and favorites reach the rest. When the channel playing isn't in the list, the dropdown shows it as *Playing: …*.
 

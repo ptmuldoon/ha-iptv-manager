@@ -93,6 +93,7 @@ from .const import (
     CONF_SHOWN_GROUPS,
     CONF_SOURCE_TYPE,
     CONF_EPG_INTERVAL,
+    CONF_REFRESH_TIME,
     CONF_UPDATE_INTERVAL,
     CONF_USER_AGENT,
     CONF_VOLUME_PLAYER,
@@ -300,6 +301,8 @@ class _PlaylistSteps:
             user_input[CONF_USER_AGENT] = _user_agent_from(user_input)
             self._pl.update(user_input)
             self._pl[CONF_UPDATE_INTERVAL] = int(self._pl[CONF_UPDATE_INTERVAL])
+            if not user_input.get(CONF_REFRESH_TIME):
+                self._pl.pop(CONF_REFRESH_TIME, None)
             if CONF_EPG_INTERVAL in self._pl:
                 self._pl[CONF_EPG_INTERVAL] = int(self._pl[CONF_EPG_INTERVAL])
             return await self.async_step_filter()
@@ -327,6 +330,7 @@ class _PlaylistSteps:
                         min=1, max=168, step=1, mode=NumberSelectorMode.BOX, unit_of_measurement="h"
                     )
                 ),
+                vol.Optional(CONF_REFRESH_TIME): TimeSelector(),
                 **epg_field,
                 vol.Required(CONF_LIVE_ONLY, default=True): BooleanSelector(),
                 vol.Required(CONF_USER_AGENT, default=DEFAULT_USER_AGENT): str,

@@ -392,6 +392,11 @@ class TV:
         return self.hass.config_entries.async_update_subentry(entry, self.subentry, data=data)
 
     @property
+    def tuning(self) -> bool:
+        """IPTV Manager is changing this TV's channel right now."""
+        return self._tune_lock.locked()
+
+    @property
     def follows_app(self) -> bool:
         """Channel changes made in the IPTV app are followed (ADB + an app that logs them)."""
         return bool(self.settings.get(CONF_FOLLOW_APP, True)) and can_follow(

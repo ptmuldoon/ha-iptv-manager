@@ -15,7 +15,7 @@ from homeassistant.config_entries import ConfigEntry, ConfigSubentry
 from homeassistant.const import CONF_PASSWORD, CONF_USERNAME
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
-from homeassistant.helpers.event import async_track_time_interval
+from homeassistant.helpers.event import async_track_time_change, async_track_time_interval
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
@@ -44,6 +44,7 @@ from .const import (
     CONF_SERVER,
     CONF_SHOWN_GROUPS,
     CONF_SOURCE_TYPE,
+    CONF_REFRESH_TIME,
     CONF_UPDATE_INTERVAL,
     CONF_USER_AGENT,
     DEFAULT_OUTPUT_FORMAT,
@@ -109,6 +110,25 @@ def epg_store_key(playlist_id: str) -> str:
     return f"{DOMAIN}.{playlist_id}_epg"
 
 
+def parse_refresh_time(value: Any) -> tuple[int, int, int] | None:
+    """ "04:30" / "04:30:00" -> (4, 30, 0); empty or unreadable -> None."""
+    parts = str(value or "").strip().split(":")
+    try:
+        hour, minute, second = (int(p) for p in (parts + ["0", "0"])[:3])
+    except ValueError:
+        return None
+    if not (0 <= hour < 24 and 0 <= minute < 60 and 0 <= second < 60):
+        return None
+    return hour, minute, second
+
+
+def last_daily(now: datetime, at: tuple[int, int, int]) -> datetime:
+    """The last time the daily `at` (local time) came round, at or before `now` (local)."""
+    hour, minute, second = at
+    today = now.replace(hour=hour, minute=minute, second=second, microsecond=0)
+    return today if today <= now else today - timedelta(days=1)
+
+
 EPG_RETRY = timedelta(hours=1)
 EPG_WINDOW_BEFORE = 3 * 3600
 EPG_KEEP_EXTRA = 18 * 3600  # programmes kept beyond the next download, in case it's late
@@ -125,12 +145,14 @@ class PlaylistCoordinator(DataUpdateCoordinator[Playlist]):
     ) -> None:
         self.subentry = subentry
         hours = float(subentry.data.get(CONF_UPDATE_INTERVAL, DEFAULT_UPDATE_INTERVAL))
+        # A daily refresh time replaces the interval (refreshed then by async_start's timer).
+        self.refresh_time = parse_refresh_time(subentry.data.get(CONF_REFRESH_TIME))
         super().__init__(
             hass,
             _LOGGER,
             config_entry=entry,
             name=f"{DOMAIN} {subentry.title}",
-            update_interval=timedelta(hours=max(hours, 1)),
+            update_interval=None if self.refresh_time else timedelta(hours=max(hours, 1)),
         )
         self._store: Store[dict[str, Any]] = Store(
             hass, STORAGE_VERSION, store_key(subentry.subentry_id)
@@ -190,13 +212,15 @@ class PlaylistCoordinator(DataUpdateCoordinator[Playlist]):
             self.config_entry.async_on_unload(
                 async_track_time_interval(self.hass, self._epg_tick, timedelta(minutes=30))
             )
+        if self.refresh_time is not None:
+            hour, minute, second = self.refresh_time
+            self.config_entry.async_on_unload(
+                async_track_time_change(
+                    self.hass, self._daily_refresh, hour=hour, minute=minute, second=second
+                )
+            )
         cached = self._cached
-        if (
-            cached is not None
-            and self.last_refresh is not None
-            and self.update_interval is not None
-            and dt_util.utcnow() - self.last_refresh < self.update_interval
-        ):
+        if cached is not None and self.last_refresh is not None and self._cache_fresh(dt_util.utcnow()):
             self.async_set_updated_data(cached)
             async_update_issues(self.hass, self)  # e.g. the subscription expiry warning
             _LOGGER.debug("%s: using the cached playlist (%d channels)", self.title, len(cached.channels))
@@ -206,6 +230,19 @@ class PlaylistCoordinator(DataUpdateCoordinator[Playlist]):
         self._epg_tick()
         if self.data is None:
             _LOGGER.warning("%s: no playlist yet; will retry at the next refresh", self.title)
+
+    def _cache_fresh(self, now: datetime) -> bool:
+        """The cached playlist is new enough: younger than the interval, or (with a daily
+        refresh time) downloaded after the last time that came round."""
+        if self.last_refresh is None:
+            return False
+        if self.refresh_time is not None:
+            return self.last_refresh >= last_daily(dt_util.as_local(now), self.refresh_time)
+        return self.update_interval is not None and now - self.last_refresh < self.update_interval
+
+    async def _daily_refresh(self, _now: Any) -> None:
+        _LOGGER.debug("%s: daily refresh", self.title)
+        await self.async_request_refresh()
 
     async def _async_load_cache(self) -> None:
         """Load the last good playlist from disk so a restart works offline."""

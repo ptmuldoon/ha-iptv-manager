@@ -40,6 +40,7 @@ CONF_OUTPUT_FORMAT = "output_format"
 OUTPUT_FORMATS = ["ts", "m3u8"]
 
 CONF_UPDATE_INTERVAL = "update_interval"
+CONF_REFRESH_TIME = "refresh_time"  # playlist: "HH:MM[:SS]" = refresh once a day then, instead of every N hours
 CONF_MEDIA_PLAYERS = "media_players"  # pre-1.0 only
 CONF_PLAY_METHOD = "play_method"
 CONF_ANDROID_PACKAGE = "android_package"  # legacy (0.1.0), replaced by CONF_IPTV_APP
