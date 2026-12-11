@@ -308,4 +308,94 @@ hass = Hass(FakeIMPlayer())  # no playlist given: the old number typing
 asyncio.run(player.async_play_on_player(hass, "media_player.adb", CH[4], "auto", IMPLAYER, 0))
 check(hass.services.calls[-1][2].startswith("input keyevent KEYCODE_1"), hass.services.calls)
 
+# --- TiviMate: per-group numbers, screen unreadable: the group list is walked by counting
+TIVI = discovery.KNOWN_APPS["ar.tvplayer.tv"]
+check(TIVI.numbers == discovery.NUMBERS_GROUP_BLIND and TIVI.rows_above == 2, "TiviMate: blind groups")
+class FakeTiviMate:
+    """Full-screen play; LEFT = channel list, LEFT again = group list (Favorites, All channels,
+    the groups; wraps); MOVE_HOME = its top; RIGHT = the group's channels; digits = that place;
+    OK = play it (only after the digits' wait, as the real one)."""
+    def __init__(s, playlist):
+        s.rows = ["Favorites", "All channels"] + playlist.category_order()
+        s.by = {g: [c for c in playlist.channels if c.group == g] for g in playlist.category_order()}
+        s.view = "play"; s.row = 0; s.group = None; s.digits = ""; s.playing = None; s.waited = 0.0
+        s.calls = []
+    def key(s, k):
+        if s.view == "play" and k == 21: s.view = "channels_overlay"
+        elif s.view == "channels_overlay" and k == 21: s.view = "groups"; s.row = 0
+        elif s.view == "groups" and k == 122: s.row = 0
+        elif s.view == "groups" and k in (19, 20): s.row = (s.row + (1 if k == 20 else -1)) % len(s.rows)
+        elif s.view == "groups" and k == 22:
+            s.view = "list"; s.group = s.rows[s.row]; s.waited = 0.0; s.digits = ""
+        elif s.view == "list" and 7 <= k <= 16:
+            if s.waited >= 2.5 or s.digits: s.digits += str(k - 7)  # typed before the list loaded: lost
+            s.typed = True
+        elif s.view == "list" and k == 23 and s.digits and s.waited >= 3.5:
+            s.playing = s.by[s.group][int(s.digits) - 1]; s.view = "play"
+class TiviServices:
+    def __init__(s, dev): s.dev = dev; s.calls = []
+    async def async_call(s, domain, service, data, blocking=False, return_response=False):
+        c = data["command"]; s.calls.append(c)
+        pause = sum(float(p.split()[1]) for p in c.split("; ") if p.startswith("sleep "))
+        check(pause + 0.03 * c.count(" ") < 8, f"call under the ADB timeout: {c[:60]}")
+        for part in c.split("; "):
+            if part.startswith("sleep "):
+                s.dev.waited += float(part.split()[1]); continue
+            assert part.startswith("input keyevent "), c
+            keys = part.split()[2:]
+            check(len(keys) <= player.KEYS_PER_CALL, "keys per call")
+            s.dev.typed = False
+            for k in keys: s.dev.key(int(k))
+            if s.dev.typed: s.dev.waited = 0.0  # OK waits from the last digit
+real_sleep = player.asyncio.sleep
+def tivi_tune(channel, playlist):
+    dev = FakeTiviMate(playlist); hass = types.SimpleNamespace(services=TiviServices(dev))
+    async def sleep(t): dev.waited += t
+    player.asyncio.sleep = sleep
+    try:
+        asyncio.run(player.async_tune_blind(hass, "media_player.adb", channel, playlist, TIVI))
+    finally:
+        player.asyncio.sleep = real_sleep
+    return dev, hass
+for c in CH:
+    dev, hass = tivi_tune(c, PL)
+    check(dev.playing is c and dev.view == "play", f"TiviMate tuned {c.name}: {dev.playing}")
+check(hass.services.calls[0].startswith("input keyevent 21; sleep 0.7; input keyevent 21; sleep 1.0; input keyevent 122"), hass.services.calls)
+check(hass.services.calls[-1] == "input keyevent 23" and len(hass.services.calls) == 3, hass.services.calls)
+# the 3rd group (USA | Sports, place 4 = CH[5]): 2 + 2 rows down, then 4
+dev, hass = tivi_tune(CH[5], PL)
+check(hass.services.calls[0].endswith("input keyevent 20 20 20 20") and hass.services.calls[1] == "input keyevent 22; sleep 2.5; input keyevent 11", hass.services.calls)
+check(player.blind_route(CH[5], PL, TIVI)[1][1] == 3.5, "OK waits for the digits")
+# first group: only the rows above
+r = player.blind_route(CH[9], PL, TIVI)
+check(r[0][0].endswith("input keyevent 20 20") and r[-2][0].endswith("input keyevent 8") and r[-1] == ("input keyevent 23", 0), r)
+# far away: 400 groups, 1234th channel in its group: split DOWN calls, 4 digits
+far = [models.Channel(index=i, number=i + 1, name=f"G{i} ch", url="u", group=f"G{i}") for i in range(400)]
+far += [models.Channel(index=400 + i, number=401 + i, name=f"Big {i}", url="u", group="G399") for i in range(1300)]
+far_pl = models.Playlist(far, [f"G{i}" for i in range(400)])
+dev, hass = tivi_tune(far[400 + 1232], far_pl)
+check(dev.playing is far[1632] and dev.playing.name == "Big 1232", f"far: {dev.playing}")
+check(sum(c.count(" 20") for c in hass.services.calls) == 401 and len(hass.services.calls) == 5, "401 DOWNs in 3 calls")
+try:
+    player.blind_route(models.Channel(index=999, number=1, name="Gone", url="u", group="Nope"), PL, TIVI); check(False, "no error")
+except HAErr as err:
+    check("isn't in the playlist" in str(err), str(err))
+# the fake is strict: digits sent before the list loads, or OK too soon, tune nothing
+for name, short in (("BLIND_GROUP_WAIT", 1.0), ("BLIND_DIGITS_WAIT", 1.0)):
+    keep = getattr(player, name); setattr(player, name, short)
+    try:
+        dev, _ = tivi_tune(CH[5], PL)
+    finally:
+        setattr(player, name, keep)
+    check(dev.playing is None, f"{name} too short is caught")
+# async_play_on_player routes TiviMate to it (and with no playlist, falls back to typing)
+dev = FakeTiviMate(PL); hass = Hass(FakeIMPlayer(), app="ar.tvplayer.tv"); hass.services = TiviServices(dev)
+async def no_sleep(t): dev.waited += t
+player.asyncio.sleep = no_sleep
+try:
+    asyncio.run(player.async_play_on_player(hass, "media_player.adb", CH[7], "auto", TIVI, 0, PL))
+finally:
+    player.asyncio.sleep = real_sleep
+check(dev.playing is CH[7], "async_play_on_player: TiviMate walked the groups")
+
 print(f"group tune: {ok} checks passed")

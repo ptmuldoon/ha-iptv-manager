@@ -32,6 +32,8 @@ VOICE: dict[str, dict[str, Any]] = {
         # Spoken forms of "24/7" before a show ("put on twenty four seven Seinfeld"): only that
         # show's 24/7 channel. Digit forms (24/7, 24-7, 24 7, 247) are understood in any language.
         "loop_words": ["twenty four seven", "twenty-four seven", "24 seven"],
+        # "Channel" names that mean the channel watched before this one ("go to the last channel").
+        "last_words": ["last channel", "previous channel", "last", "last one", "recall"],
         # "Channel" names that mean the channel playing now ("what's on the TV").
         "now_words": ["tv", "television", "now", "this", "here"],
         # Words left out when a TV is named ("the bar TV" -> "bar" matches "Basement Bar TV").
@@ -44,6 +46,8 @@ VOICE: dict[str, dict[str, Any]] = {
         "day_format": "%A",
         "replies": {
             "tuned": "Switching {tv} to {channel}",
+            "went_back": "Switching {tv} back to {channel}",
+            "no_last_channel": "{tv} has no earlier channel to go back to",
             "playlist_now": "{tv} is now using {playlist}",
             "playlist_already": "{tv} is already using {playlist}",
             "no_tvs": "IPTV Manager has no TVs set up",

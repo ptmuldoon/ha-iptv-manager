@@ -13,7 +13,8 @@ src = (PKG / "tv.py").read_text()
 tree = ast.parse(src)
 cls = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "TV")
 wanted = {"async_play", "_follow_group", "screen", "_tune_key", "_is_repeat", "_async_play_locked", "async_step", "_async_step_locked",
-          "_async_check_tune", "async_app_changed", "_with_app_number"}
+          "_async_check_tune", "async_app_changed", "_with_app_number",
+          "_remember_last", "last_channel", "async_play_last"}
 methods = [f for f in cls.body if getattr(f, "name", None) in wanted]
 assert {f.name for f in methods} == wanted, {f.name for f in methods}
 lines = src.splitlines()
@@ -66,6 +67,7 @@ class FakeTV(g["Tune"]):
         s._tune_lock = asyncio.Lock(); s._last_tune = None; s.now_playing = None
         s._data = types.SimpleNamespace(limits=[]); s.current_channels = POOL
         s.app_watch = types.SimpleNamespace(own_tune=lambda: clock[0]); s.fired = []; s._tune_gen = 0
+        s._store = {}; s._states = types.SimpleNamespace(get=lambda p: s._store.setdefault(p, {}), save=lambda: None)
     async def async_wake(s): return False
     def set_active(s, p): pass
     followed = None
@@ -120,7 +122,7 @@ def xc(n, sid, name=None):
     return Channel(n, name or f"Ch {n}", f"http://x/live/u/p/{sid}.ts")
 class Pool:
     """A playlist coordinator: renumber=True makes a refresh give the channels new numbers."""
-    title = "Playlist"; data = None
+    title = "Playlist"; data = None; playlist_id = "p"
     def __init__(s, chans, renumbered=None, fails=False):
         s.chans = list(chans); s.renumbered = renumbered; s.fails = fails; s.refreshes = 0; s.problem = None
     def channel_by_stream_id(s, sid):
@@ -255,4 +257,46 @@ check(ScreenTV("playing", "com.example.player").screen == ("app", "Player"), "un
 check(ScreenTV("playing", "com.netflix.ninja", default=None).screen == ("iptv", None), "no IPTV app set (Kodi, Cast): channel answer")
 check(ScreenTV("unavailable").screen == ("iptv", None), "unreachable: falls back to the channel answer")
 check(ScreenTV(None).screen == ("iptv", None), "no state")
+# --- "go back to the last channel"
+class LastPool:
+    def __init__(s, pid, chans):
+        s.playlist_id = pid; s.chans = list(chans); s.data = types.SimpleNamespace(channels=s.chans)
+    def channel_by_name(s, name):
+        return next((c for c in s.chans if c.name == name), None)
+class LastTV(FakeTV):
+    def __init__(s, pools):
+        super().__init__(); s.playlists = pools; s.active = pools[0]
+    def set_active(s, p): s.active = p
+A = LastPool("a", POOL); B = LastPool("b", [Channel(7, "Other 7", "b7")])
+async def last_channel():
+    tv = LastTV([A, B])
+    check(tv.last_channel is None and await tv.async_play_last() is None, "nothing to go back to yet")
+    clock[0] += 10; await tv.async_play(POOL[0])
+    check(tv.last_channel is None, "first channel: still nothing before it")
+    clock[0] += 10; await tv.async_play(POOL[2])
+    check(tv.last_channel == (POOL[0], A), f"last is the channel left {tv.last_channel}")
+    check("url" not in tv._store["media_player.adb"]["last"] and "u101" not in str(tv._store), "link never stored")
+    typed.clear(); clock[0] += 10
+    check(await tv.async_play_last() == POOL[0] and typed == [101], f"go back tunes it {typed}")
+    check(tv.last_channel == (POOL[2], A), "going back again returns (toggle)")
+    clock[0] += 10; await tv.async_play(POOL[0])  # the same channel again: last unchanged
+    check(tv.last_channel == (POOL[2], A), "a repeat of the playing channel keeps last")
+    # Another playlist: going back switches the playlist too.
+    clock[0] += 10; await tv.async_play(B.chans[0], B)
+    check(tv.active is B and tv.last_channel == (POOL[0], A), "last remembers its playlist")
+    clock[0] += 10; await tv.async_play_last()
+    check(tv.active is A and tv.now_playing == POOL[0], "back to the other playlist")
+    # The app changed channel by itself: that counts too.
+    await tv.async_app_changed(POOL[3], A)
+    check(tv.last_channel == (POOL[0], A), "app's own change remembered")
+    # Playlist refreshed and renumbered: found by name; renamed but same number: found by number.
+    A.chans[0] = Channel(555, "Ch 101", "u101"); A.data.channels = A.chans
+    check(tv.last_channel[0].number == 555, "found by name after renumbering")
+    A.chans[0] = Channel(101, "Ch 101 HD", "u101"); A.data.channels = A.chans
+    tv._store["media_player.adb"]["last"]["number"] = 101
+    check(tv.last_channel[0].name == "Ch 101 HD", "found by number after a rename")
+    tv._store["media_player.adb"]["last"] = {"playlist": "gone", "name": "x", "number": 1}
+    check(tv.last_channel is None, "playlist removed: nothing")
+asyncio.run(last_channel())
+
 print(f"tune order: {ok} checks passed")

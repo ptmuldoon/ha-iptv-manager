@@ -42,6 +42,10 @@ NUMBERS_GROUP = "group"
 # app's own numbers can't be relied on (IPTV Deck takes 4 digits, and after a channel is
 # opened by name its numbers count within that channel's category or search results).
 NUMBERS_NAME = "name"
+# 1, 2, 3 ... inside each category, like NUMBERS_GROUP, but the app's screen can't be read
+# (TiviMate draws its own views and blocks screenshots): the category list is walked by
+# counting D-pad presses from its top, unchecked. ADB only.
+NUMBERS_GROUP_BLIND = "group_blind"
 
 
 @dataclass(slots=True, frozen=True)
@@ -55,17 +59,21 @@ class IPTVApp:
     mode: str
     # How the app numbers channels: NUMBERS_PLAYLIST (the playlist's channel number),
     # NUMBERS_GROUP (1, 2, 3 ... inside each category; the category is opened first) or
-    # NUMBERS_NAME (not by number: the app is asked for the channel by name; ADB only).
+    # NUMBERS_NAME (not by number: the app is asked for the channel by name; ADB only) or
+    # NUMBERS_GROUP_BLIND (per category, the category list walked without reading the screen).
     numbers: str = NUMBERS_PLAYLIST
     # The longest channel number the app takes from the remote (0: no limit).
     max_digits: int = 0
+    # NUMBERS_GROUP_BLIND: rows above the playlist's first category in the app's category
+    # list (TiviMate: Favorites, All channels).
+    rows_above: int = 0
 
 
 KNOWN_APPS: dict[str, IPTVApp] = {
     app.package: app
     for app in (
         IPTVApp("com.tvlok.app", "TvLok", METHOD_CHANNEL_NUMBER),
-        IPTVApp("ar.tvplayer.tv", "TiviMate", METHOD_CHANNEL_NUMBER),
+        IPTVApp("ar.tvplayer.tv", "TiviMate", METHOD_CHANNEL_NUMBER, NUMBERS_GROUP_BLIND, rows_above=2),
         IPTVApp("com.nobuffr.app", "Nobuffr", METHOD_CHANNEL_NUMBER),
         IPTVApp("com.mistykuu.iptvdeck", "IPTV Deck", METHOD_CHANNEL_NUMBER, NUMBERS_NAME, 4),
         IPTVApp("com.myiptvonline.implayer", "iMPlayer", METHOD_CHANNEL_NUMBER, NUMBERS_GROUP),

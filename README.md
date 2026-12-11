@@ -75,7 +75,7 @@ The plugin picks the method from the media player's integration. You can overrid
 
 > **Apple TV (untested):** support is written from Home Assistant's Apple TV integration and hasn't been tried on a real Apple TV yet. Reports are welcome. IPTV apps on tvOS can't be controlled from outside, so channels are sent to the Apple TV over **AirPlay** and play in Apple's own player, not in an IPTV app. Pair the Apple TV integration including AirPlay. Like Roku, AirPlay needs HLS (`.m3u8`) or MP4: Xtream playlists are switched to HLS automatically, and an M3U playlist needs `.m3u8` links. The card's number pad and `play_channel` still tune by number or name; channel up/down steps through the playlist.
 
-> **Channel numbers for `channel_number` mode:** the plugin uses `tvg-chno` from the M3U, or `num` from Xtream, and falls back to playlist position. Set your IPTV app to the same numbering (in TiviMate: *Settings → Playlists → Channel numbering → "From playlist"*).
+> **Channel numbers for `channel_number` mode:** the plugin uses `tvg-chno` from the M3U, or `num` from Xtream, and falls back to playlist position. Set your IPTV app to the same numbering. Apps that number channels 1, 2, 3 ... inside each group (iMPlayer, TiviMate) are handled differently: see [Known apps](#known-apps).
 
 ## Install
 
@@ -301,16 +301,16 @@ Ranked by how well each app works with IPTV Manager, from tests on an onn 4K Pro
 |---|---|---|---|---|---|
 | 1 | **TvLok** | ~1 s | Exact, by number | Yes, including changes made with the TV's own remote | An error box when it opens (an expired event, say) can swallow the number |
 | 2 | **Nobuffr** | ~1 s | Exact, by number | No | Doesn't tune from its guide screen |
-| 3 | **TiviMate** | ~1 s | Exact, by number | No | Not re-tested in the latest round |
-| 4 | **iMPlayer** | 12–48 s | Exact: opens the category, then checks the channel name on screen | Yes, by channel name (not yet checked live) | Slow, more so for categories far down its list |
+| 3 | **iMPlayer** | 12–48 s | Exact: opens the category, then checks the channel name on screen | Yes, by channel name (not yet checked live) | Slow, more so for categories far down its list |
+| 4 | **TiviMate** | ~13 s | Counts its way through the group list; can't be checked | No | Must be playing full screen; hiding or moving groups in TiviMate throws the count off |
 | 5 | **IPTV Deck** | ~3 s | By name: unique names work, similar names can miss (US: ESPN opens US: ESPN 4K) | No | Its 4-digit number limit and loose name match can only be fixed in the app |
 
-Apps tuned by number (TvLok, Nobuffr, TiviMate) need the same playlist numbers as IPTV Manager: if the provider renumbers channels, press **Refresh playlist** so both copies match.
+Apps tuned by number (TvLok, Nobuffr) need the same playlist numbers as IPTV Manager: if the provider renumbers channels, press **Refresh playlist** so both copies match.
 
 | App | Package | How it's tuned |
 |---|---|---|
 | TvLok | `com.tvlok.app` | channel number. Tested on an onn 4K Pro. On Android TV (ADB), IPTV Manager also follows channel changes made in TvLok ([details](#following-channel-changes-made-in-the-app)) |
-| TiviMate | `ar.tvplayer.tv` | channel number |
+| TiviMate | `ar.tvplayer.tv` | group list, then channel. Tested on an onn 4K Pro (Android TV ADB), version 5.3.3. TiviMate numbers channels 1, 2, 3 ... inside each group, and its screen can't be read (no text over ADB, black screenshots), so IPTV Manager walks the group list by counting, without checking: from full-screen play LEFT twice (the group list), Home (its top), DOWN to the channel's group (the list has *Favorites* and *All channels* first, then the playlist's groups in the provider's order), RIGHT, the channel's place in the group, and OK. About 13 s, mostly waiting for TiviMate. It goes wrong when TiviMate isn't playing full screen when the tune starts (its guide or settings open), or when groups are hidden, moved or added in TiviMate's group list, because each of those shifts the count; groups hidden at the end of the list (adult groups, say) don't matter. Next/previous tune the same way. Android TV Remote can't do this: there TiviMate gets the playlist number, which it doesn't use |
 | iMPlayer | `com.myiptvonline.implayer` | category, then channel. Tested on an onn 4K Pro (Android TV ADB). iMPlayer numbers channels 1, 2, 3 ... inside each category, so IPTV Manager opens the channel's category first, then picks the channel. See [iMPlayer](#implayer) |
 | Nobuffr | `com.nobuffr.app` | channel number. Tested on an onn 4K Pro (Android TV ADB): tunes in about a second from the full-screen player, also with its info banner open, but not from its guide screen. The app must have the same playlist loaded, with the same channel numbers. IPTV Manager can't read back which channel Nobuffr plays (Nobuffr shows it only in its own web dashboard, which has no API) |
 | IPTV Deck | `com.mistykuu.iptvdeck` | channel name. Tested on an onn 4K Pro (Android TV ADB), version 1.11.0. IPTV Manager asks IPTV Deck for each channel by its full name with Android's *play from search*, the request Google Assistant sends, because IPTV Deck's numbers can't be relied on: it takes at most 4 typed digits (16025 opens channel 5), and after a channel is opened by name its numbers count within that channel's category or search results. IPTV Deck picks its closest match: unique names land exactly (24/7: Star Wars Movies), but a name with close variants can land on one of them (US: ESPN opens US: ESPN 4K). Needs the Android TV (ADB) integration; with Android TV Remote the number is typed, so only channels up to 9999 work. IPTV Manager can't read back which channel IPTV Deck plays |
@@ -411,7 +411,7 @@ The last result is in the TV's diagnostics (`last_tune_check`).
 
 ### App channel numbers
 
-Apps tuned by number (TvLok, TiviMate, Nobuffr) normally use the playlist's numbers. Some let a channel carry **its own number** instead: in TvLok, a channel copied into a custom group can get a number like 206 for ESPN. TvLok then shows that number in its guide (*Channel: 2* in the channel's options), and typing the playlist number no longer opens the channel.
+Apps tuned by number (TvLok, Nobuffr) normally use the playlist's numbers. Some let a channel carry **its own number** instead: in TvLok, a channel copied into a custom group can get a number like 206 for ESPN. TvLok then shows that number in its guide (*Channel: 2* in the channel's options), and typing the playlist number no longer opens the channel.
 
 List those channels in the TV's settings (✎ → *Settings* → *App channel numbers*), one per line, with the channel's name (or its playlist number), `=` and the app's number:
 
@@ -698,9 +698,10 @@ actions:
 
 ## Voice (Assist)
 
-IPTV Manager adds two intents:
+IPTV Manager adds these intents:
 
 - **`IPTVPlayChannel`**: "watch ESPN", "put on channel 205", "switch to Sky Sports in the bedroom", and "watch ESPN on <playlist name>" (or "… on the <playlist name> playlist") to take the channel from that playlist, which then becomes the TV's active playlist.
+- **`IPTVLastChannel`**: "go back to the last channel", "last channel", "switch back", "flip back in the family room". Returns to the channel watched before this one, like a remote's *Last* button; saying it again returns to where you were. It also counts channels changed in the IPTV app itself, works across playlists (the old playlist becomes active again), and is remembered across restarts (by name and number, never the link). Plain "go back" works too, unless another of your sentence files already uses it (for example for the previous song); then say "go back to the last channel".
 - **`IPTVWhatsOn`**: "what's on ESPN", "what's on channel 205", "what's on the TV" / "what am I watching" (the channel playing now), with an optional room. Assist answers from the program guide: "US: ESPN is showing Monday Night Football until 11:15 PM, then SportsCenter". Decorative tags such as ᴸᶦᵛᵉ and emoji are left out of the spoken answer. When the TV is off, or another app is open instead of the IPTV app, "what's on the TV" says so ("Family Room TV is on Prime Video", "Family Room TV is off") rather than naming the last IPTV channel.
 - **`IPTVFindProgram`**: "what channel is the Maple Leafs game on?", "when is Monday Night Football on?", "where can I watch the Maple Leafs game?". Assist searches the program guide and only answers, it doesn't change the channel: "NHL Hockey: Maple Leafs at Bruins is on MSG now, until 9:30 PM" or "… starts at 7:00 PM on MSG". It searches the TV's active playlist first, then its other playlists (or just the one you name: "… on the <playlist name> playlist"). Needs a full guide, like guide search below.
 - **`IPTVSetPlaylist`**: "use the <playlist name> playlist", "switch to the <playlist name> playlist in the bedroom", "change the playlist to <playlist name>", and "next playlist" / "switch to the other playlist" / "change the playlist" to move to the TV's next playlist.
