@@ -398,4 +398,103 @@ finally:
     player.asyncio.sleep = real_sleep
 check(dev.playing is CH[7], "async_play_on_player: TiviMate walked the groups")
 
+# --- Nobuffr: per-group numbers in the player, group sidebar read on screen
+NOB = discovery.KNOWN_APPS["com.nobuffr.app"]
+check(NOB.numbers == discovery.NUMBERS_GROUP_SIDEBAR, "Nobuffr: sidebar groups")
+def ui(text="", desc="", focused=False):
+    t = text.replace("&", "&amp;").replace("🌴", "&#127796;")
+    return (f'<node index="0" text="{t}" resource-id="" class="android.view.View" package="com.nobuffr.app" '
+            f'content-desc="{desc}" focused="{str(focused).lower()}" bounds="[0,0][1,1]"')
+class FakeNobuffr:
+    """As seen 2026-12-11: player --BACK--> guide (group in the header) --LEFT--> sidebar
+    ("All Channels", then the groups; focused row = the group) --OK--> that group's guide;
+    in a guide the first OK plays its highlighted row, the next goes full screen; digits in
+    the player = that place in the playing group; digits elsewhere do nothing."""
+    def __init__(s, playlist, playing, updating=0, hidden=()):
+        s.rows = ["All Channels"] + [g for g in playlist.category_order() if g not in hidden]
+        s.by = {g: [c for c in playlist.channels if c.group == g] for g in playlist.category_order()}
+        s.view = "player"; s.playing = playing; s.guide_group = playing.group; s.row = s.rows.index(playing.group)
+        s.updating = updating; s.digits = ""; s.played_first = False; s.streams = 0
+    def key(s, k):
+        if s.view == "player":
+            if k == 4: s.view = "guide"; s.guide_group = s.playing.group; s.played_first = True
+            elif 7 <= k <= 16: s.digits += str(k - 7)
+        elif s.view == "guide":
+            if k == 21: s.view = "sidebar"; s.row = s.rows.index(s.guide_group) if s.guide_group in s.rows else 0
+            elif k == 4: s.view = "sidebar"
+            elif k == 23:
+                if not s.played_first: s.playing = s.by[s.guide_group][-1]; s.played_first = True; s.streams += 1
+                else: s.view = "player"
+        elif s.view == "sidebar":
+            if k in (19, 20): s.row = max(0, min(len(s.rows) - 1, s.row + (1 if k == 20 else -1)))
+            elif k == 23 and s.rows[s.row] in s.by: s.view = "guide"; s.guide_group = s.rows[s.row]; s.played_first = False
+    def commit(s):
+        if s.digits:
+            s.playing = s.by[s.playing.group][int(s.digits) - 1]; s.streams += 1; s.digits = ""
+    def screen(s):
+        if s.updating:
+            s.updating -= 1; return ""  # uiautomator timed out: nothing after the mark
+        if s.view == "player":
+            return "\n".join([ui(desc="player", focused=True), ui(desc="Video player"), ui(desc="app-usable")])
+        guide = [ui("Home"), ui(s.guide_group), ui(desc="tvGuide", focused=s.view == "guide")]
+        guide += [ui(desc=f"{c.name}, channel {i + 1:03d}") for i, c in enumerate(s.by[s.guide_group][:7])]
+        if s.view == "guide":
+            return "\n".join(guide)
+        side = [ui(desc="sidebar")]
+        for i, r in enumerate(s.rows):
+            if i == s.row: side.append(ui(focused=True))
+            side.append(ui(r))
+        return "\n".join(side + [ui(desc="Live TV")] + guide[2:])
+class NobServices:
+    def __init__(s, dev): s.dev = dev; s.calls = []
+    async def async_call(s, domain, service, data, blocking=False, return_response=False):
+        c = data["command"]; s.calls.append(c)
+        if c.startswith("input keyevent "):
+            for k in c.split()[2:]: s.dev.key(int(k))
+            s.dev.commit(); return None
+        assert c.startswith("echo IPTVM_SCREEN; timeout 7 uiautomator dump"), c
+        return {data["entity_id"]: {"adb_response": "IPTVM_SCREEN\n" + s.dev.screen()}}
+def nob_tune(channel, playlist, playing, **kw):
+    dev = FakeNobuffr(playlist, playing, **kw); hass = types.SimpleNamespace(services=NobServices(dev))
+    asyncio.run(player.async_tune_via_sidebar(hass, "media_player.adb", channel, playlist, NOB))
+    return dev, hass
+player.SIDEBAR_SETTLE = player.SIDEBAR_STEP_WAIT = 0
+# parsing
+nodes = player.parse_ui("IPTVM_SCREEN\n" + "\n".join([ui(desc="sidebar"), ui("Fight Club"), ui(focused=True), ui("24/7 | Relaxation 🌴"), ui("USA | Sports")]))
+check(player.sidebar_screen(nodes, set(PL.category_order())) == player.AppScreen("groups", "24/7 | Relaxation 🌴"), "sidebar focus (emoji unescaped)")
+check(player.sidebar_screen(player.parse_ui(ui(desc="player", focused=True)), set()).view == "player", "player")
+check(player.sidebar_screen(player.parse_ui(ui("USA | News") + "\n" + ui(desc="tvGuide", focused=True)), {"USA | News"}) == player.AppScreen("guide", "USA | News"), "guide")
+check(player.sidebar_screen([], set()).view == "other", "nothing read")
+# every channel, from every starting channel
+for start in CH:
+    for c in CH:
+        dev, hass = nob_tune(c, PL, start)
+        check(dev.playing is c and dev.view == "player", f"Nobuffr {start.name} -> {c.name}: {dev.playing}")
+# the usual route: 3 screen reads (sidebar, after the move, player) and one stream on the way
+dev, hass = nob_tune(CH[8], PL, CH[2])
+reads = [c for c in hass.services.calls if c.startswith("echo")]
+check(len(reads) == 3 and dev.streams == 2, hass.services.calls)
+dev, hass = nob_tune(CH[5], PL, CH[2])  # same group: no move
+check(len([c for c in hass.services.calls if c.startswith("echo")]) == 2, hass.services.calls)
+# starting from the guide or the sidebar instead of the player
+for view in ("guide", "sidebar"):
+    dev = FakeNobuffr(PL, CH[2]); dev.view = view; dev.row = dev.rows.index(CH[2].group)
+    hass = types.SimpleNamespace(services=NobServices(dev))
+    asyncio.run(player.async_tune_via_sidebar(hass, "media_player.adb", CH[8], PL, NOB))
+    check(dev.playing is CH[8], f"from the {view}: {dev.playing}")
+# groups hidden in the app: counted wrong at first, corrected from the screen
+dev, hass = nob_tune(CH[8], PL, CH[9], hidden=("24/7 | Relaxation",))
+check(dev.playing is CH[8], f"hidden group corrected: {dev.playing}")
+# an update in progress: unreadable a couple of times, then fine
+dev, hass = nob_tune(CH[8], PL, CH[2], updating=2)
+check(dev.playing is CH[8], "read retried")
+try:
+    nob_tune(CH[8], PL, CH[2], updating=99); check(False, "no error")
+except HAErr as err:
+    check("updating its data" in str(err), str(err))
+# async_play_on_player routes Nobuffr to it
+dev = FakeNobuffr(PL, CH[0]); hass = Hass(FakeIMPlayer(), app="com.nobuffr.app"); hass.services = NobServices(dev)
+asyncio.run(player.async_play_on_player(hass, "media_player.adb", CH[7], "auto", NOB, 0, PL))
+check(dev.playing is CH[7], "async_play_on_player: Nobuffr via the sidebar")
+
 print(f"group tune: {ok} checks passed")
