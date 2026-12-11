@@ -206,6 +206,19 @@ async def async_play_on_player(
             return
         if platform == "androidtv" and app is not None and app.numbers == NUMBERS_NAME:
             # IPTV Deck: ask for the channel by name; its typed numbers aren't reliable.
+            if playlist is not None and (pick := search_pick(playlist, channel.name)) is not None:
+                if pick.index != channel.index:
+                    _LOGGER.warning(
+                        "%s will probably open '%s' (%s) instead of '%s' (%s): it plays the "
+                        "first channel whose name starts with the name asked for, in its group "
+                        "order, and this can only be changed in %s",
+                        app.name,
+                        pick.name,
+                        pick.group,
+                        channel.name,
+                        channel.group,
+                        app.name,
+                    )
             await _adb(hass, entity_id, play_from_search_command(app.package, channel.name))
             return
         digits = str(channel.number)
@@ -247,6 +260,23 @@ async def async_play_on_player(
         return
 
     raise HomeAssistantError(f"Unknown play method: {method}")
+
+
+def search_pick(playlist: Playlist, name: str) -> Channel | None:
+    """The channel IPTV Deck opens when asked for `name` by play from search: the first
+    whose name starts with it (any case), groups in the provider's category order, then
+    playlist order inside a group (seen on an onn 4K Pro, 2026-12-11: "US: ESPN" opened
+    "US: ESPN 4K" from the first group, "US: CNN" opened US: CNN)."""
+    wanted = name.casefold()
+    rank = {group: i for i, group in enumerate(playlist.category_order())}
+    best: tuple[int, int] | None = None
+    pick = None
+    for ch in playlist.channels:
+        if ch.name.casefold().startswith(wanted):
+            key = (rank.get(ch.group, len(rank)), ch.index)
+            if best is None or key < best:
+                best, pick = key, ch
+    return pick
 
 
 def play_from_search_command(package: str, query: str) -> str:

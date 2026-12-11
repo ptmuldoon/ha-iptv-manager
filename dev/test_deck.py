@@ -83,4 +83,24 @@ hass = Hass()
 asyncio.run(player.async_play_on_player(hass, "media_player.adb", CH[2], "auto", DECK, 0, PL))
 check(hass.services.calls[-1][:2] == ("media_player", "play_media"), hass.services.calls)
 
+# which channel IPTV Deck will open: first name starting with the one asked for, groups in order
+check(player.search_pick(PL, "US: ESPN") is CH[3], "US: ESPN -> US: ESPN 4K (same group, earlier)")
+check(player.search_pick(PL, "us: cnn") is CH[4], "US: CNN -> US: CNN (any case)")
+check(player.search_pick(PL, "US: CNN International") is CH[5], "exact long name")
+check(player.search_pick(PL, "Nothing like it") is None, "no match")
+ordered = models.Playlist(CH, ["USA | Other", "USA | Sports"])  # provider order puts Other first
+check(player.search_pick(ordered, "US: ESPN") is CH[8], "an earlier group wins")
+# a warning when it will open another channel, none when it lands right
+warned = []
+keep = player._LOGGER.warning
+player._LOGGER.warning = lambda msg, *a: warned.append(msg % a)
+try:
+    cmds = play(CH[6])
+    check(shlex.split(cmds[0])[-1] == "US: ESPN", "still asked for by name")
+    check(len(warned) == 1 and "'US: ESPN 4K' (USA | Sports) instead of 'US: ESPN'" in warned[0], warned)
+    warned.clear(); play(CH[4]); play(CH[7]); play(CH[5], playlist=None)
+    check(warned == [], warned)
+finally:
+    player._LOGGER.warning = keep
+
 print(f"deck: {ok} checks passed")
