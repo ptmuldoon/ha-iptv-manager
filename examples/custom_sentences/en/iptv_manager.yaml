@@ -11,6 +11,8 @@
 # {iptv_playlist:playlist} is a playlist (provider) name as shown in IPTV Manager. The
 # word "playlist" is required in the playlist sentences, so they can't be mistaken for
 # a channel. "watch ESPN on <playlist name>" tunes ESPN from that playlist and makes it active.
+# "Go back" / "last channel" returns to the channel watched before; saying it again
+# returns to where it was, like a remote's Last button (IPTVLastChannel).
 # "What's on ESPN" / "what's on the TV" answer from the program guide (IPTVWhatsOn).
 # "What channel is the Maple Leafs game on" / "when is Monday Night Football on" search the
 # program guide and answer where and when, without changing the channel (IPTVFindProgram).
@@ -30,6 +32,13 @@ intents:
           - "(watch|put on|switch to|tune to|change to|go to) [channel] {iptv_channel_number:channel} (on|from) [the] {iptv_playlist:playlist} playlist [(in|on) [the] {area} [tv]]"
           - "(watch|put on|switch to|tune to|change to|go to) [channel] {iptv_channel:channel} (on|from) [the] {iptv_playlist:playlist} playlist (in|on) [the] {area} [tv]"
           - "(watch|put on|switch to|tune to|change to|go to) [channel] {iptv_channel:channel} (on|from) [the] {iptv_playlist:playlist} playlist"
+  IPTVLastChannel:
+    data:
+      - sentences:
+          - "(go|switch|change|flip|turn|jump) back [to [the] (last|previous|other) channel] [(in|on) [the] {area} [tv]]"
+          - "(go|switch|change|turn) [the] [{area}] [tv] back"
+          - "(go to|switch to|change to|put on|watch|tune to) [the] (last|previous) channel [(in|on) [the] {area} [tv]]"
+          - "[the] (last|previous) channel [(in|on) [the] {area} [tv]]"
   IPTVSetPlaylist:
     data:
       - sentences:

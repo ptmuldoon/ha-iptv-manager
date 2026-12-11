@@ -24,6 +24,7 @@ from .const import (
 from .discovery import (
     ANDROID_PLATFORMS,
     NUMBERS_GROUP,
+    NUMBERS_GROUP_BLIND,
     NUMBERS_NAME,
     IPTVApp,
     app_display_name,
@@ -185,6 +186,14 @@ async def async_play_on_player(
             and playlist is not None
         ):
             await async_tune_in_group(hass, entity_id, channel, playlist, app)
+            return
+        if (
+            platform == "androidtv"
+            and app is not None
+            and app.numbers == NUMBERS_GROUP_BLIND
+            and playlist is not None
+        ):
+            await async_tune_blind(hass, entity_id, channel, playlist, app)
             return
         if platform == "androidtv" and app is not None and app.numbers == NUMBERS_NAME:
             # IPTV Deck: ask for the channel by name; its typed numbers aren't reliable.
@@ -629,6 +638,7 @@ READ_RETRY_WAIT = 3.0  # seconds before reading again after a failed read
 
 KEY_BACK, KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_OK = 4, 19, 20, 21, 22, 23
 KEY_DIGIT_0 = 7
+KEY_HOME = 122  # KEYCODE_MOVE_HOME: the top of a list
 
 
 def screen_command(package: str) -> str:
@@ -852,3 +862,72 @@ async def async_wake_on_lan(hass: HomeAssistant, mac: str) -> None:
     except OSError as err:
         raise HomeAssistantError(f"Could not send the Wake-on-LAN packet: {err}") from err
     _LOGGER.debug("Sent Wake-on-LAN to %s", mac)
+
+
+# ------------------------------------- per-group numbers, screen unreadable (TiviMate)
+# TiviMate numbers channels 1, 2, 3 ... inside each group, and its views can't be read
+# (no text in a uiautomator dump, black screenshots), so the route is pressed without
+# checks. Learned on an onn 4K Pro with TiviMate 5.3.3 (2026-12-11), from full-screen play:
+#   LEFT, LEFT       the group list (the first LEFT shows the channel list);
+#   MOVE_HOME        its top: Favorites, then All channels, then the playlist's groups in
+#                    the provider's category order (the list wraps, so it's counted from here);
+#   DOWN x n         the channel's group;
+#   RIGHT            its channels (about 2 s to load: digits typed sooner are lost);
+#   the place        highlights that channel (OK is ignored while it waits for more digits);
+#   OK               plays it full screen.
+# Three ADB calls (more for a long walk down): one call with all the pauses outlasts the
+# Android TV integration's ADB timeout, and each extra call costs a second or more. Groups hidden or moved in TiviMate shift the count.
+BLIND_KEY_WAIT = 0.7  # seconds after LEFT, MOVE_HOME and the DOWN presses
+BLIND_LIST_WAIT = 1.0  # seconds for the group list to open
+BLIND_GROUP_WAIT = 2.5  # seconds for a group's channels to load
+BLIND_DIGITS_WAIT = 3.5  # seconds TiviMate waits for more digits before OK counts
+
+
+def blind_route(channel: Channel, playlist: Playlist, app: IPTVApp) -> list[tuple[str, float]]:
+    """The ADB shell commands tuning the channel, each with the seconds to wait after it.
+    Short pauses go inside a command; each command stays well under the ADB timeout."""
+    place = playlist.position_in_group(channel)
+    order = playlist.category_order()
+    if place is None or channel.group not in order:
+        raise HomeAssistantError(f"'{channel.name}' isn't in the playlist any more")
+    rows = app.rows_above + order.index(channel.group)
+    calls = key_calls([moves(rows)]) if rows else [[]]
+    open_list = (
+        f"input keyevent {KEY_LEFT}; sleep {BLIND_KEY_WAIT}; input keyevent {KEY_LEFT}; "
+        f"sleep {BLIND_LIST_WAIT}; input keyevent {KEY_HOME}"
+    )
+    route: list[tuple[str, float]] = []
+    for i, call in enumerate(calls):
+        keys = " ".join(str(k) for group in call for k in group)
+        down = f"input keyevent {keys}" if keys else ""
+        if i == 0:
+            down = f"{open_list}; sleep {BLIND_KEY_WAIT}; {down}" if down else open_list
+        route.append((down, BLIND_KEY_WAIT))
+    digits = " ".join(str(KEY_DIGIT_0 + int(d)) for d in str(place))
+    route.append((f"input keyevent {KEY_RIGHT}; sleep {BLIND_GROUP_WAIT}; input keyevent {digits}", BLIND_DIGITS_WAIT))
+    route.append((f"input keyevent {KEY_OK}", 0))
+    return route
+
+
+async def async_tune_blind(
+    hass: HomeAssistant,
+    entity_id: str,
+    channel: Channel,
+    playlist: Playlist,
+    app: IPTVApp,
+) -> None:
+    """Tune an app that numbers channels per group and can't be read: walk its group list
+    by counting (see above). Starts from the app playing full screen."""
+    route = blind_route(channel, playlist, app)
+    _LOGGER.debug(
+        "%s: '%s' is #%s in '%s' (%d ADB calls)",
+        app.name,
+        channel.name,
+        playlist.position_in_group(channel),
+        channel.group,
+        len(route),
+    )
+    for command, wait in route:
+        await _adb(hass, entity_id, command)
+        if wait:
+            await asyncio.sleep(wait)

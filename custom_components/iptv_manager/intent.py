@@ -1,5 +1,6 @@
 """Voice: IPTVPlayChannel ("watch ESPN", "put on channel 205 in the bedroom", "watch ESPN on
-<playlist name>"), IPTVSetPlaylist ("use the <playlist name> playlist", "switch to the next playlist") and
+<playlist name>"), IPTVLastChannel ("go back", "last channel": the channel watched before),
+IPTVSetPlaylist ("use the <playlist name> playlist", "switch to the next playlist") and
 IPTVWhatsOn ("what's on ESPN", "what's on the TV") and IPTVFindProgram ("what channel is the
 Maple Leafs game on": answers from the program guide, never tunes).
 
@@ -44,6 +45,7 @@ INTENT_PLAY_CHANNEL = "IPTVPlayChannel"
 INTENT_SET_PLAYLIST = "IPTVSetPlaylist"
 INTENT_WHATS_ON = "IPTVWhatsOn"
 INTENT_FIND_PROGRAM = "IPTVFindProgram"
+INTENT_LAST_CHANNEL = "IPTVLastChannel"
 NEXT_PLAYLIST = "next"  # playlist slot value of "switch to the next / other playlist" (any language)
 
 
@@ -53,6 +55,7 @@ async def async_setup_intents(hass: HomeAssistant) -> None:
     intent.async_register(hass, SetPlaylistIntent())
     intent.async_register(hass, WhatsOnIntent())
     intent.async_register(hass, FindProgramIntent())
+    intent.async_register(hass, LastChannelIntent())
 
 
 def _area_id(hass: HomeAssistant, name: str) -> str | None:
@@ -305,6 +308,12 @@ def _tv_playlist(tv: TV, spoken: str, voice: Voice) -> PlaylistCoordinator | Non
     return None
 
 
+def _said_last(query: str, voice: Voice) -> bool:
+    """'the last channel', 'previous channel': the channel watched before this one."""
+    words = " ".join(voice.strip_leading(query.split())).casefold()
+    return words in voice.words("last_words")
+
+
 def _split_on_playlist(tv: TV, query: str, voice: Voice) -> tuple[str, PlaylistCoordinator | None]:
     """'ESPN on <playlist name>' -> ('ESPN', that playlist) when it is one of the TV's playlists."""
     words = query.split()
@@ -358,6 +367,13 @@ class PlayChannelIntent(intent.IntentHandler):
         tv = named_tv or _pick_tv(hass, voice, tvs, area_name, intent_obj.device_id)
 
         playlist = tv.active
+        if (
+            not spoken_playlist
+            and _said_last(query, voice)
+            and (playlist is None or _exact_channel(playlist, query) is None)
+        ):
+            # "go to the last channel" caught by the channel wildcard (or an AI agent).
+            return await _async_go_back(intent_obj, tv, voice)
         if spoken_playlist:
             if (playlist := _tv_playlist(tv, spoken_playlist, voice)) is None:
                 raise intent.IntentHandleError(voice.say("no_such_playlist", tv=tv.name, playlist=spoken_playlist))
@@ -414,6 +430,46 @@ class PlayChannelIntent(intent.IntentHandler):
 
         response.async_set_speech(speech or voice.say("tuned", tv=tv.name, channel=channel.name))
         return response
+
+
+async def _async_go_back(intent_obj: intent.Intent, tv: TV, voice: Voice) -> intent.IntentResponse:
+    """Tune the TV back to the channel watched before this one."""
+    try:
+        channel = await tv.async_play_last(source=SOURCE_VOICE, context=intent_obj.context)
+    except HomeAssistantError as err:
+        raise intent.IntentHandleError(voice.say("tune_failed", tv=tv.name, error=err)) from err
+    if channel is None:
+        raise intent.IntentHandleError(voice.say("no_last_channel", tv=tv.name))
+    response = intent_obj.create_response()
+    response.async_set_speech(voice.say("went_back", tv=tv.name, channel=speakable(channel.name)))
+    return response
+
+
+class LastChannelIntent(intent.IntentHandler):
+    """Go back to the channel watched before (like a remote's Last button)."""
+
+    intent_type = INTENT_LAST_CHANNEL
+    description = (
+        "Switches a TV controlled by IPTV Manager back to the channel it was on before the "
+        "current one (like a remote's Last or Recall button). Asking again returns to where "
+        "it was. Optionally give the room the TV is in."
+    )
+
+    @property
+    def slot_schema(self) -> dict:
+        return {_schema.Optional("area"): cv.string}
+
+    async def async_handle(self, intent_obj: intent.Intent) -> intent.IntentResponse:
+        try:
+            voice = Voice(intent_obj.language)
+            slots = self.async_validate_slots(intent_obj.slots)
+            tvs = _hub_tvs(intent_obj.hass, voice)
+            tv = _pick_tv(
+                intent_obj.hass, voice, tvs, slots.get("area", {}).get("value"), intent_obj.device_id
+            )
+            return await _async_go_back(intent_obj, tv, voice)
+        except intent.IntentHandleError as err:
+            return _spoken_error(intent_obj, err)
 
 
 class SetPlaylistIntent(intent.IntentHandler):

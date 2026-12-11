@@ -39,6 +39,8 @@ check(en.say("guide_later", title="NHL Hockey", time="7:00 PM", channel="MSG") =
 check(en.say("guide_later_day", title="X", day="Tuesday", time="7:00 PM", channel="MSG") == "X starts Tuesday at 7:00 PM on MSG", "guide later day")
 check({"game", "match"} <= en.words("event_words") and en.text("day_format") == "%A", "event words, day format")
 
+check({"last channel", "previous channel"} <= en.words("last_words"), "last channel words")
+check(en.say("went_back", tv="Den", channel="ESPN") == "Switching Den back to ESPN", "went back")
 check({"twenty four seven", "twenty-four seven"} <= en.words("loop_words"), "spoken 24/7")
 check(en.say("loop_channel", channel="24/7: Seinfeld") == "That's on 24/7: Seinfeld", "24/7 answer")
 

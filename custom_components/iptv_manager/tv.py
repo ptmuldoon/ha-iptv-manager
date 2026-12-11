@@ -289,6 +289,47 @@ class TV:
         self._account_watch_time()
         self.async_update_listeners()
 
+    # ----------------------------------------------------------- last channel
+    @callback
+    def _remember_last(
+        self, previous: Channel | None, pool: PlaylistCoordinator | None, channel: Channel
+    ) -> None:
+        """Keep the channel being left, for "go back to the last channel". Only its name,
+        number and playlist are stored (never its link)."""
+        if previous is None or pool is None or self._tune_key(previous) == self._tune_key(channel):
+            return
+        self._states.get(self.player)["last"] = {
+            "playlist": pool.playlist_id,
+            "name": previous.name,
+            "number": previous.number,
+        }
+        self._states.save()
+
+    @property
+    def last_channel(self) -> tuple[Channel, PlaylistCoordinator] | None:
+        """The channel watched before this one (and its playlist), if it still exists."""
+        last = self._states.get(self.player).get("last")
+        if not last:
+            return None
+        pool = next((p for p in self.playlists if p.playlist_id == last.get("playlist")), None)
+        if pool is None or pool.data is None:
+            return None
+        channel = pool.channel_by_name(last.get("name") or "")
+        if channel is None and (number := last.get("number")):
+            channel = next((ch for ch in pool.data.channels if ch.number == number), None)
+        return (channel, pool) if channel is not None else None
+
+    async def async_play_last(
+        self, source: str = SOURCE_ACTION, context: Context | None = None
+    ) -> Channel | None:
+        """Tune back to the last channel (a second time returns to where it was). None when
+        there's no last channel."""
+        if (last := self.last_channel) is None:
+            return None
+        channel, pool = last
+        await self.async_play(channel, pool, source=source, context=context)
+        return channel
+
     # -------------------------------------------------------------- favorites
     def favorite_names(self, playlist: PlaylistCoordinator | None = None) -> list[str]:
         """Names of the favorite channels in a playlist (default: the active one)."""
@@ -616,7 +657,7 @@ class TV:
             await self.async_wake()
         except HomeAssistantError as err:
             _LOGGER.warning("%s: wake before tuning failed: %s", self.name, err)
-        previous = self.now_playing
+        previous, previous_pool = self.now_playing, self.active
         package = self.default_app if app_package is None else app_package
         app = None if package in (None, "", APP_NONE) else get_app(package)
         play_method = method or self.settings.get(CONF_PLAY_METHOD, METHOD_AUTO)
@@ -631,6 +672,7 @@ class TV:
             float(self.settings.get(CONF_APP_LAUNCH_DELAY, DEFAULT_APP_LAUNCH_DELAY)),
             pool.data if (pool := playlist or self.active) is not None else None,
         )
+        self._remember_last(previous, previous_pool, channel)
         if playlist is not None:
             self.set_active(playlist)
         self.now_playing = channel
@@ -766,6 +808,7 @@ class TV:
         """
         previous = self.now_playing
         self._tune_gen += 1  # a check of IPTV Manager's last tune is out of date now
+        self._remember_last(previous, self.active, channel)
         if playlist is not self.active:
             self.set_active(playlist)
         self.now_playing = channel
