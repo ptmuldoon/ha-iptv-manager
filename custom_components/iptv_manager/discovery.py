@@ -46,6 +46,9 @@ NUMBERS_NAME = "name"
 # (TiviMate draws its own views and blocks screenshots): the category list is walked by
 # counting D-pad presses from its top, unchecked. ADB only.
 NUMBERS_GROUP_BLIND = "group_blind"
+# 1, 2, 3 ... inside each category, typed in the full-screen player; the category is chosen
+# in the app's group sidebar and checked on screen (Nobuffr since its 2026-12-10 update). ADB only.
+NUMBERS_GROUP_SIDEBAR = "group_sidebar"
 
 
 @dataclass(slots=True, frozen=True)
@@ -74,7 +77,7 @@ KNOWN_APPS: dict[str, IPTVApp] = {
     for app in (
         IPTVApp("com.tvlok.app", "TvLok", METHOD_CHANNEL_NUMBER),
         IPTVApp("ar.tvplayer.tv", "TiviMate", METHOD_CHANNEL_NUMBER, NUMBERS_GROUP_BLIND, rows_above=2),
-        IPTVApp("com.nobuffr.app", "Nobuffr", METHOD_CHANNEL_NUMBER),
+        IPTVApp("com.nobuffr.app", "Nobuffr", METHOD_CHANNEL_NUMBER, NUMBERS_GROUP_SIDEBAR),
         IPTVApp("com.mistykuu.iptvdeck", "IPTV Deck", METHOD_CHANNEL_NUMBER, NUMBERS_NAME, 4),
         IPTVApp("com.myiptvonline.implayer", "iMPlayer", METHOD_CHANNEL_NUMBER, NUMBERS_GROUP),
         IPTVApp("studio.scillarium.ottnavigator", "OTT Navigator", METHOD_CHANNEL_NUMBER),

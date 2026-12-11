@@ -25,6 +25,7 @@ from .discovery import (
     ANDROID_PLATFORMS,
     NUMBERS_GROUP,
     NUMBERS_GROUP_BLIND,
+    NUMBERS_GROUP_SIDEBAR,
     NUMBERS_NAME,
     IPTVApp,
     app_display_name,
@@ -194,6 +195,14 @@ async def async_play_on_player(
             and playlist is not None
         ):
             await async_tune_blind(hass, entity_id, channel, playlist, app)
+            return
+        if (
+            platform == "androidtv"
+            and app is not None
+            and app.numbers == NUMBERS_GROUP_SIDEBAR
+            and playlist is not None
+        ):
+            await async_tune_via_sidebar(hass, entity_id, channel, playlist, app)
             return
         if platform == "androidtv" and app is not None and app.numbers == NUMBERS_NAME:
             # IPTV Deck: ask for the channel by name; its typed numbers aren't reliable.
@@ -931,3 +940,160 @@ async def async_tune_blind(
         await _adb(hass, entity_id, command)
         if wait:
             await asyncio.sleep(wait)
+
+
+# --------------------------- per-group numbers, group sidebar read on screen (Nobuffr)
+# Nobuffr (since its 2026-12-10 update) numbers channels 1, 2, 3 ... inside each group; a
+# number typed in the full-screen player opens that place in the group playing. Its views
+# have no ids, but their text and descriptions can be read (uiautomator), except while it
+# updates its data. Learned on an onn 4K Pro (2026-12-11):
+#   player   (focused "player" view, full screen): BACK opens the guide;
+#   guide    ("tvGuide"; the playing group's name in the header): LEFT opens the sidebar,
+#            OK plays the highlighted row (first OK) and goes full screen (next OK);
+#   sidebar  ("sidebar"; the focused row holds the highlighted group's name): UP/DOWN,
+#            OK opens that group's guide.
+# Typed numbers do nothing in the guide, and its row focus can't be read, so after the group
+# is opened any of its channels is played, then the place is typed in the player.
+SIDEBAR_SETTLE = 1.2  # seconds for the app to draw after keys, before the dump
+SIDEBAR_DUMP_TIMEOUT = 7  # seconds; uiautomator waits for an idle screen (never while updating)
+SIDEBAR_OK_TRIES = 3
+SIDEBAR_STEP_WAIT = 1.5  # seconds after each BACK / LEFT / OK (a new screen or a stream)
+SIDEBAR_MAX_STEPS = 8
+
+
+@dataclass(slots=True, frozen=True)
+class UiNode:
+    """A view with text or a description (or the focus) in a uiautomator dump."""
+
+    text: str
+    desc: str
+    focused: bool
+
+
+def ui_command() -> str:
+    """ADB shell command printing the views with text, a description or the focus."""
+    return (
+        f"echo {SCREEN_MARK}; timeout {SIDEBAR_DUMP_TIMEOUT} uiautomator dump {SCREEN_FILE} "
+        f">/dev/null 2>&1; tr '>' '\\n' < {SCREEN_FILE} 2>/dev/null | "
+        "grep -E 'text=\"[^\"]|content-desc=\"[^\"]|focused=\"true\"'; "
+        f"rm -f {SCREEN_FILE}"
+    )
+
+
+def parse_ui(output: str) -> list[UiNode]:
+    """Read ui_command's output."""
+    nodes = []
+    for line in output.splitlines():
+        attrs = dict(_NODE_ATTR_RE.findall(line))
+        if "focused" not in attrs:
+            continue  # not a view line
+        nodes.append(
+            UiNode(
+                html.unescape(attrs.get("text", "")).strip(),
+                html.unescape(attrs.get("content-desc", "")).strip(),
+                attrs.get("focused") == "true",
+            )
+        )
+    return nodes
+
+
+def sidebar_screen(nodes: list[UiNode], groups: set[str]) -> AppScreen:
+    """Where Nobuffr is: "sidebar" (group = the highlighted group, or its row's text when it
+    isn't a known group), "guide" (group = the group shown), "player" or "other"."""
+    descs = {n.desc for n in nodes}
+    if "sidebar" in descs:
+        after_focus = False
+        for node in nodes:
+            if node.focused and not node.desc:
+                after_focus = True
+            elif after_focus and node.text:
+                return AppScreen("groups", node.text)
+        return AppScreen("groups")
+    if "tvGuide" in descs:
+        return AppScreen("guide", next((n.text for n in nodes if n.text in groups), None))
+    if any(n.focused and n.desc == "player" for n in nodes):
+        return AppScreen("player")
+    return AppScreen("other")
+
+
+async def async_tune_via_sidebar(
+    hass: HomeAssistant,
+    entity_id: str,
+    channel: Channel,
+    playlist: Playlist,
+    app: IPTVApp,
+) -> None:
+    """Tune an app that numbers channels per group and shows its groups in a sidebar:
+    open the channel's group (checked on screen), play any of its channels, then type the
+    channel's place in the full-screen player."""
+    name = app.name
+    place = playlist.position_in_group(channel)
+    order = playlist.category_order()
+    if place is None or channel.group not in order:
+        raise HomeAssistantError(f"'{channel.name}' isn't in the playlist any more")
+    groups = set(order)
+    target = channel.group
+    dump = ui_command()
+
+    async def press(keys: list[int]) -> AppScreen:
+        """Press the keys (none: just look), then read the screen."""
+        for call in key_calls([keys]) if keys else []:
+            await _adb(hass, entity_id, "input keyevent " + " ".join(str(k) for g in call for k in g))
+        if keys:
+            await asyncio.sleep(SIDEBAR_SETTLE)
+        for attempt in range(READ_TRIES):
+            output = await _adb_output(hass, entity_id, dump, 15)
+            if output is not None and SCREEN_MARK in output:
+                screen = sidebar_screen(parse_ui(output), groups)
+                _LOGGER.debug("%s screen: %s", name, screen)
+                if screen.view != "other" or attempt == READ_TRIES - 1:
+                    return screen
+            _LOGGER.debug("%s: screen read failed (try %d)", name, attempt + 1)
+            await asyncio.sleep(READ_RETRY_WAIT)
+        raise HomeAssistantError(f"Couldn't read {name}'s screen (it may be updating its data)")
+
+    def lost(screen: AppScreen, step: str) -> HomeAssistantError:
+        return HomeAssistantError(
+            f"{name} wasn't where expected {step} (it showed its {screen.view} screen"
+            + (f", {screen.group}" if screen.group else "")
+            + "); is it updating its data or showing a menu?"
+        )
+
+    async def keys_then_read(*steps: int) -> AppScreen:
+        """Press keys one ADB call each, with a pause after each, then read the screen."""
+        for key in steps:
+            await _adb(hass, entity_id, f"input keyevent {key}")
+            await asyncio.sleep(SIDEBAR_STEP_WAIT)
+        return await press([])
+
+    # Usually: from the player, BACK + LEFT and one read show the sidebar; a move and a read
+    # reach the group; OK (its guide), OK (a channel plays), OK (full screen) and a read
+    # confirm the player. Anything else is handled one checked step at a time.
+    screen = await keys_then_read(KEY_BACK, KEY_LEFT)
+    for _ in range(SIDEBAR_MAX_STEPS):
+        if screen.view == "groups" and screen.group == target:
+            screen = await keys_then_read(KEY_OK, KEY_OK, KEY_OK)
+            for _ in range(SIDEBAR_OK_TRIES):
+                if screen.view == "player":
+                    break
+                if screen.view != "guide" or screen.group != target:
+                    raise lost(screen, f"opening {target}")
+                screen = await keys_then_read(KEY_OK)
+            else:
+                raise lost(screen, "going full screen")
+            break
+        if screen.view == "groups" and screen.group is not None:
+            # A row such as "All Channels" isn't a group: step onto one to count from.
+            step = order.index(target) - order.index(screen.group) if screen.group in groups else 1
+            screen = await press(moves(step))
+        elif screen.view == "guide":
+            screen = await keys_then_read(KEY_LEFT)
+        elif screen.view == "player":
+            screen = await keys_then_read(KEY_BACK, KEY_LEFT)
+        else:
+            raise lost(screen, "looking for the group list")
+    else:
+        raise lost(screen, f"after moving to {target}")
+    _LOGGER.debug("%s: '%s' is #%s in '%s'", name, channel.name, place, target)
+    await _adb(hass, entity_id, "input keyevent " + " ".join(str(KEY_DIGIT_0 + int(d)) for d in str(place)))
+
