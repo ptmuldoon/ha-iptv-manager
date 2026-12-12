@@ -198,7 +198,7 @@ async def async_play_on_player(
             and app.numbers == NUMBERS_GROUP_BLIND
             and playlist is not None
         ):
-            await async_tune_blind(hass, entity_id, channel, playlist, app)
+            await async_tune_blind(hass, entity_id, channel, playlist, app, recall)
             return
         if (
             platform == "androidtv"
@@ -1116,9 +1116,19 @@ async def async_tune_blind(
     channel: Channel,
     playlist: Playlist,
     app: IPTVApp,
+    recall: bool = False,
 ) -> None:
     """Tune an app that numbers channels per group and can't be read: walk its group list
-    by counting (see above). Starts from the app playing full screen."""
+    by counting (see above). Starts from the app playing full screen.
+
+    `recall` ("last channel"): one press of the app's previous-channel key instead (TiviMate:
+    RIGHT). That's the app's own previous channel, which can differ from IPTV Manager's after
+    channels are changed in the app with its remote; it can't be checked (the user chose this
+    over the slower route, 2026-12-12)."""
+    if recall and app.recall_tap_key is not None:
+        _LOGGER.debug("%s: back to its previous channel ('%s' expected)", app.name, channel.name)
+        await _adb(hass, entity_id, f"input keyevent {app.recall_tap_key}")
+        return
     route = blind_route(channel, playlist, app)
     _LOGGER.debug(
         "%s: '%s' is #%s in '%s' (%d ADB calls)",
