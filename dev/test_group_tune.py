@@ -456,6 +456,30 @@ check(dev.playing is CH[4] and dev.holds == [] and dev.keys[-1] == 23 and dev.ke
 dev = RecallIMPlayer(view="groups", history=[CH[4]]); dev.cat_i = 1
 recall_tune(dev, CH[4])
 check(dev.playing is CH[4] and dev.holds == [], dev.holds)
+# iMPlayer back from standby with its recent list open: BACK, then the categories (not LEFT forever)
+dev = RecallIMPlayer(group="USA | News", playing=8, history=[CH[9], CH[0]]); dev.view = "recent"
+recall_tune(dev, CH[4], recall=False)
+check(dev.playing is CH[4] and dev.keys[0] == 4 and dev.keys[1] == 21 and dev.keys[-1] == 23, (dev.playing, dev.keys))
+# ... even when the channel asked for is highlighted there (the usual route; it's checked)
+dev = RecallIMPlayer(group="USA | News", playing=8, history=[CH[4]]); dev.view = "recent"
+recall_tune(dev, CH[4], recall=False)
+check(dev.playing is CH[4] and dev.keys[0] == 4, dev.keys)
+# its Favorites list (not a playlist category): closed the same way
+class FavIMPlayer(FakeIMPlayer):
+    def key(s, k):
+        if s.view == "favs":
+            s.keys.append(k)
+            if k == 4: s.view = "guide"
+            return
+        super().key(k)
+    def screen(s):
+        if s.view == "favs":
+            s.reads += 1
+            return "\n".join([node("titleTextView", "Favorites"), node("channelRowLayout", focused=True), node("name", "US: CNN", selected=True)])
+        return super().screen()
+dev = FavIMPlayer(group="USA | News", playing=8); dev.view = "favs"
+tune(dev, CH[4])
+check(dev.playing is CH[4] and dev.keys[:2] == [4, 21] and dev.keys[-1] == 23, dev.keys)
 # async_play_on_player passes recall on
 dev = RecallIMPlayer(group="USA | News", playing=8, history=[CH[4]]); hass = Hass(dev); hass.services = RecallServices(dev)
 asyncio.run(player.async_play_on_player(hass, "media_player.adb", CH[4], "auto", IMPLAYER, 0, PL, recall=True))

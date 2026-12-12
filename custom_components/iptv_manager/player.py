@@ -772,7 +772,7 @@ _NODE_ATTR_RE = re.compile(r'([\w-]+)="([^"]*)"')
 KEY_PAUSE = 0.5  # seconds between key groups (the next view must have the focus)
 SCREEN_SETTLE = 0.6  # seconds for the app to draw after keys, before the dump
 NUMBER_SETTLE = 2.0  # seconds for a typed number to tune
-MOVE_TRIES = 5
+MOVE_TRIES = 7
 KEYS_PER_CALL = 150  # about 4 s of keys per ADB call
 KEYS_WITH_DUMP = 60  # keys sent in the same call as the dump (about 3 s)
 READ_TRIES = 3
@@ -1000,6 +1000,10 @@ async def async_tune_in_group(
                 )
             step = target - order.index(screen.group)
             screen = await run([moves(step), [KEY_RIGHT], down_to_channel])
+        elif screen.view == "channels" and screen.group not in order:
+            # Not a playlist category (its recent channels, its favorites), where LEFT does
+            # nothing: close it. iMPlayer can come back from standby with its recent list open.
+            screen = await run([[KEY_BACK]])
         elif screen.view == "channels" and screen.group != channel.group:
             screen = await run([[KEY_LEFT]])
         elif screen.view == "channels":
@@ -1010,6 +1014,8 @@ async def async_tune_in_group(
                 await _adb(hass, entity_id, f"input keyevent {KEY_OK}")
                 return
             screen = await run([moves(place - at)])
+        elif screen.view == "guide":
+            screen = await run([[KEY_LEFT]])  # back on Live TV after closing a list
         else:
             break
     raise HomeAssistantError(f"Couldn't reach '{channel.name}' in {name}")
