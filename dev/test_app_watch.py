@@ -81,8 +81,15 @@ class Playlist:
     def __init__(s, chans): s.chans = chans
     def channel_by_stream_id(s, sid): return s.chans.get(sid)
 class Services:
-    def __init__(s): s.output = ""
-    async def async_call(s, *a, **kw): return {"media_player.adb": {"adb_response": s.output}}
+    """Answers like the device; `front` = the app in front (the guard in each poll is honored)."""
+    def __init__(s): s.output = ""; s.front = None; s.commands = []
+    async def async_call(s, *a, **kw):
+        data = a[2] if len(a) > 2 else kw.get("service_data", {})
+        cmd = data.get("command", "") if isinstance(data, dict) else ""
+        s.commands.append(cmd)
+        if s.front is not None and cmd.startswith("dumpsys activity activities") and f"' {s.front}/'" not in cmd:
+            return {"media_player.adb": {"adb_response": ""}}  # guarded: the app isn't in front
+        return {"media_player.adb": {"adb_response": s.output}}
 class State:
     state = "playing"; attributes = {"app_id": TVLOK}
 class States:
@@ -288,4 +295,28 @@ for pkg in ("com.tvlok.app", "ar.tvplayer.tv", "com.nobuffr.app", "com.myiptvonl
     check(disc.looks_like_iptv(pkg), f"{pkg} is an IPTV app")
 for pkg in ("com.android.connectivity.resources", "com.cbs.ott", "com.netflix.ninja", "org.videolan.vlc"):
     check(not disc.looks_like_iptv(pkg), f"{pkg} is not an IPTV app")
+# Each poll checks on the device that the app is in front (the integration's app_id lags).
+svc = tv.hass.services
+check(sum("logcat" in c for c in svc.commands) >= 5, "polls recorded")
+check(all(c.startswith(player.FOREGROUND_COMMAND) and f"grep -qF ' {TVLOK}/' && {{ " in c for c in svc.commands if "logcat" in c), "tune polls are guarded")
+tv2 = TV(); tv2.hass = FakeHass(); tv2.hass.services = Services(); w2 = aw.AppChannelWatcher(tv2)
+tv2.hass.services.output = "\n".join([line(time.time() - 60, "83777")]) + f"\nnow={int(time.time())}\n"
+tv2.hass.services.front = "com.netflix.ninja"  # Netflix in front: the guarded poll prints nothing
+asyncio.run(w2._async_check_once())
+check(tv2.changes == [], "app not in front: nothing followed")
+tv2.hass.services.front = TVLOK
+asyncio.run(w2._async_check_once())
+check(tv2.changes == ["NBC"], "app in front: followed")
+# the tick no longer waits for the integration's app_id to catch up
+started = []
+class Late:
+    state = "playing"; attributes = {"app_id": "com.android.tv.settings"}
+tv3 = TV(); tv3.hass = FakeHass(); tv3.hass.states = types.SimpleNamespace(get=lambda e: Late())
+tv3.hass.async_create_background_task = lambda coro, name: (started.append(name), coro.close())
+w3 = aw.AppChannelWatcher(tv3); w3._on_tick(None)
+check(len(started) == 1, "polled although app_id still names another app")
+class Off:
+    state = "off"; attributes = {}
+started.clear(); tv3.hass.states = types.SimpleNamespace(get=lambda e: Off()); w3._busy = False; w3._on_tick(None)
+check(started == [], "not while the box is off")
 print(f"app_watch: {ok} checks passed")
