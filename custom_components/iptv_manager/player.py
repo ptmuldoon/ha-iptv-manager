@@ -206,7 +206,7 @@ async def async_play_on_player(
             and app.numbers == NUMBERS_GROUP_SIDEBAR
             and playlist is not None
         ):
-            await async_tune_via_sidebar(hass, entity_id, channel, playlist, app)
+            await async_tune_via_sidebar(hass, entity_id, channel, playlist, app, recall)
             return
         if platform == "androidtv" and app is not None and app.numbers == NUMBERS_NAME:
             # IPTV Deck: ask for the channel by name; its typed numbers aren't reliable.
@@ -1199,6 +1199,12 @@ def parse_ui(output: str) -> list[UiNode]:
     return nodes
 
 
+# Nobuffr's main menu, left of its group list (LEFT from the list; RIGHT goes back).
+SIDEBAR_MENU = frozenset(
+    {"Live TV", "Movies", "TV Shows", "Sports", "Recordings", "Downloads", "Search", "Refresh", "Settings"}
+)
+
+
 def sidebar_screen(nodes: list[UiNode], groups: set[str]) -> AppScreen:
     """Where Nobuffr is: "sidebar" (group = the highlighted group, or its row's text when it
     isn't a known group), "guide" (group = the group shown), "player" or "other"."""
@@ -1224,10 +1230,16 @@ async def async_tune_via_sidebar(
     channel: Channel,
     playlist: Playlist,
     app: IPTVApp,
+    recall: bool = False,
 ) -> None:
     """Tune an app that numbers channels per group and shows its groups in a sidebar:
     open the channel's group (checked on screen), play any of its channels, then type the
-    channel's place in the full-screen player."""
+    channel's place in the full-screen player.
+
+    `recall` ("last channel"): one press of the app's previous-channel key instead, nothing
+    else (Nobuffr: RIGHT; the user's choice, 2026-12-12). That's the app's own previous
+    channel: Nobuffr records channels played from its guide, not typed numbers, so after
+    IPTV Manager's tunes it can differ from IPTV Manager's last channel."""
     name = app.name
     place = playlist.position_in_group(channel)
     order = playlist.category_order()
@@ -1271,6 +1283,10 @@ async def async_tune_via_sidebar(
     # Usually: from the player, BACK + LEFT and one read show the sidebar; a move and a read
     # reach the group; OK (its guide), OK (a channel plays), OK (full screen) and a read
     # confirm the player. Anything else is handled one checked step at a time.
+    if recall and app.recall_tap_key is not None:
+        _LOGGER.debug("%s: back to its previous channel ('%s' expected)", name, channel.name)
+        await _adb(hass, entity_id, f"input keyevent {app.recall_tap_key}")
+        return
     screen = await keys_then_read(KEY_BACK, KEY_LEFT)
     for _ in range(SIDEBAR_MAX_STEPS):
         if screen.view == "groups" and screen.group == target:
@@ -1284,7 +1300,10 @@ async def async_tune_via_sidebar(
             else:
                 raise lost(screen, "going full screen")
             break
-        if screen.view == "groups" and screen.group is not None:
+        if screen.view == "groups" and screen.group in SIDEBAR_MENU:
+            # Its main menu (a fresh start opens on the group list, and LEFT goes past it).
+            screen = await keys_then_read(KEY_RIGHT)
+        elif screen.view == "groups" and screen.group is not None:
             # A row such as "All Channels" isn't a group: step onto one to count from.
             step = order.index(target) - order.index(screen.group) if screen.group in groups else 1
             screen = await press(moves(step))
@@ -1292,6 +1311,10 @@ async def async_tune_via_sidebar(
             screen = await keys_then_read(KEY_LEFT)
         elif screen.view == "player":
             screen = await keys_then_read(KEY_BACK, KEY_LEFT)
+        elif screen.view == "groups":
+            # No row focused (seen when Nobuffr is opened cold, 2026-12-12): RIGHT moves focus
+            # into the guide, and LEFT from there focuses the playing group's row.
+            screen = await keys_then_read(KEY_RIGHT)
         else:
             raise lost(screen, "looking for the group list")
     else:

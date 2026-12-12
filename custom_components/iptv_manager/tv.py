@@ -314,8 +314,13 @@ class TV:
         pool = next((p for p in self.playlists if p.playlist_id == last.get("playlist")), None)
         if pool is None or pool.data is None:
             return None
-        channel = pool.channel_by_name(last.get("name") or "")
-        if channel is None and (number := last.get("number")):
+        name, number = last.get("name") or "", last.get("number")
+        # The saved number first: a playlist can have the same name twice (Home has two
+        # "24/7: Game of Thrones", in different groups).
+        channel = next((ch for ch in pool.data.channels if ch.number == number and ch.name == name), None)
+        if channel is None:
+            channel = pool.channel_by_name(name)
+        if channel is None and number:
             channel = next((ch for ch in pool.data.channels if ch.number == number), None)
         return (channel, pool) if channel is not None else None
 
