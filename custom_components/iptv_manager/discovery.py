@@ -73,13 +73,16 @@ class IPTVApp:
     # A key that, held like a remote while the app plays full screen, returns to its previous
     # channel (iMPlayer: RIGHT). Used for "last channel", checked; the usual route after.
     recall_key: int | None = None
+    # A key that, pressed once while the app plays full screen, returns to its previous
+    # channel (TiviMate: RIGHT). Used for "last channel"; not checked (the user's choice).
+    recall_tap_key: int | None = None
 
 
 KNOWN_APPS: dict[str, IPTVApp] = {
     app.package: app
     for app in (
         IPTVApp("com.tvlok.app", "TvLok", METHOD_CHANNEL_NUMBER),
-        IPTVApp("ar.tvplayer.tv", "TiviMate", METHOD_CHANNEL_NUMBER, NUMBERS_GROUP_BLIND, rows_above=2),
+        IPTVApp("ar.tvplayer.tv", "TiviMate", METHOD_CHANNEL_NUMBER, NUMBERS_GROUP_BLIND, rows_above=2, recall_tap_key=22),
         IPTVApp("com.nobuffr.app", "Nobuffr", METHOD_CHANNEL_NUMBER, NUMBERS_GROUP_SIDEBAR),
         IPTVApp("com.mistykuu.iptvdeck", "IPTV Deck", METHOD_CHANNEL_NUMBER, NUMBERS_NAME, 4),
         IPTVApp("com.myiptvonline.implayer", "iMPlayer", METHOD_CHANNEL_NUMBER, NUMBERS_GROUP, recall_key=22),
