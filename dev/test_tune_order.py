@@ -34,7 +34,9 @@ class Channel:
 
 clock = [1000.0]
 typed, busy = [], [0]
-async def fake_play_on_player(hass, player, channel, method, app, delay, playlist=None):
+recalls = []
+async def fake_play_on_player(hass, player, channel, method, app, delay, playlist=None, recall=False):
+    recalls.append(recall)
     busy[0] += 1
     check(busy[0] == 1, "two tunes typed at once")
     await asyncio.sleep(0.05)
@@ -277,7 +279,10 @@ async def last_channel():
     check(tv.last_channel == (POOL[0], A), f"last is the channel left {tv.last_channel}")
     check("url" not in tv._store["media_player.adb"]["last"] and "u101" not in str(tv._store), "link never stored")
     typed.clear(); clock[0] += 10
+    check(recalls[-2:] == [False, False], f"ordinary tunes aren't recalls {recalls}")
+    recalls.clear()
     check(await tv.async_play_last() == POOL[0] and typed == [101], f"go back tunes it {typed}")
+    check(recalls == [True], f"go back is a recall tune {recalls}")
     check(tv.last_channel == (POOL[2], A), "going back again returns (toggle)")
     clock[0] += 10; await tv.async_play(POOL[0])  # the same channel again: last unchanged
     check(tv.last_channel == (POOL[2], A), "a repeat of the playing channel keeps last")

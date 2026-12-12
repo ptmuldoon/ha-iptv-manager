@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import html
 import logging
 import re
 import shlex
 import socket
+import time
 
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
@@ -148,10 +149,13 @@ async def async_play_on_player(
     app: IPTVApp | None = None,
     launch_delay: float = 6,
     playlist: Playlist | None = None,
+    recall: bool = False,
 ) -> None:
     """Play a channel on a media player using the given method.
 
     `playlist` (the channel's) is needed by apps that number channels inside each group.
+    `recall`: the channel is the one watched before ("last channel"); apps with a
+    previous-channel key try that first.
     """
     method = resolve_method(hass, entity_id, method, app)
     platform = player_platform(hass, entity_id)
@@ -186,7 +190,7 @@ async def async_play_on_player(
             and app.numbers == NUMBERS_GROUP
             and playlist is not None
         ):
-            await async_tune_in_group(hass, entity_id, channel, playlist, app)
+            await async_tune_in_group(hass, entity_id, channel, playlist, app, recall)
             return
         if (
             platform == "androidtv"
@@ -643,6 +647,75 @@ async def _adb_output(
     return ""
 
 
+# ------------------------------------------------------------- media sessions
+def session_command(package: str) -> str:
+    """Shell command: the app's media session lines (state, description), links removed."""
+    if not re.fullmatch(r"[\w.]+", package):
+        raise ValueError("unsafe package")
+    return (
+        f"dumpsys media_session | grep -A 30 'package={package}' "
+        "| grep -E 'state=PlaybackState|description=' | head -n 4"
+        " | sed -E 's#[a-zA-Z]+://[^ ,]*#<link>#g'"
+    )
+
+
+_STATE_RE = re.compile(r"state=PlaybackState \{state=(\w+)\((\d+)\)")
+_DESCRIPTION_RE = re.compile(r"description=(.*)$")
+
+
+def parse_session(output: str) -> tuple[str | None, bool]:
+    """(the session's title, playing) from session_command output. Android prints the
+    description as "<title>, <subtitle>, <description>"; the title is the channel name."""
+    title: str | None = None
+    playing = False
+    for line in output.splitlines():
+        if (state := _STATE_RE.search(line)) and state.group(2) == "3":  # STATE_PLAYING
+            playing = True
+        if title is None and (desc := _DESCRIPTION_RE.search(line)):
+            text = desc.group(1).strip()
+            parts = text.rsplit(", ", 2) if text.count(", ") >= 2 else [text]
+            name = parts[0].strip()
+            if name and name != "null":
+                title = name
+    return title, playing
+
+
+
+async def _async_wait_for_session(
+    hass: HomeAssistant, entity_id: str, package: str, name: str
+) -> bool:
+    """Read the app's media session until it plays `name`, for up to RECALL_WAIT seconds."""
+    deadline = time.monotonic() + RECALL_WAIT
+    while True:
+        await asyncio.sleep(RECALL_POLL)
+        output = await _adb_output(hass, entity_id, session_command(package), 10)
+        seen, playing = parse_session(output or "")
+        if playing and seen == name:
+            return True
+        if time.monotonic() >= deadline:
+            return False
+
+
+def hold_command(key: int, ms: int | None = None) -> str:
+    """Shell command holding a D-pad key like a remote does: a virtual keyboard from Android's
+    `uinput` tool (Android itself repeats the held key). Apps tell this apart from
+    `input keyevent --duration`, which iMPlayer takes as a different gesture. The keyboard
+    is removed when the command ends. Prints HELD_MARK when it ran."""
+    code = LINUX_KEYS[key]
+    ms = RECALL_HOLD_MS if ms is None else ms
+    lines = [
+        '{"id":1,"command":"register","name":"IPTV Manager remote","vid":6353,"pid":1,'
+        f'"bus":"bluetooth","configuration":[{{"type":100,"data":[1]}},{{"type":101,"data":[{code}]}}]}}',
+        '{"id":1,"command":"delay","duration":500}',  # Android adds the keyboard
+        f'{{"id":1,"command":"inject","events":[1,{code},1,0,0,0]}}',
+        f'{{"id":1,"command":"delay","duration":{int(ms)}}}',
+        f'{{"id":1,"command":"inject","events":[1,{code},0,0,0,0]}}',
+        '{"id":1,"command":"delay","duration":100}',
+    ]
+    quoted = " ".join(shlex.quote(line) for line in lines)
+    return f"printf '%s\\n' {quoted} | uinput - >/dev/null 2>&1 && echo {HELD_MARK}"
+
+
 # ------------------------------------------------- apps that number channels per group
 # iMPlayer numbers channels 1, 2, 3 ... inside the category it shows, and a typed number
 # only reaches that category. To tune, IPTV Manager moves with the D-pad and reads the screen
@@ -664,7 +737,7 @@ async def _adb_output(
 SCREEN_FILE = "/data/local/tmp/iptv_manager_screen.xml"
 SCREEN_MARK = "IPTVM_SCREEN"  # printed first: no mark = the read failed, not an empty screen
 KEYS_MARK = "IPTVM_KEYS"  # printed after a keys-only call: no mark = it failed
-_SCREEN_IDS = "groupName|titleTextView|name|title|groupRowLayout|channelRowLayout"
+_SCREEN_IDS = "groupName|titleTextView|name|title|groupRowLayout|channelRowLayout|playerView"
 _NODE_ATTR_RE = re.compile(r'([\w-]+)="([^"]*)"')
 KEY_PAUSE = 0.5  # seconds between key groups (the next view must have the focus)
 SCREEN_SETTLE = 0.6  # seconds for the app to draw after keys, before the dump
@@ -674,6 +747,14 @@ KEYS_PER_CALL = 150  # about 4 s of keys per ADB call
 KEYS_WITH_DUMP = 60  # keys sent in the same call as the dump (about 3 s)
 READ_TRIES = 3
 READ_RETRY_WAIT = 3.0  # seconds before reading again after a failed read
+RECALL_HOLD_MS = 1500  # how long the recall key is held
+RECALL_SETTLE = 1.5  # seconds for the app's recent-channels list to open
+RECALL_WAIT = 8.0  # seconds for the previous channel to show in the media session
+RECALL_POLL = 1.0  # seconds between media session reads while waiting
+HELD_MARK = "IPTVM_HELD"
+# Android keycode -> Linux input code, for keys held on a virtual keyboard.
+LINUX_KEYS = {19: 103, 20: 108, 21: 105, 22: 106}
+_BOUNDS_RE = re.compile(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]")
 
 KEY_BACK, KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_OK = 4, 19, 20, 21, 22, 23
 KEY_DIGIT_0 = 7
@@ -730,14 +811,20 @@ class AppScreen:
     view: str
     group: str | None = None  # guide: playing channel's group; lists: the category
     selected: str | None = None  # guide, channels: the highlighted channel's name
+    full_screen: bool = False  # guide: the video fills the screen (no guide showing)
+    rows: tuple[str, ...] = field(default=(), compare=False)  # channels: names shown, in order
 
 
 def parse_screen(output: str) -> AppScreen:
     """Read screen_command's output."""
     nodes: list[tuple[str, str, bool, bool]] = []
+    full_screen = False
     for line in output.splitlines():
         attrs = dict(_NODE_ATTR_RE.findall(line))
         rid = attrs.get("resource-id", "").rpartition("/")[2]
+        if rid == "playerView" and (box := _BOUNDS_RE.search(attrs.get("bounds", ""))):
+            left, top, right, bottom = (int(n) for n in box.groups())
+            full_screen = right - left >= 1280 and bottom - top >= 720  # not the guide's preview
         if rid:
             nodes.append(
                 (
@@ -753,11 +840,12 @@ def parse_screen(output: str) -> AppScreen:
         return AppScreen("groups", picked)
     if "channelRowLayout" in focused:
         title = next((text for rid, text, _, _ in nodes if rid == "titleTextView"), None)
-        return AppScreen("channels", title, picked)
+        rows = tuple(text for rid, text, _, _ in nodes if rid == "name")
+        return AppScreen("channels", title, picked, rows=rows)
     group = next((text for rid, text, _, _ in nodes if rid == "groupName" and text), None)
     if group is not None:
         playing = next((text for rid, text, sel, _ in nodes if rid == "title" and sel), None)
-        return AppScreen("guide", group, playing)
+        return AppScreen("guide", group, playing, full_screen)
     return AppScreen("other")
 
 
@@ -773,8 +861,16 @@ async def async_tune_in_group(
     channel: Channel,
     playlist: Playlist,
     app: IPTVApp,
+    recall: bool = False,
 ) -> None:
-    """Tune an app that numbers channels per group: open the channel's group, then the channel."""
+    """Tune an app that numbers channels per group: open the channel's group, then the channel.
+
+    `recall`: the channel is the one watched before. When the app plays full screen and has a
+    recall key, hold it first, as a remote does: iMPlayer then switches to its previous channel,
+    checked in its media session. If not, and its "Last Viewed Channels" list opened instead
+    (a hold it doesn't take as the remote's), OK when the channel asked for is highlighted,
+    else BACK, then the usual route.
+    """
     name = app.name
     place = playlist.position_in_group(channel)
     order = playlist.category_order()
@@ -785,8 +881,9 @@ async def async_tune_in_group(
     dump = screen_command(app.package)
     down_to_channel = moves(place - 1)
 
-    async def run(groups: list[list[int]], settle: float = SCREEN_SETTLE) -> AppScreen:
-        """Press the keys, then read the screen (one ADB call unless the keys are many)."""
+    async def run(groups: list[list[int]], settle: float = SCREEN_SETTLE, before: str = "") -> AppScreen:
+        """Press the keys, then read the screen (one ADB call unless the keys are many).
+        `before`: shell commands run first, in the same call."""
         prefix = ""
         if sum(len(g) for g in groups) <= KEYS_WITH_DUMP:
             prefix = key_script(groups, settle)
@@ -796,6 +893,7 @@ async def async_tune_in_group(
                 if output is None or KEYS_MARK not in output:
                     raise HomeAssistantError(f"Lost the ADB connection to {name}'s device")
             prefix = f"sleep {settle}; "
+        prefix = before + prefix
         for attempt in range(READ_TRIES):
             output = await _adb_output(hass, entity_id, prefix + dump, 30)
             if output is not None and SCREEN_MARK in output:
@@ -815,6 +913,14 @@ async def async_tune_in_group(
         raise HomeAssistantError(f"Couldn't read {name}'s screen over ADB")
 
     screen = await run([])
+    if recall and app.recall_key is not None and screen.view == "guide" and screen.full_screen:
+        held = await _adb_output(hass, entity_id, hold_command(app.recall_key), 15)
+        if held is not None and HELD_MARK in held:
+            if await _async_wait_for_session(hass, entity_id, app.package, channel.name):
+                _LOGGER.debug("%s: back to '%s' with its previous-channel key", name, channel.name)
+                return
+            _LOGGER.debug("%s: its previous channel isn't '%s'", name, channel.name)
+            screen = await run([])
     for _ in range(2):  # a menu or dialog on top: back out of it
         if screen.view != "other":
             break
@@ -827,6 +933,26 @@ async def async_tune_in_group(
         if screen.view == "guide" and screen.selected == channel.name:
             return
         _LOGGER.debug("%s: the number didn't reach '%s'; going through the categories", name, channel.name)
+    if (
+        screen.view == "guide"
+        and screen.full_screen
+        and app.recall_key is not None
+        and sum(1 for ch in playlist.channels if ch.name == channel.name) == 1
+    ):
+        # A recently watched channel: from iMPlayer's "Last Viewed Channels" (ADB's own hold
+        # of the recall key opens it) instead of the categories.
+        screen = await run(
+            [], before=f"input keyevent --duration {RECALL_HOLD_MS} {app.recall_key}; sleep {RECALL_SETTLE}; "
+        )
+        if screen.view == "channels" and screen.group not in order:
+            if channel.name in screen.rows and screen.selected in screen.rows:
+                step = screen.rows.index(channel.name) - screen.rows.index(screen.selected)
+                await _adb(hass, entity_id, key_script([moves(step), [KEY_OK]], 0).rstrip("; "))
+                _LOGGER.debug("%s: '%s' from its recent channels", name, channel.name)
+                return
+            else:
+                _LOGGER.debug("%s: '%s' isn't in its recent channels", name, channel.name)
+                screen = await run([[KEY_BACK]])
     if screen.view == "guide":
         # The list normally shows the playing channel's category: the whole route at once.
         if screen.group in order:

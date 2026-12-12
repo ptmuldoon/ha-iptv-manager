@@ -327,7 +327,7 @@ class TV:
         if (last := self.last_channel) is None:
             return None
         channel, pool = last
-        await self.async_play(channel, pool, source=source, context=context)
+        await self.async_play(channel, pool, source=source, context=context, recall=True)
         return channel
 
     # -------------------------------------------------------------- favorites
@@ -611,8 +611,10 @@ class TV:
         source: str = SOURCE_ACTION,
         context: Context | None = None,
         retry: bool = False,
+        recall: bool = False,
     ) -> None:
         """Tune the TV. A channel from another of its playlists makes that one active.
+        `recall`: it's the channel watched before (apps with a previous-channel key use it).
 
         Fires iptv_manager_channel_changed afterwards (with the caller's context, so the
         logbook and automations know which user or automation started it).
@@ -623,7 +625,7 @@ class TV:
         await async_check(self, self._data.limits, channel, source, context)
         async with self._tune_lock:
             await self._async_play_locked(
-                channel, playlist, method, app_package, source, context, retry
+                channel, playlist, method, app_package, source, context, retry, recall
             )
 
     @staticmethod
@@ -649,6 +651,7 @@ class TV:
         source: str,
         context: Context | None,
         retry: bool = False,
+        recall: bool = False,
     ) -> None:
         if self._is_repeat(channel):
             _LOGGER.debug("%s: %s was just tuned, repeat request dropped", self.name, channel.number)
@@ -671,6 +674,7 @@ class TV:
             app,
             float(self.settings.get(CONF_APP_LAUNCH_DELAY, DEFAULT_APP_LAUNCH_DELAY)),
             pool.data if (pool := playlist or self.active) is not None else None,
+            recall,
         )
         self._remember_last(previous, previous_pool, channel)
         if playlist is not None:

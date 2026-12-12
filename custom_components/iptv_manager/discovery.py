@@ -70,6 +70,9 @@ class IPTVApp:
     # NUMBERS_GROUP_BLIND: rows above the playlist's first category in the app's category
     # list (TiviMate: Favorites, All channels).
     rows_above: int = 0
+    # A key that, held like a remote while the app plays full screen, returns to its previous
+    # channel (iMPlayer: RIGHT). Used for "last channel", checked; the usual route after.
+    recall_key: int | None = None
 
 
 KNOWN_APPS: dict[str, IPTVApp] = {
@@ -79,7 +82,7 @@ KNOWN_APPS: dict[str, IPTVApp] = {
         IPTVApp("ar.tvplayer.tv", "TiviMate", METHOD_CHANNEL_NUMBER, NUMBERS_GROUP_BLIND, rows_above=2),
         IPTVApp("com.nobuffr.app", "Nobuffr", METHOD_CHANNEL_NUMBER, NUMBERS_GROUP_SIDEBAR),
         IPTVApp("com.mistykuu.iptvdeck", "IPTV Deck", METHOD_CHANNEL_NUMBER, NUMBERS_NAME, 4),
-        IPTVApp("com.myiptvonline.implayer", "iMPlayer", METHOD_CHANNEL_NUMBER, NUMBERS_GROUP),
+        IPTVApp("com.myiptvonline.implayer", "iMPlayer", METHOD_CHANNEL_NUMBER, NUMBERS_GROUP, recall_key=22),
         IPTVApp("studio.scillarium.ottnavigator", "OTT Navigator", METHOD_CHANNEL_NUMBER),
         IPTVApp("se.hedekonsult.sparkle", "Sparkle TV", METHOD_CHANNEL_NUMBER),
         IPTVApp("com.nst.iptvsmarterstvbox", "IPTV Smarters Pro", METHOD_CHANNEL_NUMBER),
