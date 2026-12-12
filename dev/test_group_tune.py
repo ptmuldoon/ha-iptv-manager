@@ -594,34 +594,53 @@ def ui(text="", desc="", focused=False):
     return (f'<node index="0" text="{t}" resource-id="" class="android.view.View" package="com.nobuffr.app" '
             f'content-desc="{desc}" focused="{str(focused).lower()}" bounds="[0,0][1,1]"')
 class FakeNobuffr:
-    """As seen 2026-12-11: player --BACK--> guide (group in the header) --LEFT--> sidebar
-    ("All Channels", then the groups; focused row = the group) --OK--> that group's guide;
-    in a guide the first OK plays its highlighted row, the next goes full screen; digits in
-    the player = that place in the playing group; digits elsewhere do nothing."""
+    """As seen 2026-12-11/12: player --BACK--> guide of the current channel's group, its row
+    highlighted --LEFT--> sidebar ("All Channels", then the groups; focused row = the group)
+    --OK--> that group's guide, highlighted on row 001, or on the current channel's row in
+    its own group; UP/DOWN move (no wrap); OK plays the highlighted channel and records it
+    as current (the one before becomes previous); OK on the current one goes full screen.
+    Digits in the player play that place in the group but aren't recorded. RIGHT in the
+    player swaps current and previous."""
     def __init__(s, playlist, playing, updating=0, hidden=()):
         s.rows = ["All Channels"] + [g for g in playlist.category_order() if g not in hidden]
         s.by = {g: [c for c in playlist.channels if c.group == g] for g in playlist.category_order()}
-        s.view = "player"; s.playing = playing; s.guide_group = playing.group; s.row = s.rows.index(playing.group)
-        s.updating = updating; s.digits = ""; s.played_first = False; s.streams = 0
+        s.view = "player"; s.playing = s.current = playing; s.previous = None
+        s.guide_group = playing.group if playing else None; s.focus = 0
+        s.row = s.rows.index(playing.group) if playing else 1
+        s.updating = updating; s.digits = ""; s.streams = 0; s.digit_tunes = 0
+    def open_guide(s, g):
+        s.view = "guide"; s.guide_group = g
+        s.focus = s.by[g].index(s.current) if s.current in s.by[g] else 0
     def key(s, k):
         if s.view == "player":
-            if k == 4: s.view = "guide"; s.guide_group = s.playing.group; s.played_first = True
+            if k == 4: s.open_guide(s.current.group)
             elif 7 <= k <= 16: s.digits += str(k - 7)
+            elif k == 22 and s.previous is not None:  # RIGHT: its previous channel
+                s.current, s.previous = s.previous, s.current; s.playing = s.current; s.streams += 1
         elif s.view == "guide":
             if k == 21: s.view = "sidebar"; s.row = s.rows.index(s.guide_group) if s.guide_group in s.rows else 0
             elif k == 4: s.view = "sidebar"
+            elif k in (19, 20): s.focus = max(0, min(len(s.by[s.guide_group]) - 1, s.focus + (1 if k == 20 else -1)))
             elif k == 23:
-                if not s.played_first: s.playing = s.by[s.guide_group][-1]; s.played_first = True; s.streams += 1
-                else: s.view = "player"
+                pick = s.by[s.guide_group][s.focus]
+                if pick is s.current and s.playing is s.current: s.view = "player"
+                else: s.previous, s.current = s.current, pick; s.playing = pick; s.streams += 1
+        elif s.view == "sidebar" and s.row is None:  # opened cold: the list has focus, no row
+            if k == 22: s.view = "guide"
+        elif s.view == "menu":  # main menu, left of the groups
+            if k == 22: s.view = "sidebar"
         elif s.view == "sidebar":
-            if k in (19, 20): s.row = max(0, min(len(s.rows) - 1, s.row + (1 if k == 20 else -1)))
-            elif k == 23 and s.rows[s.row] in s.by: s.view = "guide"; s.guide_group = s.rows[s.row]; s.played_first = False
+            if k == 21: s.view = "menu"
+            elif k in (19, 20): s.row = max(0, min(len(s.rows) - 1, s.row + (1 if k == 20 else -1)))
+            elif k == 23 and s.rows[s.row] in s.by: s.open_guide(s.rows[s.row])
     def commit(s):
-        if s.digits:
-            s.playing = s.by[s.playing.group][int(s.digits) - 1]; s.streams += 1; s.digits = ""
+        if s.digits:  # plays, but Nobuffr doesn't record it
+            s.playing = s.by[s.playing.group][int(s.digits) - 1]; s.streams += 1; s.digits = ""; s.digit_tunes += 1
     def screen(s):
         if s.updating:
             s.updating -= 1; return ""  # uiautomator timed out: nothing after the mark
+        if s.view == "menu":
+            return "\n".join([ui(desc="sidebar"), ui(s.rows[1])] + [ui(focused=True), ui("Settings")])
         if s.view == "player":
             return "\n".join([ui(desc="player", focused=True), ui(desc="Video player"), ui(desc="app-usable")])
         guide = [ui("Home"), ui(s.guide_group), ui(desc="tvGuide", focused=s.view == "guide")]
@@ -642,9 +661,9 @@ class NobServices:
             s.dev.commit(); return None
         assert c.startswith("echo IPTVM_SCREEN; timeout 7 uiautomator dump"), c
         return {data["entity_id"]: {"adb_response": "IPTVM_SCREEN\n" + s.dev.screen()}}
-def nob_tune(channel, playlist, playing, **kw):
-    dev = FakeNobuffr(playlist, playing, **kw); hass = types.SimpleNamespace(services=NobServices(dev))
-    asyncio.run(player.async_tune_via_sidebar(hass, "media_player.adb", channel, playlist, NOB))
+def nob_tune(channel, playlist, playing, recall=False, dev=None, **kw):
+    dev = dev or FakeNobuffr(playlist, playing, **kw); hass = types.SimpleNamespace(services=NobServices(dev))
+    asyncio.run(player.async_tune_via_sidebar(hass, "media_player.adb", channel, playlist, NOB, recall))
     return dev, hass
 player.SIDEBAR_SETTLE = player.SIDEBAR_STEP_WAIT = 0
 # parsing
@@ -658,18 +677,28 @@ for start in CH:
     for c in CH:
         dev, hass = nob_tune(c, PL, start)
         check(dev.playing is c and dev.view == "player", f"Nobuffr {start.name} -> {c.name}: {dev.playing}")
-# the usual route: 3 screen reads (sidebar, after the move, player) and one stream on the way
+# the usual route: 3 screen reads (sidebar, after the move, player); the guide's OK plays the
+# group's current/first channel on the way, then the typed place
 dev, hass = nob_tune(CH[8], PL, CH[2])
 reads = [c for c in hass.services.calls if c.startswith("echo")]
-check(len(reads) == 3 and dev.streams == 2, hass.services.calls)
+check(len(reads) == 3 and dev.digit_tunes == 1 and dev.playing is CH[8], hass.services.calls)
 dev, hass = nob_tune(CH[5], PL, CH[2])  # same group: no move
 check(len([c for c in hass.services.calls if c.startswith("echo")]) == 2, hass.services.calls)
 # starting from the guide or the sidebar instead of the player
 for view in ("guide", "sidebar"):
-    dev = FakeNobuffr(PL, CH[2]); dev.view = view; dev.row = dev.rows.index(CH[2].group)
+    dev = FakeNobuffr(PL, CH[2]); dev.open_guide(CH[2].group); dev.view = view; dev.row = dev.rows.index(CH[2].group)
     hass = types.SimpleNamespace(services=NobServices(dev))
     asyncio.run(player.async_tune_via_sidebar(hass, "media_player.adb", CH[8], PL, NOB))
     check(dev.playing is CH[8], f"from the {view}: {dev.playing}")
+# opened cold: the sidebar has focus but no row; RIGHT (into the guide), then the usual route
+dev = FakeNobuffr(PL, CH[2]); dev.view = "sidebar"; dev.row = None
+dev, hass = nob_tune(CH[8], PL, None, dev=dev)
+check(dev.playing is CH[8] and dev.view == "player", f"cold start: {dev.playing}")
+check("input keyevent 22" in hass.services.calls, hass.services.calls)
+# a fresh start opens on the group list: BACK does nothing, LEFT reaches the main menu
+dev = FakeNobuffr(PL, CH[2]); dev.view = "sidebar"
+dev, hass = nob_tune(CH[8], PL, None, dev=dev)
+check(dev.playing is CH[8] and dev.view == "player", f"fresh start: {dev.playing}")
 # groups hidden in the app: counted wrong at first, corrected from the screen
 dev, hass = nob_tune(CH[8], PL, CH[9], hidden=("24/7 | Relaxation",))
 check(dev.playing is CH[8], f"hidden group corrected: {dev.playing}")
@@ -680,9 +709,21 @@ try:
     nob_tune(CH[8], PL, CH[2], updating=99); check(False, "no error")
 except HAErr as err:
     check("updating its data" in str(err), str(err))
+# "last channel": one RIGHT, nothing else (no screen read, no other key)
+check(NOB.recall_tap_key == 22, "Nobuffr taps RIGHT")
+for view in ("player", "guide"):
+    dev = FakeNobuffr(PL, CH[2]); nob_tune(CH[8], PL, None, dev=dev)
+    if view == "guide": dev.open_guide(dev.current.group)
+    dev, hass = nob_tune(CH[2], PL, None, recall=True, dev=dev)
+    check(hass.services.calls == ["input keyevent 22"], f"{view}: {hass.services.calls}")
+# without recall, RIGHT is never pressed
+dev, hass = nob_tune(CH[2], PL, CH[8])
+check(not any(c.split()[-1:] == ["22"] for c in hass.services.calls), hass.services.calls)
 # async_play_on_player routes Nobuffr to it
 dev = FakeNobuffr(PL, CH[0]); hass = Hass(FakeIMPlayer(), app="com.nobuffr.app"); hass.services = NobServices(dev)
 asyncio.run(player.async_play_on_player(hass, "media_player.adb", CH[7], "auto", NOB, 0, PL))
 check(dev.playing is CH[7], "async_play_on_player: Nobuffr via the sidebar")
+asyncio.run(player.async_play_on_player(hass, "media_player.adb", CH[0], "auto", NOB, 0, PL, True))
+check(hass.services.calls[-1] == "input keyevent 22", f"async_play_on_player recall: {hass.services.calls[-2:]}")
 
 print(f"group tune: {ok} checks passed")

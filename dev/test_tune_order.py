@@ -300,6 +300,12 @@ async def last_channel():
     A.chans[0] = Channel(101, "Ch 101 HD", "u101"); A.data.channels = A.chans
     tv._store["media_player.adb"]["last"]["number"] = 101
     check(tv.last_channel[0].name == "Ch 101 HD", "found by number after a rename")
+    # The same name twice (Home: two "24/7: Game of Thrones"): the saved number picks the copy.
+    twin = Channel(909, "Ch 101 HD", "u909"); A.chans.append(twin); A.data.channels = A.chans
+    tv._store["media_player.adb"]["last"]["number"] = 909
+    check(tv.last_channel[0] is twin, f"duplicate name: the saved number's copy {tv.last_channel}")
+    tv._store["media_player.adb"]["last"]["number"] = 101
+    check(tv.last_channel[0].number == 101, "duplicate name: the other copy")
     tv._store["media_player.adb"]["last"] = {"playlist": "gone", "name": "x", "number": 1}
     check(tv.last_channel is None, "playlist removed: nothing")
 asyncio.run(last_channel())
