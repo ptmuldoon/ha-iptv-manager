@@ -35,7 +35,7 @@ from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.helpers.event import async_track_time_interval
 
 from .models import Channel, xtream_stream_id
-from .player import parse_session, player_platform, session_command
+from .player import front_guard, parse_session, player_platform, session_command
 
 if TYPE_CHECKING:
     from .coordinator import PlaylistCoordinator
@@ -149,8 +149,10 @@ class AppChannelWatcher:
         state = self.hass.states.get(self.tv.player)
         if state is None or state.state in ("off", "standby", "unavailable", "unknown"):
             return
-        if state.attributes.get("app_id") != self.tv.default_app:
+        if not self.tv.default_app:
             return
+        # Whether the app is in front is checked on the device, in the same ADB call
+        # (front_guard): the integration's app_id lags behind app changes.
         self._busy = True
         self.hass.async_create_background_task(self._async_check(), f"iptv_manager follow {self.tv.player}")
 
@@ -171,7 +173,7 @@ class AppChannelWatcher:
             response = await self.hass.services.async_call(
                 "androidtv",
                 "adb_command",
-                {"entity_id": self.tv.player, "command": tune_command(package)},
+                {"entity_id": self.tv.player, "command": front_guard(package, tune_command(package))},
                 blocking=True,
                 return_response=True,
             )
@@ -191,7 +193,7 @@ class AppChannelWatcher:
             response = await self.hass.services.async_call(
                 "androidtv",
                 "adb_command",
-                {"entity_id": self.tv.player, "command": session_command(package)},
+                {"entity_id": self.tv.player, "command": front_guard(package, session_command(package))},
                 blocking=True,
                 return_response=True,
             )

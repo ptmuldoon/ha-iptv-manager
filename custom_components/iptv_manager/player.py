@@ -533,12 +533,42 @@ def roku_app_source(hass: HomeAssistant, entity_id: str, app: str) -> str:
     raise ServiceValidationError(f"{app_display_name(app)} isn't installed on {name}")
 
 
+# The app in front, asked of the device: the Android TV integration's app_id can be out of
+# date for a minute or more after an app opens or closes.
+FOREGROUND_COMMAND = (
+    "dumpsys activity activities 2>/dev/null | grep -m1 -E 'topResumedActivity|mResumedActivity'"
+)
+_FOREGROUND_RE = re.compile(r"\bu\d+ ([\w.]+)/")
+
+
+def parse_foreground(output: str) -> str | None:
+    """The package of the resumed activity in FOREGROUND_COMMAND's output."""
+    match = _FOREGROUND_RE.search(output or "")
+    return match.group(1) if match else None
+
+
+def front_guard(package: str, command: str) -> str:
+    """Shell command running `command` only while `package` is the app in front."""
+    if not re.fullmatch(r"[\w.]+", package):
+        raise ValueError(f"Invalid Android package name: {package}")
+    return f"{FOREGROUND_COMMAND} | grep -qF ' {package}/' && {{ {command}; }}"
+
+
+async def async_foreground_app(hass: HomeAssistant, entity_id: str) -> str | None:
+    """The app in front on an Android TV (ADB) device, asked over ADB; None if unknown."""
+    return parse_foreground(await _adb_output(hass, entity_id, FOREGROUND_COMMAND, 10) or "")
+
+
 async def _ensure_app_open(
     hass: HomeAssistant, entity_id: str, platform: str, package: str, delay: float
 ) -> None:
     """Bring the IPTV app to the front (turning the device on if needed)."""
     state = hass.states.get(entity_id)
-    if state is not None and state.attributes.get("app_id") == package:
+    front = state.attributes.get("app_id") if state is not None else None
+    if platform == "androidtv" and (state is None or state.state != "off"):
+        if (seen := await async_foreground_app(hass, entity_id)) is not None:
+            front = seen
+    if front == package:
         return
     if not re.fullmatch(r"[\w.]+", package):
         raise ServiceValidationError(f"Invalid Android package name: {package}")

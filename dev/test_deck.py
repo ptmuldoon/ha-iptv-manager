@@ -50,14 +50,20 @@ CH = [ch(0, 2, "JP: Nippon TV", "Japan"), ch(1, 5, "JP: TV Asahi", "Japan"),
 PL = models.Playlist(CH, [])
 
 class Services:
-    def __init__(s): s.calls = []
+    """`front`: the app the device says is in front (None: no answer)."""
+    def __init__(s, front=None): s.calls = []; s.front = front
     async def async_call(s, domain, service, data, blocking=False, return_response=False):
-        s.calls.append((domain, service, data.get("command", data) if isinstance(data, dict) else data))
+        c = data.get("command", data) if isinstance(data, dict) else data
+        if isinstance(c, str) and c.startswith("dumpsys activity activities"):
+            s.queries = getattr(s, "queries", 0) + 1
+            if s.front is None: return None
+            return {"media_player.adb": {"adb_response": f"  topResumedActivity=ActivityRecord{{4a79c04 u0 {s.front}/.Main t4791}}"}}
+        s.calls.append((domain, service, c))
 class States:
     def __init__(s, platform_app): s.app = platform_app
     def get(s, eid): return types.SimpleNamespace(state="playing", attributes={"app_id": s.app}, name="TV")
 class Hass:
-    def __init__(s, app=DECK_PKG): s.services = Services(); s.states = States(app)
+    def __init__(s, app=DECK_PKG, front=None): s.services = Services(front); s.states = States(app)
 
 def play(channel, app=DECK, playlist=PL, platform="androidtv"):
     ENTRY.platform = platform
@@ -103,4 +109,23 @@ try:
 finally:
     player._LOGGER.warning = keep
 
+# Is the app open? Asked of the device (the integration's app_id lags behind app changes).
+check(player.parse_foreground("    topResumedActivity=ActivityRecord{4a79c04 u0 com.myiptvonline.implayer/.a t4791}") == "com.myiptvonline.implayer", "parse_foreground")
+check(player.parse_foreground("mResumedActivity: ActivityRecord{1 u0 com.tvlok.app/.ui.TvLauncherActivity t2}") == "com.tvlok.app", "older Android")
+check(player.parse_foreground("") is None and player.parse_foreground("Failed to write") is None, "no answer")
+g = player.front_guard("com.tvlok.app", "echo hi")
+check(g.startswith(player.FOREGROUND_COMMAND) and "grep -qF ' com.tvlok.app/' && { echo hi; }" in g, g)
+try:
+    player.front_guard("x; rm", "echo"); check(False, "unsafe package accepted")
+except ValueError:
+    check(True, "")
+def launches(app_id, front):
+    ENTRY.platform = "androidtv"
+    hass = Hass(app_id, front)
+    asyncio.run(player._ensure_app_open(hass, "media_player.adb", "androidtv", DECK_PKG, 0))
+    return any(c[:2] == ("media_player", "select_source") for c in hass.services.calls), getattr(hass.services, "queries", 0)
+check(launches(DECK_PKG, "com.android.tv.settings") == (True, 1), "app_id stale after the app closed: opened anyway")
+check(launches("com.android.tv.settings", DECK_PKG) == (False, 1), "app_id stale after it opened: not opened again")
+check(launches(DECK_PKG, DECK_PKG) == (False, 1), "open: left alone")
+check(launches(DECK_PKG, None) == (False, 1) and launches("other", None) == (True, 1), "no answer: the integration's app_id")
 print(f"deck: {ok} checks passed")
