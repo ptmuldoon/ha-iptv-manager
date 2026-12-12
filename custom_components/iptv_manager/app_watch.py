@@ -35,7 +35,7 @@ from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.helpers.event import async_track_time_interval
 
 from .models import Channel, xtream_stream_id
-from .player import player_platform
+from .player import parse_session, player_platform, session_command
 
 if TYPE_CHECKING:
     from .coordinator import PlaylistCoordinator
@@ -70,38 +70,6 @@ def can_follow(hass: HomeAssistant, player: str, package: str | None) -> bool:
         and (package in APP_TUNE_LOGS or package in APP_MEDIA_SESSIONS)
         and player_platform(hass, player) == "androidtv"
     )
-
-
-def session_command(package: str) -> str:
-    """Shell command: the app's media session lines (state, description), links removed."""
-    if not _PACKAGE_RE.match(package):
-        raise ValueError("unsafe package")
-    return (
-        f"dumpsys media_session | grep -A 30 'package={package}' "
-        "| grep -E 'state=PlaybackState|description=' | head -n 4"
-        " | sed -E 's#[a-zA-Z]+://[^ ,]*#<link>#g'"
-    )
-
-
-_STATE_RE = re.compile(r"state=PlaybackState \{state=(\w+)\((\d+)\)")
-_DESCRIPTION_RE = re.compile(r"description=(.*)$")
-
-
-def parse_session(output: str) -> tuple[str | None, bool]:
-    """(the session's title, playing) from session_command output. Android prints the
-    description as "<title>, <subtitle>, <description>"; the title is the channel name."""
-    title: str | None = None
-    playing = False
-    for line in output.splitlines():
-        if (state := _STATE_RE.search(line)) and state.group(2) == "3":  # STATE_PLAYING
-            playing = True
-        if title is None and (desc := _DESCRIPTION_RE.search(line)):
-            text = desc.group(1).strip()
-            parts = text.rsplit(", ", 2) if text.count(", ") >= 2 else [text]
-            name = parts[0].strip()
-            if name and name != "null":
-                title = name
-    return title, playing
 
 
 def tune_command(package: str) -> str:

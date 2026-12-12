@@ -162,6 +162,8 @@ class Services:
                 return {data["entity_id"]: {"adb_response": None}} if return_response else None
             out = []
             for part in c.split("; "):  # keys, pauses, marks, then maybe the screen dump
+                if part.startswith("input keyevent --duration "):
+                    continue  # a hold: RecallServices passed it to the device already
                 if part.startswith("input keyevent "):
                     keys = part.split()[2:]; s.dev.most = max(s.dev.most, len(keys))
                     for k in keys: s.dev.key(int(k))
@@ -307,6 +309,157 @@ check(hass.services.calls[-1][2] == "input keyevent KEYCODE_1 KEYCODE_0 KEYCODE_
 hass = Hass(FakeIMPlayer())  # no playlist given: the old number typing
 asyncio.run(player.async_play_on_player(hass, "media_player.adb", CH[4], "auto", IMPLAYER, 0))
 check(hass.services.calls[-1][2].startswith("input keyevent KEYCODE_1"), hass.services.calls)
+
+# --- "last channel" with iMPlayer's recent channels (hold RIGHT, full screen only)
+check(IMPLAYER.recall_key == 22, "iMPlayer recall key: RIGHT")
+check(discovery.KNOWN_APPS["ar.tvplayer.tv"].recall_key is None, "TiviMate has none")
+def box(rid, bounds):
+    return f'<node index="0" text="" resource-id="{IMP}:id/{rid}" class="android.widget.FrameLayout" package="{IMP}" focused="false" selected="false" bounds="{bounds}" /'
+check(player.screen_command(IMP).count("playerView") == 1, "dump keeps the player view")
+s = player.parse_screen("\n".join([node("groupName", "USA | Local NBC"), node("title", "WGRZ", selected=True), box("playerView", "[0,0][1920,1080]")]))
+check(s == player.AppScreen("guide", "USA | Local NBC", "WGRZ", True), s)
+s = player.parse_screen("\n".join([node("groupName", "USA | Local NBC"), box("playerView", "[10,10][610,370]")]))
+check(s.view == "guide" and not s.full_screen, s)
+check(player.parse_screen(node("groupName", "X")).full_screen is False, "no player view: not full screen")
+# the list as dumped on the device (2026-12-12)
+s = player.parse_screen("\n".join([node("titleTextView", "Last Viewed Channels"), node("channelRowLayout", focused=True),
+    node("name", "NY | Buffalo | NBC WGRZ", selected=True), node("channelRowLayout"), node("name", "US: ESPN")]))
+check(s == player.AppScreen("channels", "Last Viewed Channels", "NY | Buffalo | NBC WGRZ"), s)
+
+class RecallIMPlayer(FakeIMPlayer):
+    """Plays full screen (or with the guide showing). Holding RIGHT full screen the way a
+    remote does switches to the previous channel; ADB's `input keyevent --duration` hold opens
+    "Last Viewed Channels" instead: the previous channel (highlighted), the one playing, then
+    older ones, 7 rows on screen; UP/DOWN move, OK plays, BACK closes (iMPlayer, 2026-12-12)."""
+    def __init__(s, full=True, history=(), **kw):
+        super().__init__(**kw); s.full = full; s.history = list(history); s.holds = []; s.ri = 0
+    def recent(s):
+        return ([s.history[0], s.playing] + s.history[1:])[:7]
+    def _played(s, before):
+        if s.playing is not before:
+            s.history = [before] + [x for x in s.history if x is not before and x is not s.playing]
+    def key(s, k):
+        if s.view == "recent":
+            s.keys.append(k); rows = s.recent()
+            if k == 20: s.ri = min(s.ri + 1, len(rows) - 1)
+            elif k == 19: s.ri = max(s.ri - 1, 0)
+            elif k == 23: before = s.playing; s.playing = rows[s.ri]; s.list_group = s.playing.group; s.view = "guide"; s._played(before)
+            elif k == 4: s.view = "guide"
+            return
+        before = s.playing; super().key(k); s._played(before)
+    def commit(s):
+        before = s.playing; super().commit(); s._played(before)
+    def hold(s, k, remote):
+        s.holds.append((k, remote))
+        if k == 22 and s.view == "guide" and s.full and s.history:
+            if remote:
+                before = s.playing; s.playing = s.history[0]; s.list_group = s.playing.group; s._played(before)
+            else:
+                s.view = "recent"; s.ri = 0
+    def screen(s):
+        if s.view == "recent":
+            s.reads += 1; lines = [node("titleTextView", "Last Viewed Channels")]
+            for i, x in enumerate(s.recent()):
+                if i == s.ri: lines.append(node("channelRowLayout", focused=True))
+                lines.append(node("name", x.name, selected=i == s.ri))
+            return "\n".join(lines)
+        out = super().screen()
+        if s.view == "guide":
+            out += "\n" + box("playerView", "[0,0][1920,1080]" if s.full else "[10,10][610,370]")
+        return out
+class RecallServices(Services):
+    """`uinput`: whether the box has Android's uinput tool."""
+    def __init__(s, dev, uinput=True): super().__init__(dev); s.uinput = uinput
+    async def async_call(s, domain, service, data, blocking=False, return_response=False):
+        c = data.get("command", "") if isinstance(data, dict) else ""
+        if "uinput -" in c:
+            s.calls.append((domain, service, c))
+            if not s.uinput: return {data["entity_id"]: {"adb_response": ""}}
+            s.dev.hold(22 if '"data":[106]' in c else 0, True)
+            return {data["entity_id"]: {"adb_response": player.HELD_MARK}}
+        if c.startswith("input keyevent --duration "):
+            s.calls.append((domain, service, c)); first, _, rest = c.partition("; ")
+            s.dev.hold(int(first.split()[-1]), False)
+            if "uiautomator" not in rest: return None
+            s.calls.pop()  # counted once, by the call below
+            return await super().async_call(domain, service, {**data, "command": c}, blocking, return_response)
+        if c.startswith("dumpsys media_session"):
+            s.calls.append((domain, service, c))
+            out = f"state=PlaybackState {{state=PLAYING(3), position=0}}\n metadata: size=2, description={s.dev.playing.name}, null, null"
+            return {data["entity_id"]: {"adb_response": out}}
+        return await super().async_call(domain, service, data, blocking, return_response)
+player.RECALL_POLL = 0; player.RECALL_WAIT = 0
+def recall_tune(dev, channel, recall=True, uinput=True):
+    hass = Hass(dev); hass.services = RecallServices(dev, uinput)
+    asyncio.run(player.async_tune_in_group(hass, "media_player.adb", channel, PL, IMPLAYER, recall))
+    return hass
+REMOTE, ADB = (22, True), (22, False)
+# the hold command: a virtual keyboard holding KEY_RIGHT (106), then removed
+hc = player.hold_command(22)
+check("| uinput - >/dev/null 2>&1 && echo IPTVM_HELD" in hc and '"data":[106]' in hc and '"events":[1,106,1,0,0,0]' in hc and '"events":[1,106,0,0,0,0]' in hc, hc)
+check(f'"duration":{player.RECALL_HOLD_MS}' in hc and player.RECALL_HOLD_MS >= 1000, "held over a second")
+check(player.session_command(IMP).startswith("dumpsys media_session | grep -A 30 'package=" + IMP), "session_command in player")
+# the recent list as parsed: its rows in order (rows don't affect equality)
+s = player.parse_screen("\n".join([node("titleTextView", "Last Viewed Channels"), node("channelRowLayout", focused=True),
+    node("name", "A", selected=True), node("name", "B"), node("name", "C")]))
+check(s.rows == ("A", "B", "C") and s == player.AppScreen("channels", "Last Viewed Channels", "A"), s)
+
+# "last channel": full screen, previous = the one asked for: held like a remote, done
+dev = RecallIMPlayer(group="USA | News", playing=8, history=[CH[4], CH[9]])
+hass = recall_tune(dev, CH[4])
+check(dev.playing is CH[4] and dev.holds == [REMOTE] and dev.keys == [] and dev.view == "guide", (dev.playing, dev.holds, dev.keys))
+check(any("dumpsys media_session" in c[2] for c in hass.services.calls), "checked in the media session")
+recall_tune(dev, CH[8])
+check(dev.playing is CH[8] and dev.holds == [REMOTE, REMOTE] and dev.keys == [], (dev.playing, dev.keys))
+# its previous channel is another one: it switches there; the one asked for is in the recent list
+dev = RecallIMPlayer(group="USA | News", playing=8, history=[CH[9], CH[4]])
+recall_tune(dev, CH[4])
+check(dev.playing is CH[4] and dev.holds == [REMOTE, ADB] and 21 not in dev.keys and dev.keys[-1] == 23, (dev.playing, dev.holds, dev.keys))
+# no uinput tool: ADB's hold opens the recent list; the right one highlighted: OK
+dev = RecallIMPlayer(group="USA | News", playing=8, history=[CH[4], CH[9]])
+recall_tune(dev, CH[4], uinput=False)
+check(dev.playing is CH[4] and dev.holds == [ADB] and dev.keys == [23], (dev.playing, dev.holds, dev.keys))
+# no history yet: nothing opens, the usual route
+dev = RecallIMPlayer(group="USA | News", playing=8)
+recall_tune(dev, CH[4])
+check(dev.playing is CH[4] and dev.holds == [REMOTE, ADB] and dev.keys[0] == 21, (dev.holds, dev.keys))
+
+# any tune: a channel in the recent list is picked there (no category scrolling)
+dev = RecallIMPlayer(group="USA | News", playing=8, history=[CH[9], CH[0], CH[4]])
+hass = recall_tune(dev, CH[4], recall=False)
+check(dev.playing is CH[4] and dev.holds == [ADB] and dev.keys == [20, 20, 20, 23], (dev.playing, dev.holds, dev.keys))
+sc = [c[2] for c in hass.services.calls]
+check(any(c.startswith(f"input keyevent --duration {player.RECALL_HOLD_MS} 22; sleep {player.RECALL_SETTLE}; ") and "uiautomator dump" in c for c in sc), sc)
+check("input keyevent 20 20 20; sleep 0.5; input keyevent 23; sleep 0" in sc, sc)
+check(sum("uiautomator" in c for c in sc) == 2 and len(sc) == 3 and not any("media_session" in c for c in sc), f"three ADB calls: read, hold + read, keys {sc}")
+# its previous channel: no moves
+dev = RecallIMPlayer(group="USA | News", playing=8, history=[CH[9], CH[4]])
+recall_tune(dev, CH[9], recall=False)
+check(dev.playing is CH[9] and dev.keys == [23], dev.keys)
+# not in the recent list: BACK closes it, then the categories
+dev = RecallIMPlayer(group="USA | News", playing=8, history=[CH[9], CH[0]])
+recall_tune(dev, CH[4], recall=False)
+check(dev.playing is CH[4] and dev.holds == [ADB] and dev.keys[0] == 4 and dev.keys[1] == 21 and dev.keys[-1] == 23, (dev.playing, dev.keys))
+# a name the playlist repeats ("US: ESPN" twice): never from the list
+dev = RecallIMPlayer(group="USA | News", playing=8, history=[CH[7], CH[5]])
+recall_tune(dev, CH[5], recall=False)
+check(dev.playing is CH[5] and dev.holds == [], (dev.holds, dev.keys))
+# the category on screen: the number, no list
+dev = RecallIMPlayer(group="USA | Sports", playing=2, history=[CH[4]])
+recall_tune(dev, CH[4], recall=False)
+check(dev.playing is CH[4] and dev.holds == [] and dev.keys == [10], (dev.holds, dev.keys))
+# the guide is showing (not full screen): no hold, the usual route
+dev = RecallIMPlayer(full=False, group="USA | News", playing=8, history=[CH[4]])
+recall_tune(dev, CH[4])
+check(dev.playing is CH[4] and dev.holds == [] and dev.keys[-1] == 23 and dev.keys[0] == 21, (dev.holds, dev.keys))
+# in a list (not the Live TV screen): no hold
+dev = RecallIMPlayer(view="groups", history=[CH[4]]); dev.cat_i = 1
+recall_tune(dev, CH[4])
+check(dev.playing is CH[4] and dev.holds == [], dev.holds)
+# async_play_on_player passes recall on
+dev = RecallIMPlayer(group="USA | News", playing=8, history=[CH[4]]); hass = Hass(dev); hass.services = RecallServices(dev)
+asyncio.run(player.async_play_on_player(hass, "media_player.adb", CH[4], "auto", IMPLAYER, 0, PL, recall=True))
+check(dev.playing is CH[4] and dev.holds == [REMOTE] and dev.keys == [], "async_play_on_player recall")
 
 # --- TiviMate: per-group numbers, screen unreadable: the group list is walked by counting
 TIVI = discovery.KNOWN_APPS["ar.tvplayer.tv"]
