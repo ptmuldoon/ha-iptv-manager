@@ -1170,6 +1170,7 @@ SIDEBAR_DUMP_TIMEOUT = 7  # seconds; uiautomator waits for an idle screen (never
 SIDEBAR_OK_TRIES = 3
 SIDEBAR_STEP_WAIT = 1.5  # seconds after each BACK / LEFT / OK (a new screen or a stream)
 SIDEBAR_MAX_STEPS = 8
+SIDEBAR_CALL_TIMEOUT = 25  # seconds for one ADB call: up to 3 keys and pauses, then a dump
 
 
 @dataclass(slots=True, frozen=True)
@@ -1258,14 +1259,12 @@ async def async_tune_via_sidebar(
     target = channel.group
     dump = ui_command()
 
-    async def press(keys: list[int]) -> AppScreen:
-        """Press the keys (none: just look), then read the screen."""
-        for call in key_calls([keys]) if keys else []:
-            await _adb(hass, entity_id, "input keyevent " + " ".join(str(k) for g in call for k in g))
-        if keys:
-            await asyncio.sleep(SIDEBAR_SETTLE)
+    async def read(before: str) -> AppScreen:
+        """Run `before` (keys and pauses) and read the screen, in one ADB call: each call
+        costs 1-3 s on top of what it runs (the integration refreshes the TV's entity)."""
         for attempt in range(READ_TRIES):
-            output = await _adb_output(hass, entity_id, dump, 15)
+            output = await _adb_output(hass, entity_id, before + dump, SIDEBAR_CALL_TIMEOUT)
+            before = ""  # the keys may have been pressed: read again without them
             if output is not None and SCREEN_MARK in output:
                 screen = sidebar_screen(parse_ui(output), groups)
                 _LOGGER.debug("%s screen: %s", name, screen)
@@ -1275,6 +1274,14 @@ async def async_tune_via_sidebar(
             await asyncio.sleep(READ_RETRY_WAIT)
         raise HomeAssistantError(f"Couldn't read {name}'s screen (it may be updating its data)")
 
+    async def press(keys: list[int]) -> AppScreen:
+        """Press the keys at once (none: just look), then read the screen."""
+        if len(keys) > KEYS_WITH_DUMP:
+            for call in key_calls([keys]):
+                await _adb(hass, entity_id, "input keyevent " + " ".join(str(k) for g in call for k in g))
+            return await read(f"sleep {SIDEBAR_SETTLE}; ")
+        return await read(key_script([keys], SIDEBAR_SETTLE))
+
     def lost(screen: AppScreen, step: str) -> HomeAssistantError:
         return HomeAssistantError(
             f"{name} wasn't where expected {step} (it showed its {screen.view} screen"
@@ -1283,11 +1290,8 @@ async def async_tune_via_sidebar(
         )
 
     async def keys_then_read(*steps: int) -> AppScreen:
-        """Press keys one ADB call each, with a pause after each, then read the screen."""
-        for key in steps:
-            await _adb(hass, entity_id, f"input keyevent {key}")
-            await asyncio.sleep(SIDEBAR_STEP_WAIT)
-        return await press([])
+        """Press keys one at a time, with a pause after each, then read the screen."""
+        return await read("".join(f"input keyevent {key}; sleep {SIDEBAR_STEP_WAIT}; " for key in steps))
 
     # Usually: from the player, BACK + LEFT and one read show the sidebar; a move and a read
     # reach the group; OK (its guide), OK (a channel plays), OK (full screen) and a read
