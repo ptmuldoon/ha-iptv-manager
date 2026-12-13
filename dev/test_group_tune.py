@@ -643,7 +643,7 @@ class FakeNobuffr:
             return "\n".join([ui(desc="sidebar"), ui(s.rows[1])] + [ui(focused=True), ui("Settings")])
         if s.view == "player":
             return "\n".join([ui(desc="player", focused=True), ui(desc="Video player"), ui(desc="app-usable")])
-        guide = [ui("Home"), ui(s.guide_group), ui(desc="tvGuide", focused=s.view == "guide")]
+        guide = [ui("My IPTV"), ui(s.guide_group), ui(desc="tvGuide", focused=s.view == "guide")]
         guide += [ui(desc=f"{c.name}, channel {i + 1:03d}") for i, c in enumerate(s.by[s.guide_group][:7])]
         if s.view == "guide":
             return "\n".join(guide)

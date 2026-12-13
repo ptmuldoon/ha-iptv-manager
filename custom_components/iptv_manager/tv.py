@@ -315,7 +315,7 @@ class TV:
         if pool is None or pool.data is None:
             return None
         name, number = last.get("name") or "", last.get("number")
-        # The saved number first: a playlist can have the same name twice (Home has two
+        # The saved number first: a playlist can have the same name twice (two
         # "24/7: Game of Thrones", in different groups).
         channel = next((ch for ch in pool.data.channels if ch.number == number and ch.name == name), None)
         if channel is None:

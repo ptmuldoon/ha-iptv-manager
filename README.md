@@ -24,7 +24,7 @@ A custom integration that loads an IPTV channel list from an **M3U URL** or an *
 > | Apple TV | Apple TV | Not tested |
 > | Kodi, Chromecast, VLC, DLNA | their own integrations | Not tested |
 
-> **Before you start: set up the same playlist in your IPTV app.** On Android TV, Google TV, Fire TV and NVIDIA Shield devices, IPTV Manager doesn't play the channels itself. It opens your IPTV app (TiviMate, TvLok, and so on) and types the channel number, as you would with the remote. So the IPTV app on each of those devices must already have **the same playlist or Xtream login** that you add to IPTV Manager, with its channel numbering set to follow the playlist (in TiviMate: *Settings → Playlists → Channel numbering → From playlist*). If the app uses a different provider, a different playlist or its own numbering, the numbers won't match and the wrong channel opens.
+> **Before you start: set up the same playlist in your IPTV app.** On Android TV, Google TV, Fire TV and NVIDIA Shield devices, IPTV Manager doesn't play the channels itself. It opens your IPTV app and changes the channel as you would with the remote: it types the channel number in apps that accept the playlist's numbers (TvLok), and in apps that number channels 1, 2, 3 ... inside each group (TiviMate, iMPlayer, Nobuffr) it opens the channel's group and picks the channel by its place there (see [Known apps](#known-apps)). So the IPTV app on each of those devices must already have **the same playlist or Xtream login** that you add to IPTV Manager, with the same channel list: the playlist's numbering for apps tuned by number, and the same groups in the same order for the others (don't hide or move groups in the app). If the app uses a different provider, a different playlist or its own numbering, the wrong channel opens. [Playlist links](#playlist-links-for-your-iptv-apps) give the app exactly IPTV Manager's copy.
 >
 > Roku, Apple TV, Kodi, Chromecast and similar players don't need an IPTV app: they play the stream directly from the playlist you add here. The same goes for Android devices set to open channels in a video player such as VLC or MX Player (the `android_intent` method).
 
@@ -68,7 +68,7 @@ The plugin picks the method from the media player's integration. You can overrid
 | Method | Used for (auto) | What happens |
 |---|---|---|
 | `stream` | Kodi, Chromecast, VLC, DLNA, Roku, Apple TV, browser players, anything else | `media_player.play_media` with the stream URL. Cast/DLNA get the proper MIME type. Roku opens it in its built-in player, Apple TV over AirPlay (see *Roku* and *Apple TV* below). |
-| `channel_number` | Android TV players when the default app is an IPTV app (TiviMate, etc.). Also Android TV Remote with no app set. | Opens the app if needed, then types the channel number, like using a remote's number pad. On ADB devices it sends `KEYCODE_x` key events. |
+| `channel_number` | Android TV players when the default app is an IPTV app (TvLok, TiviMate, etc.). Also Android TV Remote with no app set. | Opens the app if needed, then types the channel number, like using a remote's number pad. On ADB devices it sends `KEYCODE_x` key events. Apps that number channels inside each group (TiviMate, iMPlayer, Nobuffr) are tuned through their group list instead, and IPTV Deck by name (see [Known apps](#known-apps)). |
 | `android_intent` | Android TV players when the default app is a video player (VLC, MX Player). Also ADB with no app set. | `am start -a VIEW -d <url>` opens the stream, targeted at the default app on ADB devices. Android TV Remote can't target an app, so Android chooses which app opens it. |
 
 > **Roku:** channels play in Roku's built-in player (*Play on Roku*), which opens HLS (`.m3u8`), MP4 and MKV links but not MPEG-TS (`.ts`). For Xtream playlists the plugin asks the server for the HLS version of each channel automatically, on Roku players only. An M3U playlist needs `.m3u8` links. Roku can't type channel numbers, so tune by name (dropdowns, search, `play_channel`) or with channel up/down, which step through the playlist.
@@ -277,7 +277,7 @@ Get the links with the **Get playlist links** action (Developer tools → Action
 
 ```yaml
 playlists:
-  - playlist: Home
+  - playlist: My IPTV
     m3u: http://192.168.1.10:8123/api/iptv_manager/share/<secret>/playlist.m3u
     guide: http://192.168.1.10:8123/api/iptv_manager/share/<secret>/guide.xml
     guide_available: true
@@ -359,7 +359,7 @@ A TV changes channel one request at a time: one sent while another is still typi
 iMPlayer numbers channels inside the category it shows: the first channel of every category is 1. A typed number only reaches channels in the category on screen. So with iMPlayer, IPTV Manager tunes the way you would with the remote, using Android TV (ADB):
 
 - **Same category as the channel playing:** it types the channel's place in that category, then checks that the right channel plays.
-- **A channel watched recently:** when iMPlayer is playing full screen, IPTV Manager opens iMPlayer's *Last Viewed Channels* list (a long press of RIGHT), finds the channel among the rows on screen, moves to it and presses OK. About 12 to 14 seconds on an onn 4K Pro, against about 28 for a nearby category. Not used for a name the playlist has more than once (Home has two *US: ESPN*), since the list shows names only. When the channel isn't in the list, Back closes it and the categories are used.
+- **A channel watched recently:** when iMPlayer is playing full screen, IPTV Manager opens iMPlayer's *Last Viewed Channels* list (a long press of RIGHT), finds the channel among the rows on screen, moves to it and presses OK. About 12 to 14 seconds on an onn 4K Pro, against about 28 for a nearby category. Not used for a name the playlist has more than once (for example two channels named *US: ESPN*), since the list shows names only. When the channel isn't in the list, Back closes it and the categories are used.
 - **Another category:** it opens the category list (left), moves to the channel's category, opens it (right), moves to the channel and presses OK.
 - **Last channel** ("last channel" or "go back" by voice, `IPTVLastChannel`): when iMPlayer is playing full screen, IPTV Manager holds RIGHT for 1.5 seconds the way a remote does, iMPlayer's own "previous channel", and checks iMPlayer's media session for the channel's name. To hold a key like a remote, it uses Android's `uinput` tool to add a virtual keyboard for a few seconds; ADB's own long press makes iMPlayer open its *Last Viewed Channels* list instead, which IPTV Manager uses on boxes without `uinput` (see above). iMPlayer keeps its own history, which can differ from IPTV Manager's (a channel changed in another app, for example); then IPTV Manager goes through the categories as above. With iMPlayer's guide showing, holding RIGHT does nothing, so the categories are used straight away.
 
