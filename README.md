@@ -558,7 +558,20 @@ big_button:            # default: open your default IPTV app
 - **Other players**: volume, mute, play/pause and power use standard media player actions. Channel up/down steps through the playlist.
 - **Volume device set on the TV**: volume up, volume down and mute go to that media player instead (`media_player.volume_up` / `volume_down` / `volume_mute`), from the card and from `iptv_manager.send_key`.
 
-**Custom app buttons:**
+**Custom app buttons.** In the card editor, open **App button 1** to **4**: each replaces one of the style's app buttons with *The style's own*, a preset (the TV's IPTV app, YouTube, Netflix, Prime Video, Disney+, Paramount+, Plex, Emby, Jellyfin, Kodi, VLC, MX Player), *Other app* (type its package) or *No button*. Each can have its own button text, or an icon instead of text. Presets are text pills in the app's colour (brand logos aren't reproduced). With the Fire TV style, YouTube and Prime Video use their Fire TV packages. The Emby, Jellyfin and Kodi packages and the Fire TV ones haven't been checked on a device yet.
+
+In YAML, an `apps:` list replaces all of the style's buttons (the editor's slots are then not used); an entry can name a preset and change any part of it:
+```yaml
+apps:
+  - preset: plex
+  - preset: jellyfin
+    name: Movies             # button text
+  - preset: kodi
+    icon: mdi:kodi           # an icon instead of the text
+  - name: IPTV               # no app → opens the playlist's default IPTV app
+```
+
+Or spell each button out:
 ```yaml
 type: custom:iptv-remote-card
 entity: media_player.living_room_onn_4k
@@ -569,7 +582,7 @@ apps:
     app: com.example.tivideck   # copy the app_id from Developer tools → States
   - name: YouTube
     app: com.google.android.youtube.tv
-    icon: mdi:youtube        # optional; shown by the classic style
+    icon: mdi:youtube        # optional; shown instead of the text
   - name: IPTV               # no app → opens the playlist's default IPTV app
 ```
 
