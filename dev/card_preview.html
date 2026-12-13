@@ -93,7 +93,7 @@
   for (const [style, label] of STYLES) {
     const card = document.createElement("iptv-remote-card");
     card.setConfig(gallery
-      ? { entity: `media_player.tv_${style}`, style, show_now_playing: false, show_numpad: false, show_dropdowns: false, show_search: false, show_playlist_picker: false }
+      ? { entity: `media_player.tv_${style}`, style, show_now_playing: false, show_numpad: false, show_dropdowns: false, show_search: false, show_playlist_picker: false, show_app_picker: false, show_favorites: false }
       : { entity: `media_player.tv_${style}`, style, name: label });
     card.hass = hass;
     if (gallery) {
