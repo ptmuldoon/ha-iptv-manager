@@ -251,7 +251,16 @@ async def async_play_on_player(
             if app is not None:
                 if not re.fullmatch(r"[\w.]+", app.package):
                     raise ServiceValidationError(f"Invalid Android package name: {app.package}")
-                cmd += f" -p {app.package}"
+                if app.player_activity is not None:
+                    if not re.fullmatch(r"\.?[\w.]+", app.player_activity):
+                        raise ServiceValidationError(f"Invalid activity name: {app.player_activity}")
+                    cmd += f" -n {app.package}/{app.player_activity}"
+                else:
+                    cmd += f" -p {app.package}"
+                if app.intent_extras:
+                    if not re.fullmatch(r"(--e[iszb] [\w.]+ [\w.]+ ?)+", app.intent_extras):
+                        raise ServiceValidationError(f"Invalid intent extras: {app.intent_extras}")
+                    cmd += f" {app.intent_extras}"
             await _adb(hass, entity_id, cmd)
         elif platform == "androidtv_remote":
             # Launches the URL as a deep link; Android picks its default video app

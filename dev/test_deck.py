@@ -115,6 +115,20 @@ check(player.parse_foreground("mResumedActivity: ActivityRecord{1 u0 com.tvlok.a
 check(player.parse_foreground("") is None and player.parse_foreground("Failed to write") is None, "no answer")
 g = player.front_guard("com.tvlok.app", "echo hi")
 check(g.startswith(player.FOREGROUND_COMMAND) and "grep -qF ' com.tvlok.app/' && { echo hi; }" in g, g)
+# VLC: the link goes straight to its video player (its StartActivity drops a link already queued)
+VLC = discovery.KNOWN_APPS["org.videolan.vlc"]
+ENTRY.platform = "androidtv"
+hass = Hass("org.videolan.vlc")
+asyncio.run(player.async_play_on_player(hass, "media_player.adb", CH[0], "auto", VLC, 0, PL))
+cmds = [c[2] for c in hass.services.calls if isinstance(c[2], str)]
+check(len(cmds) == 1 and cmds[0].endswith(" -n org.videolan.vlc/.gui.video.VideoPlayerActivity") and " -p " not in cmds[0], cmds)
+MX = discovery.KNOWN_APPS["com.mxtech.videoplayer.ad"]
+hass = Hass(MX.package)
+asyncio.run(player.async_play_on_player(hass, "media_player.adb", CH[0], "auto", MX, 0, PL))
+cmds = [c[2] for c in hass.services.calls if isinstance(c[2], str)]
+check(cmds[-1].endswith(" -p com.mxtech.videoplayer.ad --ei position 0"), f"MX Player: by package, from the start (no resume question) {cmds}")
+check(discovery.KNOWN_APPS["com.mxtech.videoplayer.pro"].intent_extras == "--ei position 0", "MX Player Pro too")
+check(not VLC.intent_extras, "VLC: no extras")
 try:
     player.front_guard("x; rm", "echo"); check(False, "unsafe package accepted")
 except ValueError:

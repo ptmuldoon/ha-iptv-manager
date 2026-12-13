@@ -318,8 +318,8 @@ Apps tuned by playlist number (TvLok) need the same playlist numbers as IPTV Man
 | Sparkle TV | `se.hedekonsult.sparkle` | channel number |
 | IPTV Smarters Pro | `com.nst.iptvsmarterstvbox` | channel number |
 | Perfect Player | `com.niklabs.pp` | channel number |
-| VLC | `org.videolan.vlc` | stream link |
-| MX Player / Pro | `com.mxtech.videoplayer.ad` / `.pro` | stream link |
+| VLC | `org.videolan.vlc` | stream link (sent to its video player) |
+| MX Player / Pro | `com.mxtech.videoplayer.ad` / `.pro` | stream link (played from the start) |
 | Just Player | `com.brouken.player` | stream link |
 | Kodi (Android) | `org.xbmc.kodi` | stream link |
 
