@@ -76,6 +76,14 @@ class IPTVApp:
     # A key that, pressed once while the app plays full screen, returns to its previous
     # channel (TiviMate: RIGHT). Used for "last channel"; not checked (the user's choice).
     recall_tap_key: int | None = None
+    # METHOD_ANDROID_INTENT: the activity the stream link is sent to (instead of letting the
+    # app pick). VLC's StartActivity silently ignores a link already in its play queue
+    # (seen 2026-12-13: WGRZ after ESPN); its video player takes it every time.
+    player_activity: str | None = None
+    # METHOD_ANDROID_INTENT: extras added to the stream link, as `am start` arguments.
+    # MX Player asks "resume from where you stopped?" for a link it played before and waits;
+    # a start position skips the question (seen 2026-12-13).
+    intent_extras: str = ""
 
 
 KNOWN_APPS: dict[str, IPTVApp] = {
@@ -90,9 +98,9 @@ KNOWN_APPS: dict[str, IPTVApp] = {
         IPTVApp("se.hedekonsult.sparkle", "Sparkle TV", METHOD_CHANNEL_NUMBER),
         IPTVApp("com.nst.iptvsmarterstvbox", "IPTV Smarters Pro", METHOD_CHANNEL_NUMBER),
         IPTVApp("com.niklabs.pp", "Perfect Player", METHOD_CHANNEL_NUMBER),
-        IPTVApp("org.videolan.vlc", "VLC", METHOD_ANDROID_INTENT),
-        IPTVApp("com.mxtech.videoplayer.ad", "MX Player", METHOD_ANDROID_INTENT),
-        IPTVApp("com.mxtech.videoplayer.pro", "MX Player Pro", METHOD_ANDROID_INTENT),
+        IPTVApp("org.videolan.vlc", "VLC", METHOD_ANDROID_INTENT, player_activity=".gui.video.VideoPlayerActivity"),
+        IPTVApp("com.mxtech.videoplayer.ad", "MX Player", METHOD_ANDROID_INTENT, intent_extras="--ei position 0"),
+        IPTVApp("com.mxtech.videoplayer.pro", "MX Player Pro", METHOD_ANDROID_INTENT, intent_extras="--ei position 0"),
         IPTVApp("com.brouken.player", "Just Player", METHOD_ANDROID_INTENT),
         IPTVApp("org.xbmc.kodi", "Kodi (Android)", METHOD_ANDROID_INTENT),
     )
