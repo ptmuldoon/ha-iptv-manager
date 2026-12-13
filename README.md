@@ -513,7 +513,7 @@ transparent: false    # true: no card background or shadow (for a card inside a 
 
 | Style | Buttons |
 |---|---|
-| `onn` (onn 4K / Google TV) | Power, input, assistant, settings, D-pad, back/home/guide, VOL and CH rockers, mute, app buttons |
+| `onn` (onn 4K / Google TV) | White body with a black D-pad, in the style of the onn HD remote: power, input, assistant, settings, D-pad, back/home/guide, VOL and CH rockers, mute, black app buttons |
 | `onn_pro` (onn 4K Pro) | Matched to the real remote: slate-blue body, power and star, profile / white mic key / settings, a white D-pad ring, back / white Home key / TV (guide), the blue *Free TV* pill (opens the IPTV app), +/− and channel rockers with a small mute key between, and white YouTube / Netflix / Disney+ / Paramount+ pills. The profile key sends `PROFILE_SWITCH` (Google TV profiles). |
 | `firetv` (Fire TV Stick) | Voice, power, D-pad, back/home/menu, rewind/play/fast-forward, VOL and CH rockers, mute, guide, settings, app buttons |
 | `streamer` (Google TV Streamer) | Light "porcelain" remote: D-pad, back/home, assistant, mute, VOL and CH rockers, favorite (star), app buttons, input, power |
