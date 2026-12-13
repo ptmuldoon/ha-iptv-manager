@@ -51,6 +51,8 @@ const BUTTONS = {
  * package on Fire TV, used with the firetv style. Checked on an onn 4K Pro
  * (2026-12-13): YouTube, Netflix, Prime Video, Disney+, Paramount+, Plex, VLC, MX
  * Player. Emby, Jellyfin, Kodi and the Fire TV packages are not checked on a device.
+ * icon: shown instead of the name (HA's icon set has Plex, Emby and Kodi, not Jellyfin);
+ * button text set for the slot (or `name:` in YAML) shows the text instead.
  */
 const APP_PRESETS = {
   iptv: { label: "IPTV app (the TV's)", name: "IPTV" },
@@ -59,10 +61,10 @@ const APP_PRESETS = {
   prime: { name: "Prime Video", app: "com.amazon.amazonvideo.livingroom", fire_app: "com.amazon.avod", color: "#00a8e1" },
   disney: { name: "Disney+", app: "com.disney.disneyplus", color: "#1f4fbf" },
   paramount: { name: "Paramount+", app: "com.cbs.ott", color: "#0064ff" },
-  plex: { name: "Plex", app: "com.plexapp.android", color: "#e5a00d" },
-  emby: { name: "Emby", app: "tv.emby.embyatv", color: "#52b54b" },
+  plex: { name: "Plex", app: "com.plexapp.android", color: "#e5a00d", icon: "mdi:plex" },
+  emby: { name: "Emby", app: "tv.emby.embyatv", color: "#52b54b", icon: "mdi:emby" },
   jellyfin: { name: "Jellyfin", app: "org.jellyfin.androidtv", color: "#aa5cc3" },
-  kodi: { name: "Kodi", app: "org.xbmc.kodi", color: "#17b2e7" },
+  kodi: { name: "Kodi", app: "org.xbmc.kodi", color: "#17b2e7", icon: "mdi:kodi" },
   vlc: { name: "VLC", app: "org.videolan.vlc", color: "#ff8800" },
   mx: { name: "MX Player", app: "com.mxtech.videoplayer.ad", color: "#1e88e5" },
 };
@@ -76,6 +78,7 @@ function presetApp(key, skinName) {
   const app = skinName === "firetv" && p.fire_app ? p.fire_app : p.app;
   if (app) a.app = app;
   if (p.color) a.color = p.color;
+  if (p.icon) a.icon = p.icon;
   return a;
 }
 
@@ -1260,7 +1263,9 @@ class IPTVRemoteCard extends HTMLElement {
       return c.apps.map((a) => {
         if (!a || !a.preset) return a;
         const { preset, ...own } = a;
-        return { ...(presetApp(preset, skinName) || {}), ...own };
+        const base = presetApp(preset, skinName) || {};
+        if (own.name && !own.icon) delete base.icon; // own text replaces the preset's icon
+        return { ...base, ...own };
       }).filter((a) => a && (a.name || a.app));
     }
     const base = skin.apps || [];
@@ -1274,7 +1279,7 @@ class IPTVRemoteCard extends HTMLElement {
       else if (choice === "custom") a = c[`app_${n}_app`] ? { name: c[`app_${n}_app`], app: String(c[`app_${n}_app`]).trim() } : null;
       else a = presetApp(choice, skinName);
       if (!a) continue;
-      if (i < APP_SLOTS && c[`app_${n}_name`]) a.name = c[`app_${n}_name`];
+      if (i < APP_SLOTS && c[`app_${n}_name`]) { a.name = c[`app_${n}_name`]; delete a.icon; }
       if (i < APP_SLOTS && c[`app_${n}_icon`]) a.icon = c[`app_${n}_icon`];
       out.push(a);
     }
