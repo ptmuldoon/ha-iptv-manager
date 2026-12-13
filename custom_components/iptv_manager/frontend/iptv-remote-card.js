@@ -45,6 +45,40 @@ const BUTTONS = {
   CHANNEL_DOWN: { icon: "mdi:chevron-double-down", label: "Channel / page down", repeat: true },
 };
 
+/* ------------------------------------------------------------ app presets
+ * For the app buttons (card editor slots, or `- preset: plex` in an `apps:` list).
+ * Text pills in the app's colour; brand logos are not reproduced. fire_app: the
+ * package on Fire TV, used with the firetv style. Checked on an onn 4K Pro
+ * (2026-12-13): YouTube, Netflix, Prime Video, Disney+, Paramount+, Plex, VLC, MX
+ * Player. Emby, Jellyfin, Kodi and the Fire TV packages are not checked on a device.
+ */
+const APP_PRESETS = {
+  iptv: { label: "IPTV app (the TV's)", name: "IPTV" },
+  youtube: { name: "YouTube", app: "com.google.android.youtube.tv", fire_app: "com.amazon.firetv.youtube", color: "#e62117" },
+  netflix: { name: "Netflix", app: "com.netflix.ninja", color: "#e50914" },
+  prime: { name: "Prime Video", app: "com.amazon.amazonvideo.livingroom", fire_app: "com.amazon.avod", color: "#00a8e1" },
+  disney: { name: "Disney+", app: "com.disney.disneyplus", color: "#1f4fbf" },
+  paramount: { name: "Paramount+", app: "com.cbs.ott", color: "#0064ff" },
+  plex: { name: "Plex", app: "com.plexapp.android", color: "#e5a00d" },
+  emby: { name: "Emby", app: "tv.emby.embyatv", color: "#52b54b" },
+  jellyfin: { name: "Jellyfin", app: "org.jellyfin.androidtv", color: "#aa5cc3" },
+  kodi: { name: "Kodi", app: "org.xbmc.kodi", color: "#17b2e7" },
+  vlc: { name: "VLC", app: "org.videolan.vlc", color: "#ff8800" },
+  mx: { name: "MX Player", app: "com.mxtech.videoplayer.ad", color: "#1e88e5" },
+};
+const APP_SLOTS = 4;
+
+/** An app button from a preset key (null if unknown), for the given style. */
+function presetApp(key, skinName) {
+  const p = APP_PRESETS[key];
+  if (!p) return null;
+  const a = { name: p.name };
+  const app = skinName === "firetv" && p.fire_app ? p.fire_app : p.app;
+  if (app) a.app = app;
+  if (p.color) a.color = p.color;
+  return a;
+}
+
 /* ------------------------------------------------------------------ skins
  * Layout tokens: a key from BUTTONS, null (spacer), or a widget:
  *   DPAD, VOLUME (rocker), CHANNEL (rocker), PLAYBACK (rewind/play/ff row), APPS
@@ -172,6 +206,7 @@ const SKINS = {
       { name: "IPTV" },
       { name: "Netflix", app: "com.netflix.ninja" },
       { name: "YouTube", app: "com.amazon.firetv.youtube" },
+      { name: "Prime Video", app: "com.amazon.avod" },
     ],
   },
   // Apple TV 4K Siri Remote (2021 and later, silver aluminium): power top right, a
@@ -445,6 +480,8 @@ button { font: inherit; -webkit-tap-highlight-color: transparent; touch-action: 
 
 /* apps */
 .apps { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; width: 100%; }
+.app.icon { display: grid; place-items: center; padding: 0; }
+.app.icon ha-icon { --mdc-icon-size: 20px; }
 .app { height: 30px; border-radius: 15px; border: none; background: var(--app); color: var(--app-fg);
   font-size: 11px; font-weight: 600; letter-spacing: .03em; padding: 0 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   box-shadow: 0 2px 3px rgba(0,0,0,.3), inset 0 1px 0 rgba(255,255,255,.08); }
@@ -670,8 +707,34 @@ class IPTVRemoteCard extends HTMLElement {
         { name: "assist_pipeline", selector: { assist_pipeline: { include_last_used: false } } },
         { name: "assist_speak", selector: { boolean: {} } },
         { name: "transparent", selector: { boolean: {} } },
+        ...Array.from({ length: APP_SLOTS }, (_, i) => ({
+          type: "expandable",
+          name: `app_slot_${i + 1}`,
+          flatten: true,
+          title: `App button ${i + 1}`,
+          schema: [
+            {
+              name: `app_${i + 1}`,
+              selector: { select: { mode: "dropdown", options: [
+                { value: "default", label: "The style's own" },
+                ...Object.entries(APP_PRESETS).map(([value, p]) => ({ value, label: p.label || p.name })),
+                { value: "custom", label: "Other app (type its package below)" },
+                { value: "none", label: "No button" },
+              ] } },
+            },
+            { name: `app_${i + 1}_app`, selector: { text: {} } },
+            { name: `app_${i + 1}_name`, selector: { text: {} } },
+            { name: `app_${i + 1}_icon`, selector: { icon: {} } },
+          ],
+        })),
       ],
+      computeHelper: (s) =>
+        /^app_1$/.test(s.name) ? "Not used when the card's YAML has an apps: list." : undefined,
       computeLabel: (s) =>
+        /^app_\d+$/.test(s.name) ? "App" :
+        /^app_\d+_app$/.test(s.name) ? "Package (for Other app, e.g. com.example.app)" :
+        /^app_\d+_name$/.test(s.name) ? "Button text (empty: the app's name)" :
+        /^app_\d+_icon$/.test(s.name) ? "Icon instead of text (optional)" :
         ({ entity: "Media player", style: "Remote style", name: "Title", show_remote: "Show the remote (off: just now playing, favorites, dropdowns and search)", show_now_playing: "Show now playing", show_favorites: "Show favorite channels", favorites_style: "Favorites as", show_numpad: "Show channel number pad", show_dropdowns: "Show category and channel dropdowns", show_search: "Show channel search", show_playlist_picker: "Show playlist picker (players in several playlists)", show_app_picker: "Show IPTV app picker (boxes with several IPTV apps)", hide_missing_apps: "Hide app buttons for apps that aren't installed (ADB, Roku, Apple TV)", voice_button: "Voice button", assist_pipeline: "Assist pipeline (empty: your preferred one)", assist_speak: "Speak Assist's answer on this phone or tablet", transparent: "Transparent background (inside a pop-up)" }[s.name]),
     };
   }
@@ -1022,7 +1085,7 @@ class IPTVRemoteCard extends HTMLElement {
     const installed = this._config.hide_missing_apps !== false ? this._installed : null;
     // The IPTV app (e.g. TvLok) is hidden too when the device doesn't have it (a Roku).
     const iptvApp = sel?.attributes.iptv_app && sel.attributes.iptv_app !== "none" ? sel.attributes.iptv_app : null;
-    const apps = (this._config.apps || skin.apps)
+    const apps = this._appButtons(skin, skinName)
       .map((a) => (a.app ? a : { ...a, name: a.name === "IPTV" ? iptvName : a.name, iptv: true }))
       .filter((a) => !installed || installed.has(a.iptv ? iptvApp || "" : a.app) || (a.iptv && !iptvApp));
 
@@ -1062,7 +1125,7 @@ class IPTVRemoteCard extends HTMLElement {
       if (item === "PLAYBACK") return `<div class="row playback">${["MEDIA_REWIND", "MEDIA_PLAY_PAUSE", "MEDIA_FAST_FORWARD"].map(btn).join("")}</div>`;
       if (item === "APPS") {
         return `<div class="apps">${apps
-          .map((a, i) => `<button class="app ${a.iptv ? "iptv" : ""}" data-app="${i}" title="Open ${esc(a.name)}"${a.color ? ` style="color:${esc(a.color)}"` : ""}>${esc(a.name)}</button>`)
+          .map((a, i) => `<button class="app ${a.iptv ? "iptv" : ""} ${a.icon ? "icon" : ""}" data-app="${i}" title="Open ${esc(a.name)}" aria-label="Open ${esc(a.name)}"${a.color ? ` style="color:${esc(a.color)}"` : ""}>${a.icon ? `<ha-icon icon="${esc(a.icon)}"></ha-icon>` : esc(a.name)}</button>`)
           .join("")}</div>`;
       }
       return `<div class="row ${item.length === 2 ? "n2" : ""}">${item.map(btn).join("")}</div>`;
@@ -1189,6 +1252,35 @@ class IPTVRemoteCard extends HTMLElement {
   }
 
   /** Body of a grid style: rows of three cells; an array cell stacks its keys. */
+  /** The app buttons: the card's `apps:` list (entries may name a `preset`), else the
+   * style's own, with the editor's slots (app_1..app_4) replacing them one by one. */
+  _appButtons(skin, skinName) {
+    const c = this._config;
+    if (Array.isArray(c.apps)) {
+      return c.apps.map((a) => {
+        if (!a || !a.preset) return a;
+        const { preset, ...own } = a;
+        return { ...(presetApp(preset, skinName) || {}), ...own };
+      }).filter((a) => a && (a.name || a.app));
+    }
+    const base = skin.apps || [];
+    const out = [];
+    for (let i = 0; i < Math.max(APP_SLOTS, base.length); i++) {
+      const n = i + 1;
+      const choice = i < APP_SLOTS ? c[`app_${n}`] : undefined;
+      let a;
+      if (!choice || choice === "default") a = base[i] ? { ...base[i] } : null;
+      else if (choice === "none") a = null;
+      else if (choice === "custom") a = c[`app_${n}_app`] ? { name: c[`app_${n}_app`], app: String(c[`app_${n}_app`]).trim() } : null;
+      else a = presetApp(choice, skinName);
+      if (!a) continue;
+      if (i < APP_SLOTS && c[`app_${n}_name`]) a.name = c[`app_${n}_name`];
+      if (i < APP_SLOTS && c[`app_${n}_icon`]) a.icon = c[`app_${n}_icon`];
+      out.push(a);
+    }
+    return out;
+  }
+
   _gridBody(skin, apps) {
     const key = (k, wide = false) => {
       const b = BUTTONS[k];
