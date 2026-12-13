@@ -48,9 +48,11 @@ const BUTTONS = {
 /* ------------------------------------------------------------ app presets
  * For the app buttons (card editor slots, or `- preset: plex` in an `apps:` list).
  * Text pills in the app's colour; brand logos are not reproduced. fire_app: the
- * package on Fire TV, used with the firetv style. Checked on an onn 4K Pro
- * (2026-12-13): YouTube, Netflix, Prime Video, Disney+, Paramount+, Plex, VLC, MX
- * Player. Emby, Jellyfin, Kodi and the Fire TV packages are not checked on a device.
+ * package on Fire TV, used with the firetv style. app (or fire_app) may list several
+ * packages: the first one the device has is used (the first when that's unknown).
+ * Checked on an onn 4K Pro (2026-12-13): YouTube, Netflix, Prime Video, Disney+,
+ * Paramount+, Hulu, YouTube TV, Tubi, Plex, Emby (com.mb.android), VLC, MX Player.
+ * Emby's Android TV build, Jellyfin, Kodi and the Fire TV packages are not checked.
  * icon: shown instead of the name (HA's icon set has Plex, Emby and Kodi, not Jellyfin);
  * button text set for the slot (or `name:` in YAML) shows the text instead.
  */
@@ -61,8 +63,11 @@ const APP_PRESETS = {
   prime: { name: "Prime Video", app: "com.amazon.amazonvideo.livingroom", fire_app: "com.amazon.avod", color: "#00a8e1" },
   disney: { name: "Disney+", app: "com.disney.disneyplus", color: "#1f4fbf" },
   paramount: { name: "Paramount+", app: "com.cbs.ott", color: "#0064ff" },
+  hulu: { name: "Hulu", app: "com.hulu.livingroomplus", fire_app: "com.hulu.plus", color: "#1ce783" },
+  youtube_tv: { name: "YouTube TV", app: "com.google.android.youtube.tvunplugged", color: "#ff0033" },
+  tubi: { name: "Tubi", app: "com.tubitv", color: "#a970ff" },
   plex: { name: "Plex", app: "com.plexapp.android", color: "#e5a00d", icon: "mdi:plex" },
-  emby: { name: "Emby", app: "tv.emby.embyatv", color: "#52b54b", icon: "mdi:emby" },
+  emby: { name: "Emby", app: ["com.mb.android", "tv.emby.embyatv"], color: "#52b54b", icon: "mdi:emby" },
   jellyfin: { name: "Jellyfin", app: "org.jellyfin.androidtv", color: "#aa5cc3" },
   kodi: { name: "Kodi", app: "org.xbmc.kodi", color: "#17b2e7", icon: "mdi:kodi" },
   vlc: { name: "VLC", app: "org.videolan.vlc", color: "#ff8800" },
@@ -71,11 +76,12 @@ const APP_PRESETS = {
 const APP_SLOTS = 4;
 
 /** An app button from a preset key (null if unknown), for the given style. */
-function presetApp(key, skinName) {
+function presetApp(key, skinName, installed) {
   const p = APP_PRESETS[key];
   if (!p) return null;
   const a = { name: p.name };
-  const app = skinName === "firetv" && p.fire_app ? p.fire_app : p.app;
+  const choices = [].concat(skinName === "firetv" && p.fire_app ? p.fire_app : p.app || []);
+  const app = choices.find((c) => installed?.has(c)) || choices[0];
   if (app) a.app = app;
   if (p.color) a.color = p.color;
   if (p.icon) a.icon = p.icon;
@@ -1263,7 +1269,7 @@ class IPTVRemoteCard extends HTMLElement {
       return c.apps.map((a) => {
         if (!a || !a.preset) return a;
         const { preset, ...own } = a;
-        const base = presetApp(preset, skinName) || {};
+        const base = presetApp(preset, skinName, this._installed) || {};
         if (own.name && !own.icon) delete base.icon; // own text replaces the preset's icon
         return { ...base, ...own };
       }).filter((a) => a && (a.name || a.app));
@@ -1277,7 +1283,7 @@ class IPTVRemoteCard extends HTMLElement {
       if (!choice || choice === "default") a = base[i] ? { ...base[i] } : null;
       else if (choice === "none") a = null;
       else if (choice === "custom") a = c[`app_${n}_app`] ? { name: c[`app_${n}_app`], app: String(c[`app_${n}_app`]).trim() } : null;
-      else a = presetApp(choice, skinName);
+      else a = presetApp(choice, skinName, this._installed);
       if (!a) continue;
       if (i < APP_SLOTS && c[`app_${n}_name`]) { a.name = c[`app_${n}_name`]; delete a.icon; }
       if (i < APP_SLOTS && c[`app_${n}_icon`]) a.icon = c[`app_${n}_icon`];
