@@ -290,3 +290,29 @@ get_programs:
       example: "Your playlist name"
       selector:
         text:
+
+get_playlist_links:
+  name: Get playlist links
+  description: >-
+    M3U and guide links of the playlists, for IPTV apps (TiviMate, iMPlayer, ...), so they read
+    the same channel list as IPTV Manager. Only devices on your local network can open them.
+    The files hold your provider's login: share the links only with your own devices.
+    The first call turns the links on. Admins only.
+  fields:
+    playlist:
+      name: Playlist
+      description: Name of one playlist (empty = all).
+      selector:
+        text:
+    new_links:
+      name: New links
+      description: Make new links; the old ones stop working.
+      default: false
+      selector:
+        boolean:
+    turn_off:
+      name: Turn off
+      description: Turn the links off; links handed out before stop working.
+      default: false
+      selector:
+        boolean:

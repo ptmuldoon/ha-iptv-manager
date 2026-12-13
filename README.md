@@ -269,6 +269,28 @@ data:
   playlist: Provider B
 ```
 
+### Playlist links for your IPTV apps
+
+IPTV Manager can hand its copy of each playlist to your IPTV apps as an M3U link, with a guide (XMLTV) link. Apps that read it get exactly IPTV Manager's channel list: the same groups in the same order, each channel in the same place in its group, and the playlist numbers as channel numbers. Apps that tune by place in a group (TiviMate, Nobuffr, iMPlayer) then can't drift from IPTV Manager when the provider adds or removes channels.
+
+Get the links with the **Get playlist links** action (Developer tools → Actions → `iptv_manager.get_playlist_links`, admins only). The first call turns them on:
+
+```yaml
+playlists:
+  - playlist: Home
+    m3u: http://192.168.1.10:8123/api/iptv_manager/share/<secret>/playlist.m3u
+    guide: http://192.168.1.10:8123/api/iptv_manager/share/<secret>/guide.xml
+    guide_available: true
+```
+
+In the app, add a playlist by **M3U link** with the `m3u` link (and the `guide` link as its EPG, if the app doesn't pick it up from the playlist). Set the app to update the playlist on start or daily.
+
+- **Only devices on your local network** get an answer; others get "403".
+- **The files contain your provider's stream links, which hold your Xtream login.** Share the links only with your own devices. `new_links: true` makes new links (the old ones stop working); `turn_off: true` turns them off.
+- The whole playlist is in the file, not just the groups shown in Home Assistant: apps count groups that way.
+- Video still comes straight from the provider; only the channel list comes from Home Assistant. If Home Assistant is down, the app keeps the copy it has.
+- The guide has what IPTV Manager keeps: titles and times for the channels Home Assistant shows, about 30 hours ahead. Without a guide (an Xtream playlist without *Full guide*, or an M3U playlist without a guide link) the guide link answers "404".
+
 ### Changing provider or login
 
 A playlist's ✎ → *M3U playlist URL* or *Xtream Codes login* changes its source: a new M3U URL, or a new Xtream server, username or password. The URL or login is checked before saving.
