@@ -15,7 +15,7 @@ from homeassistant.core import (
     SupportsResponse,
     callback,
 )
-from homeassistant.exceptions import ServiceValidationError
+from homeassistant.exceptions import ServiceValidationError, Unauthorized
 from homeassistant.helpers import config_validation as cv
 from homeassistant.util import dt as dt_util
 
@@ -37,6 +37,7 @@ from .player import (
     can_send_keys,
     normalize_key,
 )
+from .share import base_url, links_for, share_links
 from .tv import TV
 
 _LOGGER = logging.getLogger(__name__)
@@ -100,6 +101,15 @@ SEARCH_SCHEMA = vol.Schema(
         vol.Required(ATTR_QUERY): cv.string,
         vol.Optional(ATTR_GROUP): cv.string,
         vol.Optional(ATTR_LIMIT, default=25): vol.All(vol.Coerce(int), vol.Range(min=1, max=500)),
+        **_PLAYLIST_FIELDS,
+    }
+)
+
+
+LINKS_SCHEMA = vol.Schema(
+    {
+        vol.Optional("new_links", default=False): cv.boolean,
+        vol.Optional("turn_off", default=False): cv.boolean,
         **_PLAYLIST_FIELDS,
     }
 )
@@ -210,6 +220,28 @@ def async_setup_services(hass: HomeAssistant) -> None:
         for p in playlists:
             await p.async_request_refresh()
             await p.async_request_guide_refresh()
+
+    async def get_playlist_links(call: ServiceCall) -> ServiceResponse:
+        """The M3U and guide links of the playlists, for IPTV apps (admins only: the files
+        hold the provider's login). The first call turns them on."""
+        if call.context.user_id is not None:
+            user = await hass.auth.async_get_user(call.context.user_id)
+            if user is None or not user.is_admin:
+                raise Unauthorized(context=call.context)
+        links = share_links(hass)
+        if call.data["turn_off"]:
+            await links.async_disable()
+            return {"playlists": [], "message": "The playlist links are off; links handed out before no longer work"}
+        secret = await links.async_enable(renew=call.data["new_links"])
+        wanted = _playlist(hass, call)
+        pools = [wanted] if wanted is not None else list(_hub(hass).runtime_data.playlists.values())
+        base = base_url(hass)
+        return {
+            "playlists": [
+                {"playlist": p.title, **links_for(base, secret, p.playlist_id), "guide_available": p.guide is not None}
+                for p in pools
+            ]
+        }
 
     async def search(call: ServiceCall) -> ServiceResponse:
         playlist = _playlist(hass, call)
@@ -348,6 +380,13 @@ def async_setup_services(hass: HomeAssistant) -> None:
     )
     hass.services.async_register(
         DOMAIN, "remove_favorite", remove_favorite, schema=FAVORITE_SCHEMA
+    )
+    hass.services.async_register(
+        DOMAIN,
+        "get_playlist_links",
+        get_playlist_links,
+        schema=LINKS_SCHEMA,
+        supports_response=SupportsResponse.ONLY,
     )
     hass.services.async_register(
         DOMAIN,

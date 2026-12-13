@@ -59,6 +59,7 @@ from .limits import Limit
 from .coordinator import IPTVConfigEntry, IPTVData, PlaylistCoordinator, epg_store_key, store_key
 from .entity import tv_title
 from .services import async_setup_services
+from .share import async_setup_share
 from .tv import TV, TVStateStore
 from .websocket import async_setup_websocket
 
@@ -75,6 +76,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Register services and the dashboard card once for the whole integration."""
     async_setup_services(hass)
     async_setup_websocket(hass)
+    async_setup_share(hass)
     await _async_register_card(hass)
     return True
 
