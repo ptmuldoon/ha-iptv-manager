@@ -54,19 +54,22 @@ const BUTTONS = {
  * classes (key -> extra CSS class, e.g. "white" for a white round key).
  */
 const SKINS = {
+  // White body with a black D-pad, in the style of the onn HD remote (the user's choice,
+  // 2026-12-13; the 4K Pro keeps its dark body and white D-pad).
   onn: {
     label: "onn 4K",
     vars: {
-      "--body": "linear-gradient(180deg,#2b2b2e 0%,#18181a 100%)",
-      "--edge": "#0c0c0d",
-      "--btn": "#232325",
-      "--btn-fg": "#ededed",
-      "--ring": "#1d1d1f",
-      "--ring-fg": "#d8d8d8",
-      "--center": "#2c2c2f",
-      "--app": "#2a2a2d",
-      "--app-fg": "#f1f1f1",
-      "--voice": "#8ab4f8",
+      "--body": "linear-gradient(180deg,#fbfbfa 0%,#e9e9e6 100%)",
+      "--edge": "#cfcfcb",
+      "--btn": "#f1f1ef",
+      "--btn-fg": "#2a2a2c",
+      "--rocker": "#ebebe8",
+      "--ring": "#1c1c1e",
+      "--ring-fg": "#f2f2f2",
+      "--center": "#2a2a2d",
+      "--app": "#1f1f21",
+      "--app-fg": "#f5f5f5",
+      "--voice": "#1a73e8",
       "--w": "196px",
       "--radius": "98px 98px 90px 90px / 80px 80px 70px 70px",
       "--dpad": "160px",
@@ -429,6 +432,8 @@ button { font: inherit; -webkit-tap-highlight-color: transparent; touch-action: 
 .btn.white.mic ha-icon { color: #4285f4; }
 
 /* onn 4K Pro: smaller mute key between the rockers, bolder white D-pad, app pill names */
+.remote.onn .btn, .remote.onn .rocker { box-shadow: 0 1px 3px rgba(0,0,0,.22), inset 0 1px 0 #fff; }
+.remote.onn .app { box-shadow: 0 1px 3px rgba(0,0,0,.3); }
 .remote.onn_pro .btn[data-key="VOLUME_MUTE"] { width: 32px; height: 32px; }
 .remote.onn_pro .dpad { box-shadow: 0 3px 6px rgba(0,0,0,.35); }
 .remote.onn_pro .dpad .dir ha-icon { opacity: .35; }
