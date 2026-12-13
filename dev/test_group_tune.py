@@ -656,10 +656,15 @@ class NobServices:
     def __init__(s, dev): s.dev = dev; s.calls = []
     async def async_call(s, domain, service, data, blocking=False, return_response=False):
         c = data["command"]; s.calls.append(c)
-        if c.startswith("input keyevent "):
-            for k in c.split()[2:]: s.dev.key(int(k))
-            s.dev.commit(); return None
-        assert c.startswith("echo IPTVM_SCREEN; timeout 7 uiautomator dump"), c
+        keys, mark, rest = c.partition("echo IPTVM_SCREEN; ")
+        for part in keys.split("; "):
+            if part.startswith("input keyevent "):
+                for k in part.split()[2:]: s.dev.key(int(k))
+            else:
+                assert part == "" or part.startswith("sleep "), c
+        s.dev.commit()
+        if not mark: return None
+        assert rest.startswith("timeout 7 uiautomator dump"), c
         return {data["entity_id"]: {"adb_response": "IPTVM_SCREEN\n" + s.dev.screen()}}
 def nob_tune(channel, playlist, playing, recall=False, dev=None, **kw):
     dev = dev or FakeNobuffr(playlist, playing, **kw); hass = types.SimpleNamespace(services=NobServices(dev))
@@ -680,10 +685,11 @@ for start in CH:
 # the usual route: 3 screen reads (sidebar, after the move, player); the guide's OK plays the
 # group's current/first channel on the way, then the typed place
 dev, hass = nob_tune(CH[8], PL, CH[2])
-reads = [c for c in hass.services.calls if c.startswith("echo")]
+reads = [c for c in hass.services.calls if "echo IPTVM_SCREEN" in c]
 check(len(reads) == 3 and dev.digit_tunes == 1 and dev.playing is CH[8], hass.services.calls)
+check(len(hass.services.calls) == 4 and "echo IPTVM_SCREEN" in hass.services.calls[0] and hass.services.calls[0].startswith("input keyevent 4; sleep"), f"keys ride with the reads: {hass.services.calls}")
 dev, hass = nob_tune(CH[5], PL, CH[2])  # same group: no move
-check(len([c for c in hass.services.calls if c.startswith("echo")]) == 2, hass.services.calls)
+check(len([c for c in hass.services.calls if "echo IPTVM_SCREEN" in c]) == 2, hass.services.calls)
 # starting from the guide or the sidebar instead of the player
 for view in ("guide", "sidebar"):
     dev = FakeNobuffr(PL, CH[2]); dev.open_guide(CH[2].group); dev.view = view; dev.row = dev.rows.index(CH[2].group)
@@ -694,7 +700,7 @@ for view in ("guide", "sidebar"):
 dev = FakeNobuffr(PL, CH[2]); dev.view = "sidebar"; dev.row = None
 dev, hass = nob_tune(CH[8], PL, None, dev=dev)
 check(dev.playing is CH[8] and dev.view == "player", f"cold start: {dev.playing}")
-check("input keyevent 22" in hass.services.calls, hass.services.calls)
+check(any("input keyevent 22;" in c for c in hass.services.calls), hass.services.calls)
 # a fresh start opens on the group list: BACK does nothing, LEFT reaches the main menu
 dev = FakeNobuffr(PL, CH[2]); dev.view = "sidebar"
 dev, hass = nob_tune(CH[8], PL, None, dev=dev)
