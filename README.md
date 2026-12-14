@@ -22,7 +22,8 @@ Change IPTV channels on your TVs from Home Assistant: from a dashboard remote, b
 - **Favorites** and a **channel filter** per playlist (hide categories or adult channels)
 - **Per-user limits**: blocked groups, allowed hours or a daily time limit
 - **Watch time** sensors, a **channel changed** event, and actions for scripts
-- **Several providers** per TV, with an offline cache so channels work even when the provider is down
+- **Several providers** per TV, each switchable from the card, a select or voice
+- **Saved channel list**: dropdowns, search and voice keep working after a restart or a failed refresh (the video itself always comes from your provider)
 - **Subscription and login warnings** in Repairs
 - **Media browser**: *Media → IPTV → playlist → group → channel* plays on any player that accepts stream links
 
