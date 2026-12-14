@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.5.2 (not released yet)
+## 0.5.2 (2026-12-13)
 
 - **README: a Requirements box at the top**: Home Assistant version, the TV already in Home Assistant, the Android TV (ADB) integration for Android boxes (what needs it and what works with Android TV Remote), and the IPTV app with the same playlist.
 - **Manifest category** `media_entertainment.tv_streaming`, so Home Assistant and the Marketplace can file IPTV Manager under TV & streaming.
