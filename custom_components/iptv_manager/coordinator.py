@@ -57,6 +57,7 @@ from .const import (
 )
 from .epg import Guide, XmltvReader, header_epg_urls, loop_channel_title, split_urls, title_words
 from .issues import PROBLEM_EXPIRED, PROBLEM_LOGIN, async_update_epg_issue, async_update_issues
+from .groups import TVGroup, find_group
 from .limits import Limit
 from .models import (
     Channel,
@@ -81,6 +82,7 @@ class IPTVData:
     playlists: dict[str, PlaylistCoordinator] = field(default_factory=dict)  # by sub-entry id
     tvs: dict[str, TV] = field(default_factory=dict)  # by media player entity_id
     limits: list[Limit] = field(default_factory=list)  # per-user limits
+    groups: list[TVGroup] = field(default_factory=list)  # TV groups (tuned together)
 
     def playlist(self, wanted: str | None) -> PlaylistCoordinator | None:
         """A playlist by sub-entry id or name (case-insensitive)."""
@@ -90,6 +92,10 @@ class IPTVData:
             return self.playlists[wanted]
         folded = wanted.strip().casefold()
         return next((p for p in self.playlists.values() if p.title.casefold() == folded), None)
+
+    def tv_group(self, wanted: str | None) -> TVGroup | None:
+        """A TV group by sub-entry id, name or alias (case-insensitive)."""
+        return find_group(self.groups, wanted)
 
 
 type IPTVConfigEntry = ConfigEntry[IPTVData]

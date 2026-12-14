@@ -11,6 +11,9 @@
 # {iptv_playlist:playlist} is a playlist (provider) name as shown in IPTV Manager. The
 # word "playlist" is required in the playlist sentences, so they can't be mistaken for
 # a channel. "watch ESPN on <playlist name>" tunes ESPN from that playlist and makes it active.
+# Several TVs at once (tuned at the same time): "watch ESPN on all the basement TVs",
+# "on the basement TVs", "on every TV", or "on <TV group name>" for a TV group set up under
+# IPTV Manager ({iptv_tv_group:tv_group}). "Go back on all the TVs" works the same way.
 # "Go back" / "last channel" returns to the channel watched before; saying it again
 # returns to where it was, like a remote's Last button (IPTVLastChannel).
 # "What's on ESPN" / "what's on the TV" answer from the program guide (IPTVWhatsOn).
@@ -32,6 +35,17 @@ intents:
           - "(watch|put on|switch to|tune to|change to|go to) [channel] {iptv_channel_number:channel} (on|from) [the] {iptv_playlist:playlist} playlist [(in|on) [the] {area} [tv]]"
           - "(watch|put on|switch to|tune to|change to|go to) [channel] {iptv_channel:channel} (on|from) [the] {iptv_playlist:playlist} playlist (in|on) [the] {area} [tv]"
           - "(watch|put on|switch to|tune to|change to|go to) [channel] {iptv_channel:channel} (on|from) [the] {iptv_playlist:playlist} playlist"
+      - sentences:
+          - "(watch|put on|switch to|tune to|change to|go to) [channel] {iptv_channel_number:channel} (in|on) (all|every|both) [of] [the] [{area}] (tv|tvs|televisions)"
+          - "(watch|put on|switch to|tune to|change to|go to) [channel] {iptv_channel_number:channel} (in|on) (all|every|both) [of] [the] (tv|tvs|televisions) (in|on) [the] {area}"
+          - "(watch|put on|switch to|tune to|change to|go to) [channel] {iptv_channel_number:channel} (in|on) [the] {area} (tvs|televisions)"
+          - "(watch|put on|switch to|tune to|change to|go to) [channel] {iptv_channel:channel} (in|on) (all|every|both) [of] [the] [{area}] (tv|tvs|televisions)"
+          - "(watch|put on|switch to|tune to|change to|go to) [channel] {iptv_channel:channel} (in|on) (all|every|both) [of] [the] (tv|tvs|televisions) (in|on) [the] {area}"
+          - "(watch|put on|switch to|tune to|change to|go to) [channel] {iptv_channel:channel} (in|on) [the] {area} (tvs|televisions)"
+        slots:
+          tvs: "all"
+      - sentences:
+          - "(watch|put on|switch to|tune to|change to|go to) [channel] {iptv_channel_number:channel} (in|on) [the] {iptv_tv_group:tv_group}"
   IPTVLastChannel:
     data:
       - sentences:
@@ -39,6 +53,14 @@ intents:
           - "(go|switch|change|turn) [the] [{area}] [tv] back"
           - "(go to|switch to|change to|put on|watch|tune to) [the] (last|previous) channel [(in|on) [the] {area} [tv]]"
           - "[the] (last|previous) channel [(in|on) [the] {area} [tv]]"
+      - sentences:
+          - "(go|switch|change|flip|turn|jump) back [to [the] (last|previous|other) channel] (in|on) (all|every|both) [of] [the] [{area}] (tv|tvs|televisions)"
+          - "(go|switch|change|flip|turn|jump) back [to [the] (last|previous|other) channel] (in|on) [the] {area} (tvs|televisions)"
+          - "(go to|switch to|change to|put on|watch|tune to) [the] (last|previous) channel (in|on) (all|every|both) [of] [the] [{area}] (tv|tvs|televisions)"
+        slots:
+          tvs: "all"
+      - sentences:
+          - "(go|switch|change|flip|turn|jump) back [to [the] (last|previous|other) channel] (in|on) [the] {iptv_tv_group:tv_group}"
   IPTVSetPlaylist:
     data:
       - sentences:
@@ -82,6 +104,8 @@ lists:
   iptv_channel:
     wildcard: true
   iptv_playlist:
+    wildcard: true
+  iptv_tv_group:
     wildcard: true
   iptv_channel_number:
     range:

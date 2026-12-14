@@ -463,6 +463,55 @@
       "abort": {
         "reconfigure_successful": "Limit saved."
       }
+    },
+    "tv_group": {
+      "initiate_flow": {
+        "user": "Add TV group",
+        "reconfigure": "Edit TV group"
+      },
+      "entry_type": "TV group",
+      "step": {
+        "user": {
+          "title": "TV group",
+          "description": "TVs that change channel together. The channel is looked up on the first TV in the list, then found by name in each other TV's active playlist. If a TV can't find it or fails, the others still change and you're told which one didn't.",
+          "data": {
+            "name": "Name",
+            "tvs": "TVs",
+            "aliases": "Other names"
+          },
+          "data_description": {
+            "name": "For example Basement TVs. Say it to Assist (\"put on ESPN on the basement TVs\") or use it as tv_group in actions and the remote card.",
+            "tvs": "Pick two or more. Every TV tunes at the same time, each with its own IPTV app.",
+            "aliases": "Other names for voice and actions, separated by commas. Optional."
+          }
+        },
+        "reconfigure": {
+          "title": "TV group",
+          "description": "TVs that change channel together. The channel is looked up on the first TV in the list, then found by name in each other TV's active playlist. If a TV can't find it or fails, the others still change and you're told which one didn't.",
+          "data": {
+            "name": "Name",
+            "tvs": "TVs",
+            "aliases": "Other names"
+          },
+          "data_description": {
+            "name": "For example Basement TVs. Say it to Assist (\"put on ESPN on the basement TVs\") or use it as tv_group in actions and the remote card.",
+            "tvs": "Pick two or more. Every TV tunes at the same time, each with its own IPTV app.",
+            "aliases": "Other names for voice and actions, separated by commas. Optional."
+          }
+        },
+        "no_common_playlist": {
+          "title": "No playlist in common",
+          "description": "These TVs don't share a playlist:\n{tvs}\n\nYou can still save the group: each TV looks for the channel by name in its own active playlist, so a channel missing from one TV's playlist only skips that TV. Submit to save, or close this to go back and change it."
+        }
+      },
+      "error": {
+        "name_needed": "Give the group a name.",
+        "too_few_tvs": "Pick at least two TVs.",
+        "name_taken": "Another TV group already uses this name or one of these other names (or a name is given twice)."
+      },
+      "abort": {
+        "reconfigure_successful": "TV group saved."
+      }
     }
   },
   "selector": {

@@ -51,10 +51,12 @@ from .const import (
     STORAGE_VERSION,
     SUBENTRY_PLAYLIST,
     SUBENTRY_LIMIT,
+    SUBENTRY_TV_GROUP,
     SUBENTRY_TV,
     TV_STATE_STORE,
 )
 from .issues import async_remove_stale_issues
+from .groups import TVGroup
 from .limits import Limit
 from .coordinator import IPTVConfigEntry, IPTVData, PlaylistCoordinator, epg_store_key, store_key
 from .entity import tv_title
@@ -113,6 +115,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: IPTVConfigEntry) -> bool
     for subentry in entry.subentries.values():
         if subentry.subentry_type == SUBENTRY_LIMIT:
             data.limits.append(Limit.from_data(subentry.title, subentry.data))
+        elif subentry.subentry_type == SUBENTRY_TV_GROUP:
+            data.groups.append(TVGroup.from_data(subentry.subentry_id, subentry.title, subentry.data))
 
     states = TVStateStore(hass)
     await states.async_load()

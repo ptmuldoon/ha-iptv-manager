@@ -34,11 +34,14 @@ except ImportError:  # older versions
 
 from .const import CONF_ABSORBED, DOMAIN, SOURCE_VOICE
 from .epg import loop_channel_title, loose_name, norm_name, title_matches, title_words
+from .groups import Outcome, async_last_together, channel_for, find_group, join_names, run_together
 from .models import search_channels
 from .voice_text import Voice, speakable
 
 if TYPE_CHECKING:
-    from .coordinator import PlaylistCoordinator
+    from .coordinator import IPTVData, PlaylistCoordinator
+    from .groups import TVGroup
+    from .models import Channel
     from .tv import TV
 
 INTENT_PLAY_CHANNEL = "IPTVPlayChannel"
@@ -47,6 +50,7 @@ INTENT_WHATS_ON = "IPTVWhatsOn"
 INTENT_FIND_PROGRAM = "IPTVFindProgram"
 INTENT_LAST_CHANNEL = "IPTVLastChannel"
 NEXT_PLAYLIST = "next"  # playlist slot value of "switch to the next / other playlist" (any language)
+ALL_TVS = "all"  # tvs slot value of "on all the TVs" / "on the basement TVs" (any language)
 
 
 async def async_setup_intents(hass: HomeAssistant) -> None:
@@ -272,7 +276,7 @@ def _spoken_error(intent_obj: intent.Intent, err: intent.IntentHandleError) -> i
     return response
 
 
-def _hub_tvs(hass: HomeAssistant, voice: Voice) -> list[TV]:
+def _hub_data(hass: HomeAssistant, voice: Voice) -> IPTVData:
     hub = next(
         (
             entry
@@ -283,7 +287,133 @@ def _hub_tvs(hass: HomeAssistant, voice: Voice) -> list[TV]:
     )
     if hub is None or not hub.runtime_data.tvs:
         raise intent.IntentHandleError(voice.say("no_tvs"))
-    return list(hub.runtime_data.tvs.values())
+    return hub.runtime_data
+
+
+def _hub_tvs(hass: HomeAssistant, voice: Voice) -> list[TV]:
+    return list(_hub_data(hass, voice).tvs.values())
+
+
+# ------------------------------------------------------------------ several TVs at once
+def _area_tvs(hass: HomeAssistant, voice: Voice, tvs: list[TV], area_name: str) -> list[TV]:
+    if (area_id := _area_id(hass, area_name)) is None:
+        raise intent.IntentHandleError(voice.say("no_area", area=area_name))
+    in_area = [tv for tv in tvs if _player_area(hass, tv.player) == area_id]
+    if not in_area:
+        raise intent.IntentHandleError(voice.say("no_tv_in_area", area=area_name))
+    return in_area
+
+
+def _many_tvs(
+    hass: HomeAssistant, voice: Voice, tvs: list[TV], groups: list[TVGroup], words: list[str]
+) -> list[TV] | None:
+    """Several TVs named in a request, else None:
+    a TV group's name or other name ("the basement TVs" when a group is called that), "all /
+    every / both TVs" (all of them), "all the basement TVs" / "the basement TVs" (the TVs in
+    that area)."""
+    words = voice.strip_leading(words)
+    if not words:
+        return None
+    tv_words = voice.words("tv_words") | voice.words("many_tv_words")
+    if (group := find_group(groups, " ".join(words), tv_words)) is not None:
+        return group.tvs({tv.player: tv for tv in tvs}) or None
+    said_all = False
+    while words and words[0].casefold() in voice.words("all_words") | voice.words("all_fillers"):
+        said_all |= words[0].casefold() in voice.words("all_words")
+        words = words[1:]
+    plural = any(w.casefold() in voice.words("many_tv_words") for w in words)
+    core = [w for w in words if w.casefold() not in tv_words]
+    if not (said_all or plural):
+        return None
+    if not core:
+        return list(tvs)
+    if _area_id(hass, " ".join(core)) is None:
+        return None
+    return _area_tvs(hass, voice, tvs, " ".join(core))
+
+
+def _split_on_many(
+    hass: HomeAssistant, voice: Voice, tvs: list[TV], groups: list[TVGroup], query: str
+) -> tuple[str, list[TV] | None]:
+    """'ESPN on all the basement TVs' -> ('ESPN', [the basement TVs]), unless the whole
+    request is a channel's exact name."""
+    words = query.split()
+    joiners = voice.words("tv_joiners")
+    for i in range(len(words) - 2, 0, -1):
+        if words[i].casefold() in joiners:
+            many = _many_tvs(hass, voice, tvs, groups, words[i + 1 :])
+            if many and not _channel_named(many[0], query, voice):
+                return " ".join(words[:i]), many
+    return query, None
+
+
+def _slot_tvs(
+    hass: HomeAssistant, voice: Voice, tvs: list[TV], groups: list[TVGroup], slots: dict
+) -> list[TV] | None:
+    """TVs from the sentence's own slots: tvs = all (with or without an area), or a TV group
+    name. None when the sentence named no group of TVs."""
+    area_name = slots.get("area", {}).get("value")
+    if str(slots.get("tvs", {}).get("value") or "").casefold() == ALL_TVS:
+        return _area_tvs(hass, voice, tvs, area_name) if area_name else list(tvs)
+    if spoken := slots.get("tv_group", {}).get("value"):
+        words = str(spoken).split()
+        if (many := _many_tvs(hass, voice, tvs, groups, words)) is not None:
+            return many
+        if (tv := _tv_by_name(tvs, str(spoken), voice)) is not None:
+            return [tv]
+        if _area_id(hass, " ".join(voice.strip_leading(words))) is not None:
+            return [_one_tv(voice, _area_tvs(hass, voice, tvs, " ".join(voice.strip_leading(words))), str(spoken))]
+        raise intent.IntentHandleError(voice.say("no_tv_named", tv=spoken))
+    return None
+
+
+def _speech_many(
+    voice: Voice, outcomes: list[Outcome], channel: str, ok_key: str, some_key: str
+) -> str:
+    """'Switching A and B to ESPN', or which ones didn't change and why."""
+    and_word = voice.text("and_word")
+    done = [o.name for o in outcomes if o.ok]
+    failed = [o for o in outcomes if not o.ok]
+    if not done:
+        raise intent.IntentHandleError(
+            voice.say("none_tuned", error="; ".join(f"{o.name}: {o.error}" for o in failed))
+        )
+    if not failed:
+        return voice.say(ok_key, tv=join_names(done, and_word), channel=speakable(channel))
+    return voice.say(
+        some_key,
+        tvs=join_names(done, and_word),
+        channel=speakable(channel),
+        failed=join_names([o.name for o in failed], and_word),
+        error="; ".join(str(o.error) for o in failed),
+    )
+
+
+async def _async_tune_many(
+    intent_obj: intent.Intent,
+    tvs: list[TV],
+    channel: Channel,
+    playlist: PlaylistCoordinator,
+    explicit: bool,
+) -> list[Outcome]:
+    """The lead TV's channel on every TV, at the same time."""
+
+    def job(tv: TV):
+        found = (channel, playlist) if tv is tvs[0] else channel_for(tv, channel, playlist, explicit)
+
+        async def run() -> Channel:
+            if found is None:
+                where = tv.active.title if tv.active is not None else "its playlists"
+                raise LookupError(f"no {channel.name} in {where}")
+            await tv.async_play(found[0], found[1], source=SOURCE_VOICE, context=intent_obj.context)
+            return found[0]
+
+        return run
+
+    for outcome in (outcomes := await run_together([(tv.name, job(tv)) for tv in tvs])):
+        if outcome.error is not None and not isinstance(outcome.error, Exception):
+            raise outcome.error
+    return outcomes
 
 
 def _clean_playlist_name(text: str, voice: Voice) -> str:
@@ -341,6 +471,8 @@ class PlayChannelIntent(intent.IntentHandler):
             _schema.Required("channel"): intent.non_empty_string,
             _schema.Optional("area"): cv.string,
             _schema.Optional("playlist"): cv.string,
+            _schema.Optional("tvs"): cv.string,
+            _schema.Optional("tv_group"): cv.string,
         }
 
     async def async_handle(self, intent_obj: intent.Intent) -> intent.IntentResponse:
@@ -359,12 +491,21 @@ class PlayChannelIntent(intent.IntentHandler):
         area_name = slots.get("area", {}).get("value")
         spoken_playlist = slots.get("playlist", {}).get("value")
 
-        tvs = _hub_tvs(hass, voice)
+        data = _hub_data(hass, voice)
+        tvs = list(data.tvs.values())
+        # Several TVs: "on all the basement TVs", "on every TV", "on <TV group name>".
+        many = _slot_tvs(hass, voice, tvs, data.groups, slots)
+        if many is None and not area_name:
+            query, many = _split_on_many(hass, voice, tvs, data.groups, query)
         named_tv = None
-        if not area_name:
+        if many is None and not area_name:
             # "watch ESPN on the bar TV": a TV named in the request.
             query, named_tv = _split_on_tv(tvs, query, voice)
-        tv = named_tv or _pick_tv(hass, voice, tvs, area_name, intent_obj.device_id)
+        if many is not None and len(many) == 1:
+            named_tv, many = many[0], None
+        tv = (many[0] if many else None) or named_tv or _pick_tv(
+            hass, voice, tvs, area_name, intent_obj.device_id
+        )
 
         playlist = tv.active
         if (
@@ -373,7 +514,7 @@ class PlayChannelIntent(intent.IntentHandler):
             and (playlist is None or _exact_channel(playlist, query) is None)
         ):
             # "go to the last channel" caught by the channel wildcard (or an AI agent).
-            return await _async_go_back(intent_obj, tv, voice)
+            return await _async_go_back(intent_obj, many or [tv], voice)
         if spoken_playlist:
             if (playlist := _tv_playlist(tv, spoken_playlist, voice)) is None:
                 raise intent.IntentHandleError(voice.say("no_such_playlist", tv=tv.name, playlist=spoken_playlist))
@@ -423,6 +564,11 @@ class PlayChannelIntent(intent.IntentHandler):
                     return response
         if channel is None and (channel := _find(playlist, query, voice)) is None:
             raise intent.IntentHandleError(voice.say("channel_not_found", channel=query, playlist=playlist.title))
+        if many:
+            outcomes = await _async_tune_many(intent_obj, many, channel, playlist, bool(spoken_playlist))
+            text = _speech_many(voice, outcomes, channel.name, "tuned", "tuned_some")
+            response.async_set_speech(speech if speech and all(o.ok for o in outcomes) else text)
+            return response
         try:
             await tv.async_play(channel, playlist, source=SOURCE_VOICE, context=intent_obj.context)
         except HomeAssistantError as err:
@@ -432,8 +578,22 @@ class PlayChannelIntent(intent.IntentHandler):
         return response
 
 
-async def _async_go_back(intent_obj: intent.Intent, tv: TV, voice: Voice) -> intent.IntentResponse:
-    """Tune the TV back to the channel watched before this one."""
+async def _async_go_back(intent_obj: intent.Intent, tvs: list[TV], voice: Voice) -> intent.IntentResponse:
+    """Tune the TV back to the channel watched before this one. Several TVs: all of them to
+    the first TV's last channel, at the same time."""
+    tv = tvs[0]
+    if len(tvs) > 1:
+        if (last := tv.last_channel) is None:
+            raise intent.IntentHandleError(voice.say("no_last_channel", tv=tv.name))
+        outcomes = await async_last_together(tv, tvs[1:], source=SOURCE_VOICE, context=intent_obj.context)
+        if outcomes is None:
+            raise intent.IntentHandleError(voice.say("no_last_channel", tv=tv.name))
+        for outcome in outcomes:
+            if outcome.error is not None and not isinstance(outcome.error, Exception):
+                raise outcome.error
+        response = intent_obj.create_response()
+        response.async_set_speech(_speech_many(voice, outcomes, last[0].name, "went_back", "went_back_some"))
+        return response
     try:
         channel = await tv.async_play_last(source=SOURCE_VOICE, context=intent_obj.context)
     except HomeAssistantError as err:
@@ -457,17 +617,24 @@ class LastChannelIntent(intent.IntentHandler):
 
     @property
     def slot_schema(self) -> dict:
-        return {_schema.Optional("area"): cv.string}
+        return {
+            _schema.Optional("area"): cv.string,
+            _schema.Optional("tvs"): cv.string,
+            _schema.Optional("tv_group"): cv.string,
+        }
 
     async def async_handle(self, intent_obj: intent.Intent) -> intent.IntentResponse:
         try:
             voice = Voice(intent_obj.language)
             slots = self.async_validate_slots(intent_obj.slots)
-            tvs = _hub_tvs(intent_obj.hass, voice)
+            data = _hub_data(intent_obj.hass, voice)
+            tvs = list(data.tvs.values())
+            if many := _slot_tvs(intent_obj.hass, voice, tvs, data.groups, slots):
+                return await _async_go_back(intent_obj, many, voice)
             tv = _pick_tv(
                 intent_obj.hass, voice, tvs, slots.get("area", {}).get("value"), intent_obj.device_id
             )
-            return await _async_go_back(intent_obj, tv, voice)
+            return await _async_go_back(intent_obj, [tv], voice)
         except intent.IntentHandleError as err:
             return _spoken_error(intent_obj, err)
 

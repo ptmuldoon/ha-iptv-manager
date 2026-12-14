@@ -1,0 +1,115 @@
+# TVs
+
+Adding a TV, waking it, several playlists per TV, TV groups, favorites and per-user limits.
+
+[Back to the README](../README.md)
+
+## Adding a TV
+
+1. **Media player**: the players found in Home Assistant and how each would be controlled. Players that are already a TV aren't offered again.
+2. **IPTV app** (Android TV players only): apps found on the player are listed first; likely IPTV apps are marked ✓.
+   - *Android TV / Fire TV (ADB)* players list every app you've installed (`pm list packages -3`). Likely IPTV apps (TiviMate, TiviLok, TiviDeck, Nobuffr, iMPlayer and other names with a word starting *tivi*, *ott*, *xtream* and the like, or containing *iptv*) are marked ✓ and listed first. Big streaming apps (Paramount+ is `com.cbs.ott`, say) aren't.
+   - *Android TV Remote* players (common on Google TV devices such as the onn 4K or Chromecast with Google TV) can't list installed apps, only the one that's open. Open your IPTV app on the TV, tick **Search again**, and submit.
+   - If a search fails (ADB not connected, TV off, on the home screen), the step says why.
+   - You can type any Android package name if your app isn't listed. To find an app's package name, open the app, then look at the player's `app_id` attribute in *Developer tools → States*.
+   - **Name shown on the remote**: the label for the IPTV button on the remote card, e.g. `TvLok` for `com.tvlok.app`. Leave it empty to use the TV's name for the app, a known name, or a name made from the package.
+   - **Wait after launching the app**: how long to give the app to start before sending the channel (default 6 s).
+   - **Switching apps later:** on Android players the TV also gets an **IPTV app** select (`select.<tv>_iptv_app`) with the IPTV apps installed on the box. The remote card shows it as a dropdown before the playlist picker when the box has two or more IPTV apps. Picking one is the same as changing the app here: the play method goes back to `auto`, everything else stays, and IPTV Manager reloads. Use it on dashboards or in automations. Only TvLok's channel changes are followed (see the select's `apps` attribute, `follows_channel`).
+3. **Volume and channel changes**:
+   - **Volume device**: another media player, like the TV or soundbar, that gets the volume up, volume down and mute keys. Use this when the streaming box can't change the volume itself (for example an onn box on a TV whose volume is controlled by IR). Leave it empty to send volume keys to the player.
+   - **How to change the channel**: `auto` is right for most setups.
+4. **Playlists** (when you have two or more): tick the playlists this TV can use. With every playlist ticked, playlists you add later are included too.
+
+Each TV gets, on its own device page: an **IPTV channel** dropdown, a **Channel group** select, **Next / Previous channel** buttons and, with two or more playlists, an **IPTV playlist** select.
+
+**Changing a TV later:** its ✎ offers *Active playlist* (switches at once) or *Settings* (the IPTV app, volume, play method and playlists).
+
+## Waking the TV (Wake-on-LAN)
+
+**Usually nothing to set up.** When the box is off but Home Assistant can still reach it (its media player shows *off*, not *unavailable*), IPTV Manager switches it on before tuning, opening an app or pressing power on the remote card, the same as the power button on its remote. Most boxes then switch the TV on and to the right input over HDMI-CEC (*Anynet+* on Samsung, *SimpLink* on LG, *Bravia Sync* on Sony); if pressing power on the box's own remote turns your TV on, this works too. A TV that's still starting up can miss the box's "switch to me" message and come up on another input, so with the **Android TV (ADB)** integration IPTV Manager has the box send it again (HDMI-CEC *One Touch Play*) once the TV is on: a few seconds after the volume device reports it's on, or 10 seconds after the wake when there's no volume device. It's skipped when the TV has already switched to the box by itself, because some TVs (a Samsung here) stop answering HDMI-CEC after a second message.
+
+Two optional TV settings (the TV's ✎ → *Settings*, on the *Volume and channel changes* page), both off unless you set them:
+
+- **Wake-on-LAN MAC address:** for a box that drops off the network when asleep. When Home Assistant can't reach the box (deep sleep, ADB disconnected), or its integration can't switch it on, IPTV Manager sends a Wake-on-LAN packet first, waits up to 30 seconds for the box to come back, then switches it on. The form shows the MAC Home Assistant already knows for the box, so you can copy it. Many Android TV boxes only wake over **Ethernet**, not Wi-Fi. Check that Wake-on-LAN (or *Network standby*) is allowed in the box's settings, if it has the option.
+- **Also switch on the volume device:** before tuning, the volume device (your TV or soundbar, chosen on the same page) is switched on if it's off. IPTV Manager uses its own *turn on* when its integration supports that, and otherwise sends Wake-on-LAN to the MAC Home Assistant knows for it (Samsung and LG TVs, for example). Use this only when the TV doesn't come on with the box over HDMI-CEC: if it does, leave this off. On a Samsung with Anynet+ on, waking it over the network as well was followed by its HDMI-CEC going silent, after which it ignored the box's power-off until it was unplugged.
+
+The packet is sent by IPTV Manager itself, as a broadcast on your Home Assistant's network, so Home Assistant's own *Wake on LAN* integration isn't needed. It doesn't cross VLANs or subnets. Power **off** isn't changed: the power key still sends the box's own power key.
+
+## Several playlists on one TV
+
+- **Active playlist:** each TV uses one playlist at a time for its channel list, search, number pad, `play_channel`, next/previous and dropdowns. Switch it with the TV's **IPTV playlist** select, the **playlist picker** at the top of the remote card, the TV's ✎ → *Active playlist*, or the `iptv_manager.set_active_playlist` action. Tuning a channel from another playlist (`play_channel` with `playlist:`) also makes it active. The choice is kept across restarts. Switching resets the channel group to *All channels*.
+- **IPTV playlist select:** `select.<tv>_iptv_playlist`, with one option per playlist. Use it on dashboards, in automations (trigger on its state, or `select.select_option`) and with Assist. It always matches the card's picker.
+- **The IPTV app stays the same:** the app, launch delay and play method belong to the TV, whichever playlist is active. Load each provider in that app.
+- **Names:** set a playlist's name when you add it, or change it under its ✎ → *Settings*. Entity IDs don't change when you rename.
+
+```yaml
+action: iptv_manager.set_active_playlist
+data:
+  entity_id: media_player.living_room_onn_4k
+  playlist: Provider B
+```
+
+## TV groups (several TVs at once)
+
+Change the channel on several TVs together, for example every TV in the basement on game day. The TVs start at the same moment; each one tunes with its own IPTV app and method, so one with a slow app (or one that's off and has to wake up) doesn't hold up the others. They finish when their own apps do, so pictures may be a few seconds apart.
+
+- **Without a group:** give `play_channel`, `next_channel`, `previous_channel`, `last_channel` or `send_key` several TVs in `entity_id`.
+- **+ Add TV group** on the IPTV Manager page: a name (for example *Basement TVs*), two or more TVs, and optional other names separated by commas (*downstairs, game day*). Use the name (or another name) as `tv_group` in actions, on the remote card and by voice. The TVs don't need the same IPTV app. When they have no playlist in common, the setup says so and still lets you save the group.
+- **Which channel each TV gets:** the channel is looked up on the first TV (the first in `entity_id`, else the group's first TV) in its active playlist. Each other TV gets the same channel from its own active playlist: the same channel when it uses the same playlist, otherwise the channel with the same name, else the closest name.
+- **Next / previous** move the first TV through its channel group; the others go to the channel it picked, at the same time, so TVs on different categories don't drift apart. **Last channel** takes every TV to the first TV's last channel.
+- **When one TV can't change** (the channel isn't in its playlist, a limit blocks it, it's unreachable), the others still change. The action's error, or Assist's reply, names the TV and the reason ("Changed Basement Bar TV. Not changed: Basement Roku TV: ...").
+- Limits still apply per TV and per user, and each TV fires its own `iptv_manager_channel_changed` event.
+
+```yaml
+action: iptv_manager.play_channel
+data:
+  tv_group: Basement TVs
+  channel: ESPN
+```
+
+```yaml
+action: iptv_manager.next_channel
+data:
+  entity_id:
+    - media_player.basement_bar_tv
+    - media_player.basement_projector
+```
+
+On the remote card, `tvs:` (a list of TVs) or `tv_group:` makes channel changes go to the other TVs too ([card options](remote-card.md)). By voice: "watch ESPN on all the basement TVs", "on the basement TVs", "on every TV", "on Basement TVs" (a group by name), and "go back on all the TVs".
+
+## Favorites
+
+Each TV has its own favorites, one list per playlist (channel names differ between providers). They're saved by channel name, so they survive the provider renumbering channels.
+
+- **Add or remove:** the last entry of the card's **Favorites** dropdown (*☆ Add … to favorites* / *Remove …*, for the channel playing), the ☆ star in the card's now-playing box, or the `iptv_manager.add_favorite` / `remove_favorite` actions (with a channel name or number, or nothing for the channel playing).
+- **Tune:** pick one in the card's **Favorites** dropdown (gold star; set `favorites_style: buttons` for a row of buttons instead), or pick from the channel dropdown with the *★ Favorites* group selected.
+- **Small dropdown:** on big playlists, selecting *★ Favorites* in the *Channel group* select makes the channel dropdown short and next/previous step through your favorites only.
+- A favorite that the provider removes or renames stops showing until a channel with that exact name is back.
+
+## Limits (per user)
+
+**+ Add limit** on the IPTV Manager page creates rules that are checked before IPTV Manager changes the channel. Each limit has:
+
+- **Users:** the Home Assistant users it applies to. Changes they start count: the remote card, the channel dropdown, next/previous, actions and scripts they run, and voice on their phone.
+- **Also voice commands without a user:** voice speakers (such as Home Assistant Voice) don't know who is talking. Tick this to cover them too, for everyone using them.
+- **TVs:** which TVs; empty means all.
+- **Rules**, any combination:
+  - *Block adult channels* (18+, XXX, Adult categories);
+  - *Blocked channel groups*, picked from your playlists' groups;
+  - *Allowed from / until*, e.g. 07:00 until 21:00, or past midnight;
+  - *Daily limit (minutes)*: 0 (the default) means unlimited. Otherwise no new channels once the TV's *IPTV watch time today* reaches it. That counts everyone's viewing on that TV.
+
+A refused change shows its reason ("ESPN can't be watched: IPTV is allowed from 07:00 until 21:00 (Kids)") on the card, in the dropdown, or as Assist's reply. Next/previous skip channels in blocked groups. Each refusal fires **`iptv_manager_channel_blocked`** (`tv`, `channel`, `group`, `limit`, `reason`, `source`, `user_name`...) so you can be notified.
+
+Limits only cover IPTV Manager. They don't stop the TV's own remote, the IPTV app's own channel list, or other apps. For a real lock, also use the IPTV app's parental PIN, or turn the TV off with an automation (for example when *IPTV watch time today* goes over the limit).
+
+## Upgrading from an older setup
+
+Setups from before playlists and TVs were separated (one entry per playlist, TVs ticked inside each playlist) are converted automatically on the first start:
+
+- every playlist entry becomes a playlist, and the oldest entry becomes **IPTV Manager**;
+- every media player ticked in a playlist becomes a TV. Its IPTV app, launch delay and play method come from its oldest playlist; its volume device from the first playlist that had one; its playlists are the ones it was ticked in; its active playlist is kept;
+- **entity IDs are kept**: the oldest playlist's channel dropdown, next/previous buttons and channel group select become the TV's, and each playlist keeps its refresh button and sensors. A TV's duplicate dropdowns and buttons from its other playlists are removed;
+- the old entries are removed once IPTV Manager has started.
+
+Make a Home Assistant backup before updating. Actions that used `config_entry_id` keep working for now (a warning is logged); use `playlist:` with the playlist's name instead. Anything that read the per-playlist channel dropdowns' `active` or `config_entry_id` attributes should use the TV's IPTV playlist select instead.

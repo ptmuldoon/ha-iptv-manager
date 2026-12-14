@@ -7,6 +7,8 @@ ENTRY_VERSION = 2
 SUBENTRY_PLAYLIST = "playlist"
 SUBENTRY_TV = "tv"
 SUBENTRY_LIMIT = "limit"
+SUBENTRY_TV_GROUP = "tv_group"  # several TVs tuned together
+CONF_ALIASES = "aliases"  # TV group: other names (voice and actions)
 # Limit (per-user rules) settings
 CONF_USERS = "users"  # Home Assistant user ids the limit applies to
 CONF_INCLUDE_VOICE = "include_voice"  # also voice commands that come without a user
@@ -112,4 +114,4 @@ PLAYLIST_SETTINGS = (
 )
 
 CARD_URL = "/iptv_manager/iptv-remote-card.js"
-CARD_VERSION = "0.5.2"  # keep in step with manifest.json and the card's CARD_VERSION
+CARD_VERSION = "0.6.0"  # keep in step with manifest.json and the card's CARD_VERSION
