@@ -1,0 +1,88 @@
+# Playlists
+
+Where the channels come from: adding an M3U link or Xtream login, the program guide, links for your IPTV apps and provider changes.
+
+[Back to the README](../README.md)
+
+## Adding a playlist
+
+1. Choose **M3U playlist URL** or **Xtream Codes login** and give the playlist a name. The login or URL is checked before saving.
+2. **Playlist settings**:
+   - **Update the playlist every**: hours between downloads (default 24)
+   - **Or refresh once a day at** (optional): a time of day instead, for example 04:00, so a provider that renumbers channels does it while nobody is watching. Then the interval above isn't used.
+   - **Download the full program guide (for voice search)** (Xtream playlists only, off by default): also downloads the provider's whole guide (`xmltv.php`), keeping only your visible categories, so voice can find shows and games by name. It can be big: about 190 MB per download for a provider with 41,000 channels, stored as a 27 MB cache.
+   - **Update the program guide every** (M3U playlists, and Xtream with the full guide): hours between guide downloads (default 12; see [Program guide for M3U playlists](#program-guide-for-m3u-playlists))
+   - **Live TV only**: skip `/movie/` and `/series/` entries (M3U only; Xtream always loads live streams)
+   - **App identity (User-Agent)**: what the plugin calls itself when it talks to the provider (default `IPTVSmartersPlayer`, also on the first page). Many providers only answer IPTV apps; others get a redirect or a web page. If a login you know is good is refused, try another, e.g. `okhttp/4.12.0` or `TiviMate/5.1.6`.
+3. **Channel filter**: which channels show up in the channel dropdowns, the card's search, next/previous, `play_channel` by name and the media browser. The filter belongs to the playlist, so every TV using it sees the same categories.
+   - **Start from**: *All channels*, *US only* (categories starting with `USA` or `US`) or *US + 24/7 channels* (adds `24/7 | ...` categories). The default for new setups is US + 24/7. Once you've saved a checklist, *Keep my current category selection* is offered first so your own ticks aren't replaced.
+   - **Hide adult (18+) categories**: on by default.
+   - **Categories** (next page, under the playlist's ✎ once it has downloaded): a fold-out checklist of every category with its channel count, pre-ticked from the preset. NFHS Network and Flo Sports (thousands of event and high-school feeds) and adult categories start unticked. Ticked categories are listed first. Tick or untick anything, then submit.
+   - Categories the provider adds later follow the preset you chose (and the adult setting), so a new US category shows up on its own with *US only*.
+   - The full playlist is still downloaded and cached, so changing the filter takes effect without a new download. **Channel numbers never change**, and a typed number (number pad, `play_channel` with a number) reaches any channel, even a hidden one, because the IPTV app uses the provider's numbering.
+   - Playlists set up before 0.6.0 show everything until a filter is saved under the playlist's ✎ → *Settings*. A 0.6.0 "also hide" list keeps working until you save the checklist.
+
+
+**Changing a playlist later:** its ✎ on the IPTV Manager page offers *M3U playlist URL* (with the program guide link), *Xtream Codes login* (see *Changing provider or login* below) or *Settings* (name, refresh, user agent, channel filter and categories).
+
+## Program guide for M3U playlists
+
+Xtream playlists get what's on now and next from the provider automatically. An M3U playlist needs a **program guide** in XMLTV format (an `.xml` or `.xml.gz` link, often called an *EPG URL*):
+
+- **Automatic:** many M3U files name their guide in their first line (`#EXTM3U url-tvg="…"` or `x-tvg-url="…"`). IPTV Manager uses it when you leave the guide field empty.
+- **Your own:** enter it in **Program guide URL (optional)** when adding the playlist, or later under the playlist's ✎ → *M3U playlist URL*. Several guides can be separated with commas; the first one wins for a channel that's in more than one. The link is checked when you save.
+
+How it works:
+- The guide is downloaded in the background after the playlist loads, then on its own schedule: **Update the program guide every** in the playlist's settings (default 12 hours, 1 to 168). It keeps programs until the next download plus 18 hours (at least 30 hours), so a longer interval stores more. **Refresh playlist** (button or `refresh_playlist`) downloads the guide too. After a failure it tries again every hour, and a *program guide not loaded* warning shows in **Settings → Repairs** until it works. Channels keep working either way.
+- Channels are matched to the guide by their `tvg-id` first, then by name (also ignoring a country prefix like `US:`, quality tags like `HD` or `720p`, and text in brackets). Channels the guide doesn't cover simply show no program info. How many matched is shown in the diagnostics download (the IPTV Manager page → ⋮ → *Download diagnostics*, under *programme_guide*).
+- Large guides are fine: the file is read as it downloads and only the playlist's channels for the next day or so are kept, so a guide of hundreds of MB doesn't need that much memory. Expect a 5 MB guide to take a few seconds.
+- Like the playlist link, the guide link often contains your login. It's never written to the log, and diagnostics leave it out.
+
+## When a login or URL is refused
+
+The setup and ✎ forms show the reason in brackets, and the Home Assistant log has a line starting with `Playlist source check failed` (logins are never written to the log):
+
+- **redirect to ...: the server didn't accept this client**: the provider only answers some apps. Change *App identity (User-Agent)*.
+- **HTTP ..., a web page / not an Xtream reply**: wrong server address (use just `http://host:port`, not a `get.php` link), or the provider wants another app identity.
+- **Login rejected / Account status is ...**: the provider answered and refused the username or password, or the account has expired.
+- **no answer in time / Cannot connect to host**: the server is down, or not reachable from Home Assistant.
+
+## Playlist links for your IPTV apps
+
+IPTV Manager can hand its copy of each playlist to your IPTV apps as an M3U link, with a guide (XMLTV) link. Apps that read it get exactly IPTV Manager's channel list: the same groups in the same order, each channel in the same place in its group, and the playlist numbers as channel numbers. Apps that tune by place in a group (TiviMate, Nobuffr, iMPlayer) then can't drift from IPTV Manager when the provider adds or removes channels.
+
+Get the links with the **Get playlist links** action (Developer tools → Actions → `iptv_manager.get_playlist_links`, admins only). The first call turns them on:
+
+```yaml
+playlists:
+  - playlist: My IPTV
+    m3u: http://192.168.1.10:8123/api/iptv_manager/share/<secret>/playlist.m3u
+    guide: http://192.168.1.10:8123/api/iptv_manager/share/<secret>/guide.xml
+    guide_available: true
+```
+
+In the app, add a playlist by **M3U link** with the `m3u` link (and the `guide` link as its EPG, if the app doesn't pick it up from the playlist). Set the app to update the playlist on start or daily.
+
+- **Only devices on your local network** get an answer; others get "403".
+- **The files contain your provider's stream links, which hold your Xtream login.** Share the links only with your own devices. `new_links: true` makes new links (the old ones stop working); `turn_off: true` turns them off.
+- The whole playlist is in the file, not just the groups shown in Home Assistant: apps count groups that way.
+- Video still comes straight from the provider; only the channel list comes from Home Assistant. If Home Assistant is down, the app keeps the copy it has.
+- The guide has what IPTV Manager keeps: titles and times for the channels Home Assistant shows, about 30 hours ahead. Without a guide (an Xtream playlist without *Full guide*, or an M3U playlist without a guide link) the guide link answers "404".
+
+## Changing provider or login
+
+A playlist's ✎ → *M3U playlist URL* or *Xtream Codes login* changes its source: a new M3U URL, or a new Xtream server, username or password. The URL or login is checked before saving.
+
+- **Kept:** the playlist's entities and their IDs, its settings and the channel filter preset. TVs keep using it.
+- **Same server and username** (e.g. a new password or stream format): leave the password empty to keep the saved one. The cached playlist and the category checklist are kept.
+- **Another provider or account:** the old cached playlist is deleted, the new one downloads straight away, and the category checklist starts over from your preset. Review it under ✎ → *Settings*.
+- Afterwards, check:
+  - your IPTV app uses the same provider, so channel numbers match;
+  - channel **names** used in automations, scripts or voice commands, which differ between providers.
+
+## Subscription and login warnings
+
+IPTV Manager raises a **Repairs** issue (*Settings → System → Repairs*):
+
+- **Login refused** or **subscription has ended**: the playlist keeps its last channel list, and the issue's **Fix** button asks for the new login (Xtream) or playlist link (M3U), checks it, saves it and downloads the playlist again.
+- **Subscription ends soon** (Xtream): a warning 7 days before the end date the provider reports. It goes away by itself once the renewed date shows up at the next download.

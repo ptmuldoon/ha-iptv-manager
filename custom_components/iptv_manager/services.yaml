@@ -4,11 +4,21 @@ play_channel:
   fields:
     entity_id:
       name: Media player
-      required: true
+      description: >-
+        One or more TVs. Several TVs are tuned at the same time; the channel is looked up on
+        the first one and found by name on the others. Leave empty when you give a TV group.
       selector:
         entity:
           domain: media_player
           multiple: true
+    tv_group:
+      name: TV group
+      description: >-
+        Name of a TV group (or one of its other names) set up under IPTV Manager. Its TVs
+        are added to the media players above.
+      example: "Basement TVs"
+      selector:
+        text:
     channel:
       name: Channel
       description: Channel number (e.g. 105) or name (e.g. "ESPN"). Names match exactly first, then by prefix, then by contains.
@@ -48,15 +58,27 @@ play_channel:
 
 next_channel:
   name: Next channel
-  description: Channel up within the selected group.
+  description: >-
+    Channel up within the selected group. With several TVs, the first one picks the
+    channel and the others go to the same channel.
   fields:
     entity_id:
       name: Media player
-      required: true
+      description: >-
+        One or more TVs. Several TVs are tuned at the same time; the channel is looked up on
+        the first one and found by name on the others. Leave empty when you give a TV group.
       selector:
         entity:
           domain: media_player
           multiple: true
+    tv_group:
+      name: TV group
+      description: >-
+        Name of a TV group (or one of its other names) set up under IPTV Manager. Its TVs
+        are added to the media players above.
+      example: "Basement TVs"
+      selector:
+        text:
     playlist:
       name: Playlist
       description: >-
@@ -68,21 +90,57 @@ next_channel:
 
 previous_channel:
   name: Previous channel
-  description: Channel down within the selected group.
+  description: >-
+    Channel down within the selected group. With several TVs, the first one picks the
+    channel and the others go to the same channel.
   fields:
     entity_id:
       name: Media player
-      required: true
+      description: >-
+        One or more TVs. Several TVs are tuned at the same time; the channel is looked up on
+        the first one and found by name on the others. Leave empty when you give a TV group.
       selector:
         entity:
           domain: media_player
           multiple: true
+    tv_group:
+      name: TV group
+      description: >-
+        Name of a TV group (or one of its other names) set up under IPTV Manager. Its TVs
+        are added to the media players above.
+      example: "Basement TVs"
+      selector:
+        text:
     playlist:
       name: Playlist
       description: >-
         Name of the playlist to use (not case sensitive). Leave empty to use each TV's active
         playlist. (An older config_entry_id still works for now.)
       example: "Your playlist name"
+      selector:
+        text:
+
+last_channel:
+  name: Last channel
+  description: >-
+    Go back to the channel watched before (like a remote's Last button). With several TVs,
+    every TV goes to the first TV's last channel.
+  fields:
+    entity_id:
+      name: Media player
+      description: >-
+        One or more TVs. Several TVs are tuned at the same time; the channel is looked up on
+        the first one and found by name on the others. Leave empty when you give a TV group.
+      selector:
+        entity:
+          domain: media_player
+          multiple: true
+    tv_group:
+      name: TV group
+      description: >-
+        Name of a TV group (or one of its other names) set up under IPTV Manager. Its TVs
+        are added to the media players above.
+      example: "Basement TVs"
       selector:
         text:
 
@@ -108,11 +166,21 @@ send_key:
   fields:
     entity_id:
       name: Media player
-      required: true
+      description: >-
+        One or more TVs. Several TVs are tuned at the same time; the channel is looked up on
+        the first one and found by name on the others. Leave empty when you give a TV group.
       selector:
         entity:
           domain: media_player
           multiple: true
+    tv_group:
+      name: TV group
+      description: >-
+        Name of a TV group (or one of its other names) set up under IPTV Manager. Its TVs
+        are added to the media players above.
+      example: "Basement TVs"
+      selector:
+        text:
     key:
       name: Key
       description: Android key name without KEYCODE_, e.g. DPAD_UP, DPAD_CENTER, BACK, HOME, MENU, GUIDE, CHANNEL_UP, VOLUME_MUTE, MEDIA_PLAY_PAUSE, 5.

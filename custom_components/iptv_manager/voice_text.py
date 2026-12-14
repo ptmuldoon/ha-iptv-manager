@@ -40,6 +40,14 @@ VOICE: dict[str, dict[str, Any]] = {
         "tv_words": ["tv", "television", "tele"],
         # Words before a TV's name at the end of a request ("ESPN on the bar TV").
         "tv_joiners": ["on", "in"],
+        # Several TVs at once: "ESPN on all the basement TVs", "on every TV", "on both TVs".
+        "all_words": ["all", "every", "both", "each"],
+        # Words between those and the TVs ("all of the TVs").
+        "all_fillers": ["of", "the"],
+        # Plural TV words: "the basement TVs" means every TV in the basement.
+        "many_tv_words": ["tvs", "televisions", "teles", "tellies"],
+        # Joins the last two names in a list ("Bar TV and Projector TV").
+        "and_word": "and",
         # strftime format for times in replies ("8:30 PM").
         "time_format": "%-I:%M %p",
         # strftime format for a day other than today ("Tuesday").
@@ -47,6 +55,10 @@ VOICE: dict[str, dict[str, Any]] = {
         "replies": {
             "tuned": "Switching {tv} to {channel}",
             "went_back": "Switching {tv} back to {channel}",
+            "tuned_some": "Switching {tvs} to {channel}. {failed} didn't change: {error}",
+            "went_back_some": "Switching {tvs} back to {channel}. {failed} didn't change: {error}",
+            "none_tuned": "None of the TVs changed: {error}",
+            "no_tv_named": "There's no TV or TV group called {tv}",
             "no_last_channel": "{tv} has no earlier channel to go back to",
             "playlist_now": "{tv} is now using {playlist}",
             "playlist_already": "{tv} is already using {playlist}",

@@ -964,16 +964,26 @@ class TV:
         )
 
     async def async_step(
-        self, delta: int, context: Context | None = None
+        self,
+        delta: int,
+        context: Context | None = None,
+        on_channel: Callable[[Channel], None] | None = None,
     ) -> Channel | None:
         """Next (+1) or previous (-1) channel in the selected group.
 
         Worked out once the tune before it has finished, so quick presses each move on.
+        `on_channel` hears the channel as soon as it is chosen, before it's tuned (TV groups
+        start the other TVs on it then).
         """
         async with self._tune_lock:
-            return await self._async_step_locked(delta, context)
+            return await self._async_step_locked(delta, context, on_channel)
 
-    async def _async_step_locked(self, delta: int, context: Context | None) -> Channel | None:
+    async def _async_step_locked(
+        self,
+        delta: int,
+        context: Context | None,
+        on_channel: Callable[[Channel], None] | None = None,
+    ) -> Channel | None:
         pool = self.current_channels
         if not pool:
             return None
@@ -992,5 +1002,7 @@ class TV:
                 break
         # Time and daily limits (or nothing allowed at all) are refused here, with the reason.
         await async_check(self, self._data.limits, channel, SOURCE_STEP, context)
+        if on_channel is not None:
+            on_channel(channel)
         await self._async_play_locked(channel, None, None, None, SOURCE_STEP, context)
         return channel

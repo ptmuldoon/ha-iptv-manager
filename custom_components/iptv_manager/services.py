@@ -1,4 +1,9 @@
-"""Actions: play_channel, next/previous_channel, refresh, search, send_key, launch_app, ..."""
+"""Actions: play_channel, next/previous_channel, last_channel, refresh, search, send_key,
+launch_app, ...
+
+Channel actions take TVs (entity_id), a TV group (tv_group) or both, and tune them all at the
+same time (groups.py); one TV failing doesn't stop the others.
+"""
 
 from __future__ import annotations
 
@@ -15,7 +20,7 @@ from homeassistant.core import (
     SupportsResponse,
     callback,
 )
-from homeassistant.exceptions import ServiceValidationError, Unauthorized
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError, Unauthorized
 from homeassistant.helpers import config_validation as cv
 from homeassistant.util import dt as dt_util
 
@@ -29,6 +34,15 @@ from .const import (
 )
 from .coordinator import IPTVData, PlaylistCoordinator
 from .discovery import get_app
+from .groups import (
+    Outcome,
+    async_last_together,
+    async_step_together,
+    channel_for,
+    join_names,
+    run_together,
+    summary,
+)
 from .models import Channel, search_channels
 from .player import (
     async_launch_app,
@@ -51,30 +65,47 @@ ATTR_HOLD = "hold"
 ATTR_PLAYLIST = "playlist"
 ATTR_CONFIG_ENTRY = "config_entry_id"  # from the older layout (before sub-entries); still accepted for one release
 ATTR_QUERY = "query"
+ATTR_TV_GROUP = "tv_group"
 ATTR_LIMIT = "limit"
 
 _PLAYLIST_FIELDS = {
     vol.Optional(ATTR_PLAYLIST): cv.string,
     vol.Optional(ATTR_CONFIG_ENTRY): cv.string,
 }
-PLAY_SCHEMA = vol.Schema(
-    {
-        vol.Required(ATTR_ENTITY_ID): cv.entity_ids,
-        vol.Required(ATTR_CHANNEL): cv.string,
-        vol.Optional(ATTR_GROUP): cv.string,
-        vol.Optional(ATTR_METHOD): vol.In(PLAY_METHODS),
-        vol.Optional(ATTR_APP): cv.string,
-        **_PLAYLIST_FIELDS,
-    }
+# TVs: entity_id, a tv_group, or both.
+_TARGET_FIELDS = {
+    vol.Optional(ATTR_ENTITY_ID): cv.entity_ids,
+    vol.Optional(ATTR_TV_GROUP): cv.string,
+}
+
+
+def _targeted(schema: vol.Schema) -> vol.All:
+    return vol.All(schema, cv.has_at_least_one_key(ATTR_ENTITY_ID, ATTR_TV_GROUP))
+
+
+PLAY_SCHEMA = _targeted(
+    vol.Schema(
+        {
+            **_TARGET_FIELDS,
+            vol.Required(ATTR_CHANNEL): cv.string,
+            vol.Optional(ATTR_GROUP): cv.string,
+            vol.Optional(ATTR_METHOD): vol.In(PLAY_METHODS),
+            vol.Optional(ATTR_APP): cv.string,
+            **_PLAYLIST_FIELDS,
+        }
+    )
 )
-STEP_SCHEMA = vol.Schema({vol.Required(ATTR_ENTITY_ID): cv.entity_ids, **_PLAYLIST_FIELDS})
-KEY_SCHEMA = vol.Schema(
-    {
-        vol.Required(ATTR_ENTITY_ID): cv.entity_ids,
-        vol.Required(ATTR_KEY): cv.string,
-        vol.Optional(ATTR_HOLD, default=False): cv.boolean,
-        **_PLAYLIST_FIELDS,
-    }
+STEP_SCHEMA = _targeted(vol.Schema({**_TARGET_FIELDS, **_PLAYLIST_FIELDS}))
+LAST_SCHEMA = _targeted(vol.Schema(_TARGET_FIELDS))
+KEY_SCHEMA = _targeted(
+    vol.Schema(
+        {
+            **_TARGET_FIELDS,
+            vol.Required(ATTR_KEY): cv.string,
+            vol.Optional(ATTR_HOLD, default=False): cv.boolean,
+            **_PLAYLIST_FIELDS,
+        }
+    )
 )
 APP_SCHEMA = vol.Schema(
     {
@@ -150,6 +181,52 @@ def _tv(hass: HomeAssistant, entity_id: str) -> TV:
     return tv
 
 
+def _targets(hass: HomeAssistant, call: ServiceCall) -> list[str]:
+    """The call's media players: entity_id first, then the tv_group's TVs (no repeats).
+    The first one leads: the channel is worked out on it."""
+    players = list(call.data.get(ATTR_ENTITY_ID) or [])
+    if wanted := call.data.get(ATTR_TV_GROUP):
+        data: IPTVData = _hub(hass).runtime_data
+        if (group := data.tv_group(wanted)) is None:
+            names = ", ".join(g.name for g in data.groups) or "none"
+            raise ServiceValidationError(f"No TV group '{wanted}'. TV groups: {names}")
+        if not (tvs := group.tvs(data.tvs)):
+            raise ServiceValidationError(f"TV group {group.name} has no TVs that are set up")
+        players += [tv.player for tv in tvs]
+    return list(dict.fromkeys(players))
+
+
+def _player_name(hass: HomeAssistant, entity_id: str) -> str:
+    data: IPTVData = _hub(hass).runtime_data
+    if (tv := data.tvs.get(entity_id)) is not None:
+        return tv.name
+    state = hass.states.get(entity_id)
+    return state.name if state is not None else entity_id
+
+
+def _raise_failures(outcomes: list[Outcome]) -> None:
+    """One TV: its own error, unchanged. Several: which changed and why the others didn't."""
+    failed = [o for o in outcomes if not o.ok]
+    if not failed:
+        return
+    for o in failed:
+        if not isinstance(o.error, Exception):
+            raise o.error  # KeyboardInterrupt and friends
+    if len(outcomes) == 1:
+        raise failed[0].error
+    for o in failed:
+        _LOGGER.warning("%s didn't change: %s", o.name, o.error)
+    changed = [o.name for o in outcomes if o.ok]
+    text = (
+        f"Changed {join_names(changed)}. Not changed: {summary(outcomes)}"
+        if changed
+        else f"None of the TVs changed: {summary(outcomes)}"
+    )
+    if all(isinstance(o.error, ServiceValidationError | LookupError) for o in failed):
+        raise ServiceValidationError(text)
+    raise HomeAssistantError(text)
+
+
 def _check_playlist(tv: TV, playlist: PlaylistCoordinator | None) -> None:
     if playlist is not None and playlist not in tv.playlists:
         names = ", ".join(p.title for p in tv.playlists) or "none"
@@ -167,46 +244,77 @@ def async_setup_services(hass: HomeAssistant) -> None:
         group = call.data.get(ATTR_GROUP)
         playlist = _playlist(hass, call)
         data: IPTVData = _hub(hass).runtime_data
-        # Look every player's channel up before tuning any of them.
-        plays: list[tuple[str, TV | None, PlaylistCoordinator, Channel]] = []
-        for entity_id in call.data[ATTR_ENTITY_ID]:
-            tv = data.tvs.get(entity_id)
-            if tv is not None:
-                _check_playlist(tv, playlist)
-                if (pool := playlist or tv.active) is None:
-                    raise ServiceValidationError(f"{tv.name} has no loaded playlist")
-                pools = [pool]
-            else:  # a player that isn't a TV: search the given playlist, or all of them
-                pools = [playlist] if playlist else list(data.playlists.values())
-            for pool in pools:
-                if (channel := pool.find_channel(query, group)) is not None:
-                    plays.append((entity_id, tv, pool, channel))
-                    break
-            else:
-                where = f" in {pools[0].title}" if len(pools) == 1 else ""
-                raise ServiceValidationError(f"No channel matching '{query}'{where}")
+        players = _targets(hass, call)
+        # The channel is looked up on the first player (it must exist there); every other
+        # TV gets the same channel from its own active playlist (groups.channel_for).
+        lead = players[0]
+        if (lead_tv := data.tvs.get(lead)) is not None:
+            _check_playlist(lead_tv, playlist)
+            if (pool := playlist or lead_tv.active) is None:
+                raise ServiceValidationError(f"{lead_tv.name} has no loaded playlist")
+            pools = [pool]
+        else:  # a player that isn't a TV: search the given playlist, or all of them
+            pools = [playlist] if playlist else list(data.playlists.values())
+        for pool in pools:
+            if (channel := pool.find_channel(query, group)) is not None:
+                break
+        else:
+            where = f" in {pools[0].title}" if len(pools) == 1 else ""
+            raise ServiceValidationError(f"No channel matching '{query}'{where}")
+
         method, app = call.data.get(ATTR_METHOD), call.data.get(ATTR_APP)
-        for entity_id, tv, pool, channel in plays:
-            if tv is not None:
-                await tv.async_play(channel, pool, method, app, context=call.context)
-            else:
-                await async_play_on_player(
-                    hass,
-                    entity_id,
-                    channel,
-                    method or METHOD_AUTO,
-                    get_app(app) if app else None,
-                    playlist=pool.data,
-                )
+
+        def job(entity_id: str):
+            tv = data.tvs.get(entity_id)
+            if tv is None:  # not a TV (Kodi, Cast...): the lead's channel as it is
+
+                async def play_other() -> Channel:
+                    await async_play_on_player(
+                        hass,
+                        entity_id,
+                        channel,
+                        method or METHOD_AUTO,
+                        get_app(app) if app else None,
+                        playlist=pool.data,
+                    )
+                    return channel
+
+                return play_other
+            found = (channel, pool) if entity_id == lead else channel_for(
+                tv, channel, pool, explicit=playlist is not None
+            )
+
+            async def play_tv() -> Channel:
+                if found is None:
+                    where = tv.active.title if tv.active is not None else "its playlists"
+                    raise ServiceValidationError(f"No channel matching '{channel.name}' in {where}")
+                mine, mine_pool = found
+                await tv.async_play(mine, mine_pool, method, app, context=call.context)
+                return mine
+
+            return play_tv
+
+        _raise_failures(await run_together([(_player_name(hass, p), job(p)) for p in players]))
 
     async def step(call: ServiceCall, delta: int) -> None:
         playlist = _playlist(hass, call)
-        for entity_id in call.data[ATTR_ENTITY_ID]:
-            tv = _tv(hass, entity_id)
-            _check_playlist(tv, playlist)
-            if playlist is not None:
-                tv.set_active(playlist)
-            await tv.async_step(delta, context=call.context)
+        tvs = [_tv(hass, entity_id) for entity_id in _targets(hass, call)]
+        if playlist is not None:
+            _check_playlist(tvs[0], playlist)
+            for tv in tvs:
+                if playlist in tv.playlists:
+                    tv.set_active(playlist)
+        if len(tvs) == 1:
+            await tvs[0].async_step(delta, context=call.context)
+            return
+        _raise_failures(await async_step_together(tvs[0], tvs[1:], delta, call.context))
+
+    async def last_channel(call: ServiceCall) -> None:
+        tvs = [_tv(hass, entity_id) for entity_id in _targets(hass, call)]
+        outcomes = await async_last_together(tvs[0], tvs[1:], context=call.context)
+        if outcomes is None:
+            raise ServiceValidationError(f"{tvs[0].name} has no earlier channel to go back to")
+        _raise_failures(outcomes)
 
     async def next_channel(call: ServiceCall) -> None:
         await step(call, +1)
@@ -268,21 +376,35 @@ def async_setup_services(hass: HomeAssistant) -> None:
     async def send_key(call: ServiceCall) -> None:
         key = normalize_key(call.data[ATTR_KEY])
         tvs = _hub(hass).runtime_data.tvs
-        for entity_id in call.data[ATTR_ENTITY_ID]:
+
+        async def press(entity_id: str) -> None:
             tv = tvs.get(entity_id)
             if key in ("CHANNEL_UP", "CHANNEL_DOWN") and not can_send_keys(hass, entity_id):
                 # Kodi, Cast, Roku...: no IPTV app to take the key, so step through the playlist.
                 await _tv(hass, entity_id).async_step(
                     1 if key == "CHANNEL_UP" else -1, context=call.context
                 )
-                continue
+                return
             if key in ("POWER", "WAKEUP") and tv is not None and tv.is_asleep:
                 # Power on with turn_on / Wake-on-LAN (and the volume device), instead of a
                 # key the sleeping box may not get. Without a way to wake it, send the key.
                 if await tv.async_wake():
-                    continue
+                    return
             volume = tv.volume_player if tv is not None and key in VOLUME_KEYS else None
             await async_send_key(hass, entity_id, key, volume, hold=call.data[ATTR_HOLD])
+
+        players = _targets(hass, call)
+        if len(players) == 1:
+            await press(players[0])
+            return
+
+        def job(entity_id: str):
+            async def run() -> None:
+                await press(entity_id)
+
+            return run
+
+        _raise_failures(await run_together([(_player_name(hass, p), job(p)) for p in players]))
 
     async def launch_app(call: ServiceCall) -> None:
         tvs = _hub(hass).runtime_data.tvs
@@ -365,6 +487,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
     )
     hass.services.async_register(DOMAIN, "next_channel", next_channel, schema=STEP_SCHEMA)
     hass.services.async_register(DOMAIN, "previous_channel", previous_channel, schema=STEP_SCHEMA)
+    hass.services.async_register(DOMAIN, "last_channel", last_channel, schema=LAST_SCHEMA)
     hass.services.async_register(DOMAIN, "refresh_playlist", refresh_playlist, schema=REFRESH_SCHEMA)
     hass.services.async_register(DOMAIN, "send_key", send_key, schema=KEY_SCHEMA)
     hass.services.async_register(DOMAIN, "launch_app", launch_app, schema=APP_SCHEMA)

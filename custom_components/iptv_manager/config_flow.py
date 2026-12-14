@@ -6,6 +6,7 @@ First install:  source (M3U or Xtream) -> playlist settings -> channel filter ->
   Playlist ✎:   M3U URL / Xtream login (checked), or settings -> filter -> categories
 + Add TV:       media player -> IPTV app (Android only) -> volume & play method -> playlists
   TV ✎:         active playlist (quick switch, no reload), or the same settings pages
++ Add TV group: name, TVs, other names -> (no playlist in common? say so) -> saved
 """
 
 from __future__ import annotations
@@ -66,6 +67,8 @@ from .const import (
     CONF_TVS,
     CONF_USERS,
     SUBENTRY_LIMIT,
+    SUBENTRY_TV_GROUP,
+    CONF_ALIASES,
     APP_NONE,
     CONF_ANDROID_PACKAGE,
     CONF_APP_DISPLAY_NAME,
@@ -119,6 +122,7 @@ from .const import (
 )
 from .coordinator import epg_store_key, store_key
 from .epg import split_urls
+from .groups import fold, parse_aliases
 from .discovery import (
     ANDROID_PLATFORMS,
     KNOWN_APPS,
@@ -766,6 +770,7 @@ class IPTVConfigFlow(_PlaylistSteps, _TVSteps, ConfigFlow, domain=DOMAIN):
             SUBENTRY_PLAYLIST: PlaylistSubentryFlow,
             SUBENTRY_TV: TVSubentryFlow,
             SUBENTRY_LIMIT: LimitSubentryFlow,
+            SUBENTRY_TV_GROUP: TVGroupSubentryFlow,
         }
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
@@ -1095,3 +1100,103 @@ class LimitSubentryFlow(_SubentryBase):
             }
         )
         return self.async_show_form(step_id=step_id, data_schema=schema, errors=errors)
+
+
+class TVGroupSubentryFlow(_SubentryBase):
+    """+ Add TV group, and a group's ✎: TVs that channel changes go to together."""
+
+    def __init__(self) -> None:
+        self._title = ""
+        self._data: dict[str, Any] = {}
+        self._editing = False
+
+    async def async_step_user(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        return await self._async_group_form("user", user_input, {})
+
+    async def async_step_reconfigure(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        self._editing = True
+        subentry = self._get_reconfigure_subentry()
+        current = {CONF_NAME: subentry.title, **subentry.data}
+        current[CONF_ALIASES] = ", ".join(parse_aliases(subentry.data.get(CONF_ALIASES)))
+        return await self._async_group_form("reconfigure", user_input, current)
+
+    def _taken_names(self) -> set[str]:
+        """Names and other names of the other groups (folded)."""
+        mine = self._get_reconfigure_subentry().subentry_id if self._editing else None
+        taken: set[str] = set()
+        for sub in self._subentries(SUBENTRY_TV_GROUP):
+            if sub.subentry_id != mine:
+                taken |= {fold(n) for n in [sub.title, *parse_aliases(sub.data.get(CONF_ALIASES))]}
+        return taken
+
+    def _no_common_playlist(self, players: list[str]) -> list[str]:
+        """Empty when the TVs share a playlist; else "TV: playlists" lines for the warning."""
+        playlists = {s.subentry_id: s.title for s in self._subentries(SUBENTRY_PLAYLIST)}
+        by_player = {s.data.get(CONF_PLAYER): s for s in self._subentries(SUBENTRY_TV)}
+        sets: list[tuple[str, set[str]]] = []
+        for player in players:
+            if (sub := by_player.get(player)) is None:
+                continue
+            ids = sub.data.get(CONF_PLAYLISTS)
+            sets.append((sub.title, set(ids if ids is not None else playlists) & set(playlists)))
+        if not sets or set.intersection(*(ids for _t, ids in sets)):
+            return []
+        return [
+            f"{title}: {', '.join(sorted(playlists[i] for i in ids)) or 'none'}" for title, ids in sets
+        ]
+
+    async def _async_group_form(
+        self, step_id: str, user_input: dict[str, Any] | None, current: dict[str, Any]
+    ) -> SubentryFlowResult:
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            title = " ".join(str(user_input.get(CONF_NAME, "")).split())
+            players = list(dict.fromkeys(user_input.get(CONF_TVS) or []))
+            aliases = parse_aliases(user_input.get(CONF_ALIASES))
+            names = [fold(n) for n in [title, *aliases]]
+            if not title:
+                errors[CONF_NAME] = "name_needed"
+            elif len(players) < 2:
+                errors[CONF_TVS] = "too_few_tvs"
+            elif set(names) & self._taken_names() or len(set(names)) < len(names):
+                errors["base"] = "name_taken"
+            else:
+                self._title = title
+                self._data = {CONF_TVS: players}
+                if aliases:
+                    self._data[CONF_ALIASES] = aliases
+                if self._no_common_playlist(players):
+                    return await self.async_step_no_common_playlist()
+                return self._async_save()
+            current = {**current, **user_input}
+
+        tvs = [SelectOptionDict(value=s.data[CONF_PLAYER], label=s.title) for s in self._subentries(SUBENTRY_TV)]
+        schema = vol.Schema(
+            {
+                vol.Required(CONF_NAME, default=current.get(CONF_NAME, "")): str,
+                vol.Required(CONF_TVS, default=current.get(CONF_TVS, [])): SelectSelector(
+                    SelectSelectorConfig(options=tvs, multiple=True, mode=SelectSelectorMode.LIST)
+                ),
+                vol.Optional(CONF_ALIASES, default=current.get(CONF_ALIASES) or ""): str,
+            }
+        )
+        return self.async_show_form(step_id=step_id, data_schema=schema, errors=errors)
+
+    async def async_step_no_common_playlist(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """The TVs have no playlist in common: still allowed (channels are found by name)."""
+        if user_input is not None:
+            return self._async_save()
+        return self.async_show_form(
+            step_id="no_common_playlist",
+            data_schema=vol.Schema({}),
+            description_placeholders={"tvs": "\n".join(f"- {line}" for line in self._no_common_playlist(self._data[CONF_TVS]))},
+        )
+
+    def _async_save(self) -> SubentryFlowResult:
+        if self._editing:
+            return self.async_update_and_abort(
+                self._get_entry(), self._get_reconfigure_subentry(), title=self._title, data=self._data
+            )
+        return self.async_create_entry(title=self._title, data=self._data)

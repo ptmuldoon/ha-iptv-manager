@@ -6,12 +6,16 @@
  *   style: auto | onn | onn_pro | firetv | streamer | appletv | shield | roku | classic
  *   voice_button: assist (default: Home Assistant Assist for this TV) | device (the box's assistant) | none
  *   transparent: true (no card background, for pop-ups)
+ *   tvs: [media_player.bar, media_player.roku]   (optional: also change these TVs' channel)
+ *   tv_group: Basement TVs                         (optional: also change this TV group's channel)
+ *     With tvs or tv_group, channel picks (dropdown, favorites, number pad, search) and
+ *     channel up/down go to every TV at once; other keys and volume stay on `entity`.
  *
  * Button layouts are modelled on common streaming-device remotes. Brand logos are
  * not reproduced; app buttons are plain text pills you can configure.
  */
 
-const CARD_VERSION = "0.5.2";
+const CARD_VERSION = "0.6.0";
 
 /* --------------------------------------------------------------- buttons */
 const BUTTONS = {
@@ -410,6 +414,8 @@ ha-card { overflow: hidden; }
 /* transparent: true, for a card inside a pop-up or another card's background */
 ha-card.transparent { background: none; box-shadow: none; border: none; }
 .wrap { display: flex; flex-wrap: wrap; gap: 20px; justify-content: center; align-items: flex-start; padding: 18px 12px; }
+.together { width: 100%; display: flex; align-items: center; justify-content: center; gap: 4px; font-size: 0.8rem; color: var(--secondary-text-color); margin: 2px 0 -4px; }
+.together ha-icon { --mdc-icon-size: 16px; }
 .title { width: 100%; text-align: center; font-weight: 500; font-size: 1.05rem; color: var(--primary-text-color); margin: -4px 0 -6px; }
 
 /* remote body */
@@ -669,6 +675,8 @@ class IPTVRemoteCard extends HTMLElement {
     return {
       schema: [
         { name: "entity", required: true, selector: { entity: { domain: "media_player" } } },
+        { name: "tvs", selector: { entity: { domain: "media_player", multiple: true } } },
+        { name: "tv_group", selector: { text: {} } },
         {
           name: "style",
           selector: {
@@ -738,13 +746,15 @@ class IPTVRemoteCard extends HTMLElement {
         })),
       ],
       computeHelper: (s) =>
-        /^app_1$/.test(s.name) ? "Not used when the card's YAML has an apps: list." : undefined,
+        /^app_1$/.test(s.name) ? "Not used when the card's YAML has an apps: list." :
+        s.name === "tvs" ? "Channel changes (dropdown, favorites, number pad, search, channel up/down) also go to these TVs, at the same time. Other keys and volume stay on the media player above." :
+        s.name === "tv_group" ? "Or the name of a TV group set up under IPTV Manager." : undefined,
       computeLabel: (s) =>
         /^app_\d+$/.test(s.name) ? "App" :
         /^app_\d+_app$/.test(s.name) ? "Package (for Other app, e.g. com.example.app)" :
         /^app_\d+_name$/.test(s.name) ? "Button text (empty: the app's name)" :
         /^app_\d+_icon$/.test(s.name) ? "Icon instead of text (optional)" :
-        ({ entity: "Media player", style: "Remote style", name: "Title", show_remote: "Show the remote (off: just now playing, favorites, dropdowns and search)", show_now_playing: "Show now playing", show_favorites: "Show favorite channels", favorites_style: "Favorites as", show_numpad: "Show channel number pad", show_dropdowns: "Show category and channel dropdowns", show_search: "Show channel search", show_playlist_picker: "Show playlist picker (players in several playlists)", show_app_picker: "Show IPTV app picker (boxes with several IPTV apps)", hide_missing_apps: "Hide app buttons for apps that aren't installed (ADB, Roku, Apple TV)", voice_button: "Voice button", assist_pipeline: "Assist pipeline (empty: your preferred one)", assist_speak: "Speak Assist's answer on this phone or tablet", transparent: "Transparent background (inside a pop-up)" }[s.name]),
+        ({ entity: "Media player", tvs: "Also change the channel on", tv_group: "Also change the channel on this TV group", style: "Remote style", name: "Title", show_remote: "Show the remote (off: just now playing, favorites, dropdowns and search)", show_now_playing: "Show now playing", show_favorites: "Show favorite channels", favorites_style: "Favorites as", show_numpad: "Show channel number pad", show_dropdowns: "Show category and channel dropdowns", show_search: "Show channel search", show_playlist_picker: "Show playlist picker (players in several playlists)", show_app_picker: "Show IPTV app picker (boxes with several IPTV apps)", hide_missing_apps: "Hide app buttons for apps that aren't installed (ADB, Roku, Apple TV)", voice_button: "Voice button", assist_pipeline: "Assist pipeline (empty: your preferred one)", assist_speak: "Speak Assist's answer on this phone or tablet", transparent: "Transparent background (inside a pop-up)" }[s.name]),
     };
   }
 
@@ -807,7 +817,42 @@ class IPTVRemoteCard extends HTMLElement {
     }
   }
 
-  _key(key, hold = false) { return this._call("send_key", hold ? { key, hold: true } : { key }); }
+  /** "Channels also change on: Bar TV, Roku TV" under the title (tvs / tv_group). */
+  _togetherHint() {
+    const together = this._together();
+    if (!together) return "";
+    const names = together.extra.map((e) => this._hass?.states[e]?.attributes.friendly_name || e);
+    if (together.group) names.push(together.group);
+    return `<div class="together"><ha-icon icon="mdi:television-shimmer"></ha-icon>Channels also change on: ${esc(names.join(", "))}</div>`;
+  }
+
+  /** The other TVs that change channel together with this one (tvs / tv_group options). */
+  _together() {
+    const extra = [].concat(this._config.tvs || []).filter((e) => typeof e === "string" && e && e !== this._config.entity);
+    const group = typeof this._config.tv_group === "string" ? this._config.tv_group.trim() : "";
+    return extra.length || group ? { extra, group } : null;
+  }
+
+  /** A channel action for this TV and, with tvs / tv_group, the others too. Together, the
+   * channel comes from this TV's active playlist and each other TV finds it in its own, so
+   * the playlist is only sent when `keepPlaylist` (a search result from a given playlist). */
+  async _tuneAll(service, data = {}, keepPlaylist = false) {
+    const together = this._together();
+    if (!together) return this._call(service, data);
+    const body = { ...data, entity_id: [this._config.entity, ...together.extra] };
+    if (together.group) body.tv_group = together.group;
+    if (!keepPlaylist) delete body.playlist;
+    try {
+      await this._hass.callService("iptv_manager", service, body);
+    } catch (err) {
+      this._toast(err?.message || String(err));
+    }
+  }
+
+  _key(key, hold = false) {
+    if (!hold && (key === "CHANNEL_UP" || key === "CHANNEL_DOWN") && this._together()) return this._tuneAll("send_key", { key });
+    return this._call("send_key", hold ? { key, hold: true } : { key });
+  }
 
   /** Press handling with hold-to-repeat and keyboard support. */
   _bind(el, fn, repeat = false) {
@@ -1183,6 +1228,7 @@ class IPTVRemoteCard extends HTMLElement {
       <ha-card class="${this._config.transparent ? "transparent" : ""}">
         <div class="wrap ${this._config.show_remote === false ? "compact" : ""}">
           ${title ? `<div class="title">${esc(title)}</div>` : ""}
+          ${this._togetherHint()}
           ${picker}
           ${this._voiceAssist() ? `<div class="assist" hidden aria-live="polite"><div class="said"></div><div class="reply"></div><input type="text" class="ask" placeholder="Ask Home Assistant\u2026" aria-label="Ask Home Assistant" hidden></div>` : ""}
           ${this._config.show_remote === false ? "" : `<div class="${skin.grid ? "classic" : `remote ${skinName} ${skin.vars["--glow"] ? "lit" : ""}`}" style="${vars}" aria-label="${skin.label} remote">${body}</div>`}
@@ -1234,7 +1280,7 @@ class IPTVRemoteCard extends HTMLElement {
       if (value === "toggle") {
         this._call(a.channel_favorite ? "remove_favorite" : "add_favorite", this._playlistData({}));
       } else if (value.startsWith("f:") && list[Number(value.slice(2))]) {
-        this._call("play_channel", this._playlistData({ channel: list[Number(value.slice(2))].name }));
+        this._tuneAll("play_channel", this._playlistData({ channel: list[Number(value.slice(2))].name }));
       }
       // Back to the channel playing (or the placeholder) until the TV reports the change.
       this._lastFavs = undefined;
@@ -1246,7 +1292,13 @@ class IPTVRemoteCard extends HTMLElement {
     });
     root.querySelector(".dd .chn")?.addEventListener("change", (ev) => {
       const sel = this._linkedSelect();
-      if (sel && ev.target.value) this._pick(sel.entity_id, ev.target.value);
+      if (!sel || !ev.target.value) return;
+      // Options read "number \u00b7 name". Together: tune every TV by that number.
+      const number = ev.target.value.split(" \u00b7 ")[0].trim();
+      if (this._together() && /^\d+$/.test(number)) {
+        this._haptic();
+        this._tuneAll("play_channel", { channel: number });
+      } else this._pick(sel.entity_id, ev.target.value);
     });
     this._lastDd = undefined;
     const input = root.querySelector(".search input");
@@ -1436,7 +1488,7 @@ class IPTVRemoteCard extends HTMLElement {
       .map((f, i) => `<button data-fav="${i}" title="Watch ${esc(f.name)}"><span class="num">${esc(f.number)}</span>${esc(f.name)}</button>`)
       .join("");
     row.querySelectorAll("[data-fav]").forEach((el) => this._bind(el, () =>
-      this._call("play_channel", this._playlistData({ channel: list[Number(el.dataset.fav)].name }))));
+      this._tuneAll("play_channel", this._playlistData({ channel: list[Number(el.dataset.fav)].name }))));
   }
 
   // Favorites as a dropdown: pick one to tune it; the last entry adds or removes the
@@ -1481,7 +1533,7 @@ class IPTVRemoteCard extends HTMLElement {
     const entry = this.shadowRoot.querySelector(".entry");
     if (!digits) return;
     entry.textContent = `Tuning ${digits}\u2026`;
-    await this._call("play_channel", this._playlistData({ channel: digits }));
+    await this._tuneAll("play_channel", this._playlistData({ channel: digits }));
     entry.textContent = "Enter channel number";
     entry.classList.add("empty");
   }
@@ -1518,7 +1570,7 @@ class IPTVRemoteCard extends HTMLElement {
     list.querySelectorAll("button").forEach((el) => el.addEventListener("click", () => {
       const c = channels[Number(el.dataset.i)];
       this._haptic();
-      this._call("play_channel", { channel: String(c.number), playlist: c.playlist_id });
+      this._tuneAll("play_channel", { channel: String(c.number), playlist: c.playlist_id }, true);
     }));
   }
 }

@@ -44,7 +44,7 @@ async def fake_play_on_player(hass, player, channel, method, app, delay, playlis
     busy[0] -= 1
 async def fake_check(*a): pass
 
-g = {"asyncio": asyncio, "time": types.SimpleNamespace(monotonic=lambda: clock[0]), "Any": object,
+g = {"asyncio": asyncio, "time": types.SimpleNamespace(monotonic=lambda: clock[0]), "Any": object, "Callable": __import__("collections.abc").abc.Callable,
      "Channel": Channel, "PlaylistCoordinator": object, "Context": object, "HomeAssistantError": Exception,
      "async_check": fake_check, "async_play_on_player": fake_play_on_player, "get_app": lambda p: None,
      "SOURCE_ACTION": "action", "SOURCE_STEP": "next_previous", "CONF_PLAY_METHOD": "play_method",
