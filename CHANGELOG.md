@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.2 (not released yet)
+
+- **README: a Requirements box at the top**: Home Assistant version, the TV already in Home Assistant, the Android TV (ADB) integration for Android boxes (what needs it and what works with Android TV Remote), and the IPTV app with the same playlist.
+- ***Add TV* warns when the app needs ADB:** picking TiviMate, iMPlayer, Nobuffr or IPTV Deck for a TV connected with Android TV Remote now shows why it won't tune and how to add the device with the Android TV integration, with *Pick another app* or *Continue anyway*.
+
 ## 0.5.1 (2026-12-13)
 
 - **Fixed: first-time setup failed with "Unknown error occurred"** after the *Channel filter* screen on newer Home Assistant versions ("doesn't support step next" in the log). The *Add a TV?* screen now has its own step. A new check (`dev/test_flow_steps.py`) makes sure every setup screen has one.

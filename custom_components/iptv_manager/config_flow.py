@@ -122,6 +122,11 @@ from .epg import split_urls
 from .discovery import (
     ANDROID_PLATFORMS,
     KNOWN_APPS,
+    NUMBERS_GROUP,
+    NUMBERS_GROUP_BLIND,
+    NUMBERS_GROUP_SIDEBAR,
+    NUMBERS_NAME,
+    get_app,
     app_display_name,
     async_detect_apps,
     discover_players,
@@ -136,6 +141,15 @@ _LOGGER = logging.getLogger(__name__)
 CONF_RESCAN = "rescan"  # form-only checkbox, never stored
 SOURCE_KEYS = (CONF_SOURCE_TYPE, CONF_M3U_URL, CONF_EPG_URL, CONF_SERVER, CONF_USERNAME, CONF_PASSWORD, CONF_OUTPUT_FORMAT)
 CHECKLIST_KEYS = (CONF_SHOWN_GROUPS, CONF_KNOWN_GROUPS, CONF_HIDDEN_GROUPS)
+# Apps tuned by opening the channel's group or by name: that takes ADB (Android TV integration).
+# Android TV Remote can only type the playlist number, which these apps don't understand.
+NEEDS_ADB = {NUMBERS_GROUP, NUMBERS_GROUP_BLIND, NUMBERS_GROUP_SIDEBAR, NUMBERS_NAME}
+
+
+def app_needs_adb(platform: str | None, package: str | None) -> bool:
+    """True when the app can't be tuned through this player's integration (Android TV Remote)."""
+    app = get_app(package)
+    return platform == "androidtv_remote" and app is not None and app.numbers in NEEDS_ADB
 
 type FlowResult = ConfigFlowResult | SubentryFlowResult
 
@@ -525,6 +539,8 @@ class _TVSteps:
             if user_input.get(CONF_RESCAN):
                 return await self.async_step_app()
             self._tv.pop(CONF_ANDROID_PACKAGE, None)
+            if app_needs_adb(player_platform(self.hass, self._tv[CONF_PLAYER]), chosen):
+                return await self.async_step_adb_needed()
             return await self.async_step_tv_options()
 
         detected, notes = await async_detect_apps(self.hass, [self._tv[CONF_PLAYER]])
@@ -581,6 +597,17 @@ class _TVSteps:
                 }
             ),
             description_placeholders={"detected": "\n\n".join(lines)},
+        )
+
+    async def async_step_adb_needed(self, user_input: dict[str, Any] | None = None) -> FlowResult:
+        """Warn that the chosen app needs the Android TV (ADB) integration: pick another app or go on."""
+        return self.async_show_menu(
+            step_id="adb_needed",
+            menu_options=["app", "tv_options"],
+            description_placeholders={
+                "app": self._name_for(self._tv[CONF_IPTV_APP]),
+                "player": player_name(self.hass, self._tv[CONF_PLAYER]),
+            },
         )
 
     def _name_for(self, package: str) -> str:
