@@ -145,7 +145,7 @@
       "invalid_auth": "The provider rejected the login, or the account is not active ({reason}).",
       "invalid_playlist": "That URL did not return an M3U playlist ({reason}).",
       "invalid_epg": "That program guide link didn't work ({reason}). Check it, or leave the field empty.",
-      "invalid_mac": "That isn't a MAC address. Use 12 hex digits, for example b0:b3:69:33:b8:eb.",
+      "invalid_mac": "That isn't a MAC address. Use 12 hex digits, for example 00:11:22:33:44:55.",
       "invalid_app_numbers": "Write one channel per line as name = number, for example US: ESPN = 206.",
       "unknown": "Unexpected error, see the Home Assistant log.",
       "password_required": "Enter the password for this server and username.",
@@ -287,7 +287,7 @@
         "invalid_auth": "The provider rejected the login, or the account is not active ({reason}).",
         "invalid_playlist": "That URL did not return an M3U playlist ({reason}).",
         "invalid_epg": "That program guide link didn't work ({reason}). Check it, or leave the field empty.",
-        "invalid_mac": "That isn't a MAC address. Use 12 hex digits, for example b0:b3:69:33:b8:eb.",
+        "invalid_mac": "That isn't a MAC address. Use 12 hex digits, for example 00:11:22:33:44:55.",
       "invalid_app_numbers": "Write one channel per line as name = number, for example US: ESPN = 206.",
         "unknown": "Unexpected error, see the Home Assistant log.",
         "password_required": "Enter the password for this server and username.",
@@ -499,7 +499,7 @@
           "invalid_auth": "The provider rejected the login, or the account is not active ({reason}).",
           "invalid_playlist": "That URL did not return an M3U playlist ({reason}).",
           "invalid_epg": "That program guide link didn't work ({reason}). Check it, or leave the field empty.",
-          "invalid_mac": "That isn't a MAC address. Use 12 hex digits, for example b0:b3:69:33:b8:eb.",
+          "invalid_mac": "That isn't a MAC address. Use 12 hex digits, for example 00:11:22:33:44:55.",
       "invalid_app_numbers": "Write one channel per line as name = number, for example US: ESPN = 206."
         },
         "abort": {
@@ -532,7 +532,7 @@
           "invalid_auth": "The provider rejected the login, or the account is not active ({reason}).",
           "invalid_playlist": "That URL did not return an M3U playlist ({reason}).",
           "invalid_epg": "That program guide link didn't work ({reason}). Check it, or leave the field empty.",
-          "invalid_mac": "That isn't a MAC address. Use 12 hex digits, for example b0:b3:69:33:b8:eb.",
+          "invalid_mac": "That isn't a MAC address. Use 12 hex digits, for example 00:11:22:33:44:55.",
       "invalid_app_numbers": "Write one channel per line as name = number, for example US: ESPN = 206."
         },
         "abort": {

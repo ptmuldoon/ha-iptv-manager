@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.5.0 (not released yet): first public beta
+## 0.5.0 (2026-12-13): first public beta
 
 Tested on an onn 4K Pro with the Android TV (ADB) integration. Other devices are supported but not yet tested on real hardware; see the device table at the top of the README. Device reports are welcome.
 
