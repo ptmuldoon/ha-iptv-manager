@@ -3,6 +3,7 @@
 ## 0.5.2 (not released yet)
 
 - **README: a Requirements box at the top**: Home Assistant version, the TV already in Home Assistant, the Android TV (ADB) integration for Android boxes (what needs it and what works with Android TV Remote), and the IPTV app with the same playlist.
+- **Manifest category** `media_entertainment.tv_streaming`, so Home Assistant and the Marketplace can file IPTV Manager under TV & streaming.
 - ***Add TV* warns when the app needs ADB:** picking TiviMate, iMPlayer, Nobuffr or IPTV Deck for a TV connected with Android TV Remote now shows why it won't tune and how to add the device with the Android TV integration, with *Pick another app* or *Continue anyway*.
 
 ## 0.5.1 (2026-12-13)

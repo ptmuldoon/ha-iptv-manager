@@ -6,6 +6,9 @@
     "androidtv",
     "androidtv_remote"
   ],
+  "categories": [
+    "media_entertainment.tv_streaming"
+  ],
   "codeowners": [
     "@ptmuldoon"
   ],
