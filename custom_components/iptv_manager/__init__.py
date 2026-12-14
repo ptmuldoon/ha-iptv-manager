@@ -100,7 +100,7 @@ async def _async_register_card(hass: HomeAssistant) -> None:
 async def async_setup_entry(hass: HomeAssistant, entry: IPTVConfigEntry) -> bool:
     """Set up IPTV Manager: every playlist, then every TV."""
     if entry.data.get(CONF_ABSORBED):
-        # A pre-1.0 playlist entry merged into the hub; the hub removes it once it's up.
+        # An older-layout playlist entry (before sub-entries) merged into the hub; the hub removes it once it's up.
         return True
 
     data = IPTVData()
@@ -168,7 +168,7 @@ async def _async_remove_stale_caches(hass: HomeAssistant, entry: IPTVConfigEntry
     """Delete the cache files of playlists that no longer exist (removed with their ✎ → Delete).
 
     Only names shaped like a playlist cache are touched, and never one that belongs to a
-    playlist or to a config entry (pre-1.0 caches are keyed by entry id until merged).
+    playlist or to a config entry (caches from before sub-entries are keyed by entry id until merged).
     """
     keep = {s.subentry_id for s in entry.subentries.values() if s.subentry_type == SUBENTRY_PLAYLIST}
     keep |= {e.entry_id for e in hass.config_entries.async_entries(DOMAIN)}
@@ -189,7 +189,7 @@ async def _async_remove_stale_caches(hass: HomeAssistant, entry: IPTVConfigEntry
 
 
 def _async_remove_stale_devices(hass: HomeAssistant, entry: ConfigEntry, data: IPTVData) -> None:
-    """Remove playlist devices of deleted playlists (and pre-1.0 playlist devices)."""
+    """Remove playlist devices of deleted playlists (and playlist devices from before sub-entries)."""
     wanted = {(DOMAIN, pid) for pid in data.playlists} | {(DOMAIN, f"tv_{p}") for p in data.tvs}
     registry = dr.async_get(hass)
     for device in dr.async_entries_for_config_entry(registry, entry.entry_id):
@@ -200,7 +200,7 @@ def _async_remove_stale_devices(hass: HomeAssistant, entry: ConfigEntry, data: I
 
 # --------------------------------------------------------------------- migration
 async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """1.0: merge every pre-1.0 playlist entry into one entry with sub-entries."""
+    """Merge every older-layout playlist entry (one per playlist) into one entry with sub-entries."""
     if entry.version > ENTRY_VERSION:
         return False
     if entry.version == ENTRY_VERSION:

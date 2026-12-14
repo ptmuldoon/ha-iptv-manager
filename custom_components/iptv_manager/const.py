@@ -2,7 +2,7 @@
 
 DOMAIN = "iptv_manager"
 
-# Config entry layout (1.0): one hub entry; playlists and TVs are config sub-entries.
+# Config entry layout (sub-entries): one hub entry; playlists and TVs are config sub-entries.
 ENTRY_VERSION = 2
 SUBENTRY_PLAYLIST = "playlist"
 SUBENTRY_TV = "tv"
@@ -25,8 +25,8 @@ CONF_FOLLOW_APP = "follow_app"  # TV: follow channel changes made in the app (de
 CONF_APP_NUMBERS = "app_numbers"  # TV: {channel name or playlist number: the IPTV app's own number}
 CONF_WAKE_MAC = "wake_mac"  # TV: Wake-on-LAN MAC of the box, sent before tuning when it is asleep
 CONF_WAKE_VOLUME = "wake_volume_device"  # TV: also switch on the volume device (TV / soundbar)
-CONF_LEGACY_IDS = "legacy_ids"  # hub: {pre-1.0 config entry id: playlist sub-entry id}
-CONF_ABSORBED = "absorbed_into"  # pre-1.0 entry merged into the hub; removed after setup
+CONF_LEGACY_IDS = "legacy_ids"  # hub: {older-layout config entry id: playlist sub-entry id}
+CONF_ABSORBED = "absorbed_into"  # older-layout entry merged into the hub; removed after setup
 
 CONF_SOURCE_TYPE = "source_type"
 SOURCE_M3U = "m3u"
@@ -41,7 +41,7 @@ OUTPUT_FORMATS = ["ts", "m3u8"]
 
 CONF_UPDATE_INTERVAL = "update_interval"
 CONF_REFRESH_TIME = "refresh_time"  # playlist: "HH:MM[:SS]" = refresh once a day then, instead of every N hours
-CONF_MEDIA_PLAYERS = "media_players"  # pre-1.0 only
+CONF_MEDIA_PLAYERS = "media_players"  # older layout (before sub-entries) only
 CONF_PLAY_METHOD = "play_method"
 CONF_ANDROID_PACKAGE = "android_package"  # legacy (0.1.0), replaced by CONF_IPTV_APP
 CONF_IPTV_APP = "iptv_app"
@@ -51,7 +51,7 @@ CONF_APP_DISPLAY_NAME = "app_display_name"  # form field only
 CONF_LIVE_ONLY = "live_only"
 CONF_USER_AGENT = "user_agent"  # sent to the provider; some only answer known IPTV apps
 DEFAULT_USER_AGENT = "IPTVSmartersPlayer"
-CONF_VOLUME_PLAYERS = "volume_players"  # pre-1.0 only: {player: volume media_player}
+CONF_VOLUME_PLAYERS = "volume_players"  # older layout (before sub-entries) only: {player: volume media_player}
 CONF_CHANNEL_FILTER = "channel_filter"  # preset: FILTER_*
 CONF_HIDDEN_GROUPS = "hidden_groups"  # 0.6.0 only: categories hidden on top of the preset
 CONF_HIDE_ADULT = "hide_adult"
@@ -99,7 +99,7 @@ MAX_SELECT_OPTIONS = 500  # keeps select entity attributes a sane size
 STORAGE_VERSION = 1
 TV_STATE_STORE = f"{DOMAIN}.tv_state"  # {player: {"active": playlist id, "group": name}}
 
-# Settings that belong to a playlist sub-entry (everything else in a pre-1.0 entry was per TV).
+# Settings that belong to a playlist sub-entry (everything else in an older-layout entry was per TV).
 PLAYLIST_SETTINGS = (
     "update_interval",
     "live_only",

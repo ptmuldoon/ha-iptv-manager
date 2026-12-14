@@ -49,7 +49,7 @@ ATTR_APP = "app"
 ATTR_KEY = "key"
 ATTR_HOLD = "hold"
 ATTR_PLAYLIST = "playlist"
-ATTR_CONFIG_ENTRY = "config_entry_id"  # before 1.0; still accepted for one release
+ATTR_CONFIG_ENTRY = "config_entry_id"  # from the older layout (before sub-entries); still accepted for one release
 ATTR_QUERY = "query"
 ATTR_LIMIT = "limit"
 
