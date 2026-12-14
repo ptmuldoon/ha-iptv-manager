@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.6.0 (not released yet)
+## 0.6.0 (2026-12-14)
 
 - **Several TVs at once.** Channel actions (`play_channel`, `next_channel`, `previous_channel`, `send_key`) now tune all the TVs they're given at the same time instead of one after another, and one TV failing no longer stops the others: the error names the TVs that didn't change and why.
 - **TV groups** (*+ Add TV group*): a name, two or more TVs and optional other names, used as `tv_group` in actions, on the remote card and by voice. The TVs keep their own IPTV apps. The channel is looked up on the first TV and found by name in each other TV's active playlist; the setup warns (but still saves) when the TVs share no playlist.
@@ -8,6 +8,7 @@
 - **New action `last_channel`** (one TV, several, or a group).
 - **Voice:** "watch ESPN on all the basement TVs", "on the basement TVs", "on every TV", "on <TV group>", and "go back on all the TVs". Update your copy of `custom_sentences/en/iptv_manager.yaml` (new list `iptv_tv_group`).
 - **Remote card:** `tvs:` and `tv_group:` options; channel picks and channel up/down go to every TV, other keys stay on the card's TV.
+- **Shorter README:** an overview and quick start, with the details moved to pages in [`docs/`](docs/) (playlists, TVs, devices, apps, remote card, voice, automations).
 
 ## 0.5.2 (2026-12-13)
 
