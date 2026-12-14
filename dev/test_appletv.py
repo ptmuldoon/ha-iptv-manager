@@ -25,7 +25,7 @@ class Reg:
 er = mod("homeassistant.helpers.entity_registry", async_get=lambda hass: Reg(),
          async_entries_for_device=lambda reg, dev: [e for e in ENTRIES.values() if e.device_id == dev])
 class _Dev:
-    connections = {("mac", "B0-B3-69-33-B8-EB")}
+    connections = {("mac", "00-11-22-33-44-55")}
 drm = mod("homeassistant.helpers.device_registry", CONNECTION_NETWORK_MAC="mac",
           async_get=lambda hass: types.SimpleNamespace(async_get=lambda dev_id: _Dev()))
 mod("homeassistant.helpers", entity_registry=er, device_registry=drm)

@@ -25,7 +25,7 @@ class Reg:
     def async_get(s, eid): return ENTRIES.get(eid)
 er = mod("homeassistant.helpers.entity_registry", async_get=lambda hass: Reg(), async_entries_for_device=lambda r, d: [])
 class _Dev:
-    connections = {("mac", "B0-B3-69-33-B8-EB")}
+    connections = {("mac", "00-11-22-33-44-55")}
 drm = mod("homeassistant.helpers.device_registry", CONNECTION_NETWORK_MAC="mac",
           async_get=lambda hass: types.SimpleNamespace(async_get=lambda dev_id: _Dev()))
 mod("homeassistant.helpers", entity_registry=er, device_registry=drm)
@@ -177,10 +177,10 @@ asyncio.run(session())
 
 # Wake-on-LAN helpers (player.py)
 player = sys.modules["iptv.player"]
-check(player.normalize_mac("B0-B3-69-33-B8-EB") == "b0:b3:69:33:b8:eb", "dashes, upper case")
-check(player.normalize_mac("b0b3.6933.b8eb") == "b0:b3:69:33:b8:eb", "dotted")
-check(player.normalize_mac("b0:b3:69:33:b8") is None and player.normalize_mac("") is None and player.normalize_mac("zz:b3:69:33:b8:eb") is None, "invalid MACs")
-check(player.device_mac(Hass(), "media_player.adb") == "b0:b3:69:33:b8:eb", "MAC from the device registry")
+check(player.normalize_mac("00-11-22-33-44-55") == "00:11:22:33:44:55", "dashes, upper case")
+check(player.normalize_mac("0011.2233.4455") == "00:11:22:33:44:55", "dotted")
+check(player.normalize_mac("00:11:22:33:44") is None and player.normalize_mac("") is None and player.normalize_mac("zz:11:22:33:44:55") is None, "invalid MACs")
+check(player.device_mac(Hass(), "media_player.adb") == "00:11:22:33:44:55", "MAC from the device registry")
 sent = []
 class FakeSock:
     def __init__(s, *a): pass
@@ -189,12 +189,12 @@ class FakeSock:
     def setsockopt(s, *a): sent.append(("opt", a))
     def sendto(s, data, addr): sent.append((data, addr))
 real = player.socket.socket; player.socket.socket = FakeSock
-player._send_magic_packet("b0:b3:69:33:b8:eb")
+player._send_magic_packet("00:11:22:33:44:55")
 player.socket.socket = real
 packets = [x for x in sent if x[0] != "opt"]
 check(len(packets) == 2 and {a for _, a in packets} == {("255.255.255.255", 9), ("255.255.255.255", 7)}, packets)
 data = packets[0][0]
-check(len(data) == 102 and data[:6] == b"\xff" * 6 and data[6:12] == bytes.fromhex("b0b36933b8eb") and data[-6:] == bytes.fromhex("b0b36933b8eb"), "magic packet layout")
+check(len(data) == 102 and data[:6] == b"\xff" * 6 and data[6:12] == bytes.fromhex("001122334455") and data[-6:] == bytes.fromhex("001122334455"), "magic packet layout")
 # TV.async_wake order (tv.py needs much of Home Assistant, so its wake methods are run on a
 # fake TV): turn_on when the box is off but reachable; Wake-on-LAN only when it's unreachable.
 import ast, textwrap
@@ -228,16 +228,16 @@ exec("class Wake:\n" + textwrap.indent(methods, "    ").replace("\n    \n", "\n\
 for k, v in vars(g["Wake"]).items():
     if not k.startswith("__"): setattr(FakeTV, k, v)
 async def wake_cases():
-    calls.clear(); t = FakeTV(St("off"), mac="b0:b3:69:33:b8:eb")
+    calls.clear(); t = FakeTV(St("off"), mac="00:11:22:33:44:55")
     check(await t.async_wake() and calls == ["turn_on", "reclaim"], f"off box: turn_on, no WOL, then reclaim the input {calls}")
-    calls.clear(); t = FakeTV(St("on"), mac="b0:b3:69:33:b8:eb")
+    calls.clear(); t = FakeTV(St("on"), mac="00:11:22:33:44:55")
     check(not await t.async_wake() and calls == [], "awake box: nothing")
-    calls.clear(); t = FakeTV(St("unavailable"), mac="b0:b3:69:33:b8:eb")
+    calls.clear(); t = FakeTV(St("unavailable"), mac="00:11:22:33:44:55")
     async def wol_back(hass, mac): calls.append("wol"); t.st = St("off")
     g["async_wake_on_lan"] = wol_back
     check(await t.async_wake() and calls == ["wol", "turn_on", "reclaim"], f"unreachable: WOL, then turn_on {calls}")
     g["async_wake_on_lan"] = fake_wol
-    calls.clear(); t = FakeTV(St("off", features=0), mac="b0:b3:69:33:b8:eb")
+    calls.clear(); t = FakeTV(St("off", features=0), mac="00:11:22:33:44:55")
     check(await t.async_wake() and calls == ["wol", "reclaim"], f"no turn_on support: WOL {calls}")
     calls.clear(); t = FakeTV(St("unavailable"))
     check(not await t.async_wake() and calls == [], "unreachable, no MAC: nothing to send")

@@ -1035,7 +1035,7 @@ _MAC_RE = re.compile(r"^[0-9a-f]{12}$")
 
 
 def normalize_mac(value: str | None) -> str | None:
-    """'B0-B3-69-33-B8-EB' / 'b0b3.6933.b8eb' -> 'b0:b3:69:33:b8:eb'; None if not a MAC."""
+    """'00-11-22-33-44-55' / '0011.2233.4455' -> '00:11:22:33:44:55'; None if not a MAC."""
     digits = re.sub(r"[^0-9a-fA-F]", "", value or "").lower()
     if not _MAC_RE.match(digits):
         return None
