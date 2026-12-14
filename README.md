@@ -24,6 +24,13 @@ A custom integration that loads an IPTV channel list from an **M3U URL** or an *
 > | Apple TV | Apple TV | Not tested |
 > | Kodi, Chromecast, VLC, DLNA | their own integrations | Not tested |
 
+> **Requirements**
+> - **Home Assistant 2026.11 or newer** to install from the Marketplace (2025.3 or newer for a manual install).
+> - **The TV must already be in Home Assistant** through its own integration: IPTV Manager controls devices through it and doesn't connect to them itself.
+> - **Android TV, Google TV, Fire TV and NVIDIA Shield boxes need the Android TV (ADB) integration**, with developer mode and network debugging turned on in the box (steps: [Connecting your TV device first](#connecting-your-tv-device-first)). ADB is what lets IPTV Manager tune TiviMate, iMPlayer, Nobuffr and IPTV Deck, list the installed apps, and follow channel changes made in the app. The **Android TV Remote** integration (no developer mode) works only with apps that take the playlist's channel numbers (TvLok), or by opening channels in Android's default video player (the `android_intent` method); *Add TV* warns you if the app you pick needs ADB.
+> - **An IPTV app on Android boxes with the same playlist or Xtream login** as IPTV Manager (see below).
+> - **Roku, Apple TV, Kodi, Chromecast and similar players** need only their usual Home Assistant integration: they play the stream straight from the playlist.
+
 > **Before you start: set up the same playlist in your IPTV app.** On Android TV, Google TV, Fire TV and NVIDIA Shield devices, IPTV Manager doesn't play the channels itself. It opens your IPTV app and changes the channel as you would with the remote: it types the channel number in apps that accept the playlist's numbers (TvLok), and in apps that number channels 1, 2, 3 ... inside each group (TiviMate, iMPlayer, Nobuffr) it opens the channel's group and picks the channel by its place there (see [Known apps](#known-apps)). So the IPTV app on each of those devices must already have **the same playlist or Xtream login** that you add to IPTV Manager, with the same channel list: the playlist's numbering for apps tuned by number, and the same groups in the same order for the others (don't hide or move groups in the app). If the app uses a different provider, a different playlist or its own numbering, the wrong channel opens. [Playlist links](#playlist-links-for-your-iptv-apps) give the app exactly IPTV Manager's copy.
 >
 > Roku, Apple TV, Kodi, Chromecast and similar players don't need an IPTV app: they play the stream directly from the playlist you add here. The same goes for Android devices set to open channels in a video player such as VLC or MX Player (the `android_intent` method).
@@ -186,7 +193,7 @@ Shield notes:
 3. Enter the pairing code that appears on the TV.
 4. Add it as a TV in IPTV Manager. For the *IPTV app* step, open your IPTV app on the TV first, then tick **Search again**: this integration can only see the app that's open, not the full list.
 
-Compared with ADB:
+Compared with ADB (**apps that need ADB:** TiviMate, iMPlayer, Nobuffr and IPTV Deck; *Add TV* warns you if you pick one of them):
 
 - Channel numbers are sent with the integration's *channel* command, which sends the digits to the app that's open. Most IPTV apps accept them, but some ignore them. If yours does, use ADB, or set *How to change the channel* to `android_intent`: the stream then opens in Android's default video player instead of your IPTV app (this integration can't pick the app).
 - Keys go through the device's `remote.*` entity, and long presses work.
