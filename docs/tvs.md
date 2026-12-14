@@ -90,7 +90,7 @@ Each TV has its own favorites, one list per playlist (channel names differ betwe
 
 **+ Add limit** on the IPTV Manager page creates rules that are checked before IPTV Manager changes the channel. Each limit has:
 
-- **Users:** the Home Assistant users it applies to. Changes they start count: the remote card, the channel dropdown, next/previous, actions and scripts they run, and voice on their phone.
+- **Users:** the Home Assistant users it applies to. Changes they start count: the remote card, the channel dropdown, next/previous, actions and scripts they run, and voice on their phone. These are Home Assistant logins, not profiles on the TV (such as Google TV profiles) or in the IPTV app: IPTV Manager can't tell who is using the TV itself.
 - **Also voice commands without a user:** voice speakers (such as Home Assistant Voice) don't know who is talking. Tick this to cover them too, for everyone using them.
 - **TVs:** which TVs; empty means all.
 - **Rules**, any combination:
