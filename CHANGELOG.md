@@ -24,7 +24,7 @@
 
 Tested on an onn 4K Pro with the Android TV (ADB) integration. Other devices are supported but not yet tested on real hardware; see the device table at the top of the README. Device reports are welcome.
 
-- **Playlists:** M3U links and Xtream Codes logins, refreshed every 1 to 168 hours, cached so channels keep working while the provider is down. Category filter per playlist.
+- **Playlists:** M3U links and Xtream Codes logins, refreshed every 1 to 168 hours, the channel list saved in Home Assistant so the dropdowns, search and voice keep working after a restart or a failed refresh (video always comes from the provider). Category filter per playlist.
 - **TVs:** each TV has its IPTV app, volume device, play method and the playlists it can use. A channel dropdown, channel group select, next/previous buttons and (with several playlists) a playlist select on the TV's device page.
 - **Devices:** Android TV / Google TV / Fire TV / NVIDIA Shield (Android TV ADB or Android TV Remote integration), Roku (Play on Roku), Apple TV (AirPlay; untested), Kodi, Chromecast, DLNA, VLC and other players that accept a stream link.
 - **Actions:** `play_channel`, `next_channel`, `previous_channel`, `search_channels`, `set_active_playlist`, `refresh_playlist`, `send_key`, `launch_app`.
