@@ -20,7 +20,7 @@ Where the channels come from: adding an M3U link or Xtream login, the program gu
    - **Categories** (next page, under the playlist's ✎ once it has downloaded): a fold-out checklist of every category with its channel count, pre-ticked from the preset. NFHS Network and Flo Sports (thousands of event and high-school feeds) and adult categories start unticked. Ticked categories are listed first. Tick or untick anything, then submit.
    - Categories the provider adds later follow the preset you chose (and the adult setting), so a new US category shows up on its own with *US only*.
    - The full playlist is still downloaded and cached, so changing the filter takes effect without a new download. **Channel numbers never change**, and a typed number (number pad, `play_channel` with a number) reaches any channel, even a hidden one, because the IPTV app uses the provider's numbering.
-   - Playlists set up before 0.6.0 show everything until a filter is saved under the playlist's ✎ → *Settings*. A 0.6.0 "also hide" list keeps working until you save the checklist.
+   - Playlists set up before the channel filter was added show every channel until a filter is saved under the playlist's ✎ → *Settings*. An older "also hide" list (from before the category checklist) keeps working until you save the checklist.
 
 
 **Changing a playlist later:** its ✎ on the IPTV Manager page offers *M3U playlist URL* (with the program guide link), *Xtream Codes login* (see *Changing provider or login* below) or *Settings* (name, refresh, user agent, channel filter and categories).
