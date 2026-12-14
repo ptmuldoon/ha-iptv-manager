@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.1 (2026-12-13)
+
+- **Fixed: first-time setup failed with "Unknown error occurred"** after the *Channel filter* screen on newer Home Assistant versions ("doesn't support step next" in the log). The *Add a TV?* screen now has its own step. A new check (`dev/test_flow_steps.py`) makes sure every setup screen has one.
+
 ## 0.5.0 (2026-12-13): first public beta
 
 Tested on an onn 4K Pro with the Android TV (ADB) integration. Other devices are supported but not yet tested on real hardware; see the device table at the top of the README. Device reports are welcome.
