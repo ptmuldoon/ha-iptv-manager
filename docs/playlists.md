@@ -23,6 +23,8 @@ Where the channels come from: adding an M3U link or Xtream login, the program gu
    - Playlists set up before the channel filter was added show every channel until a filter is saved under the playlist's ✎ → *Settings*. An older "also hide" list (from before the category checklist) keeps working until you save the checklist.
 
 
+**Saved channel list:** the last good copy of each playlist is saved in Home Assistant (`.storage`). After a restart it's used straight away instead of downloading again, and when a refresh fails the old list is kept, so the dropdowns, search, number pad, voice and favorites keep working. This is only the channel list: IPTV Manager never stores or passes on any video. Your TV's app or player always streams straight from the provider, so when the provider is down, nothing plays.
+
 **Changing a playlist later:** its ✎ on the IPTV Manager page offers *M3U playlist URL* (with the program guide link), *Xtream Codes login* (see *Changing provider or login* below) or *Settings* (name, refresh, user agent, channel filter and categories).
 
 ## Program guide for M3U playlists
