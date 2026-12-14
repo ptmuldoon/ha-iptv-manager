@@ -753,6 +753,11 @@ class IPTVConfigFlow(_PlaylistSteps, _TVSteps, ConfigFlow, domain=DOMAIN):
                 data=self._pl, subentry_type=SUBENTRY_PLAYLIST, title=self._pl_title, unique_id=self._pl_unique
             )
         ]
+        return await self.async_step_next()
+
+    async def async_step_next(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Add a TV now, or finish. Newer Home Assistant versions refuse a menu whose step
+        has no async_step_ method ("doesn't support step next")."""
         return self.async_show_menu(step_id="next", menu_options=["tv", "finish"])
 
     async def async_step_finish(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
