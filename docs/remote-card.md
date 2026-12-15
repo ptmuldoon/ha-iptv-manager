@@ -34,7 +34,7 @@ show_numpad: false  # channel number pad (off by default: pick channels by name,
 show_dropdowns: true  # category and channel dropdowns (the TV's Channel group and IPTV channel selects)
 show_search: true  # channel search box
 show_playlist_picker: true  # playlist dropdown when the player is in several playlists
-show_app_picker: true  # IPTV app dropdown when the box has several IPTV apps (switching reloads IPTV Manager)
+show_app_picker: true  # IPTV app dropdown when the box has several IPTV apps or video players (switching reloads IPTV Manager)
 hide_missing_apps: true     # hide app buttons for apps not installed on the device (ADB, Roku, Apple TV)
 voice_button: assist  # assist: Home Assistant Assist for this TV; device: the box's own assistant (Google, Alexa); none: no voice key
 assist_pipeline:      # optional Assist pipeline id (empty: your preferred pipeline)

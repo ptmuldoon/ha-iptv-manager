@@ -176,7 +176,8 @@ class TVPlaylistSelect(TVEntity, SelectEntity):
 
 
 class TVAppSelect(TVEntity, SelectEntity):
-    """The TV's IPTV app, from the IPTV apps installed on the box (Android players).
+    """The TV's IPTV app, from the IPTV apps and video players installed on the box
+    (Android players).
 
     Same as the app on the TV's settings form: choosing one saves it there (play method
     back to automatic) and IPTV Manager reloads.
