@@ -243,6 +243,12 @@ IPTV_HINTS = (
 NOT_APPS = ("launcher", "systemui", "com.android.settings", "com.google.android.katniss", "screensaver", "dreams")
 
 
+def is_video_player(package: str) -> bool:
+    """A known video player that IPTV Manager hands the stream link (VLC, MX Player ...)."""
+    app = KNOWN_APPS.get(package)
+    return app is not None and app.mode == METHOD_ANDROID_INTENT
+
+
 def looks_like_iptv(package: str, name: str | None = None) -> bool:
     """Known IPTV app, or a package/app name containing an IPTV-ish word."""
     if package in KNOWN_APPS:

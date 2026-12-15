@@ -58,6 +58,7 @@ from .discovery import (
     app_display_name,
     async_installed_packages,
     get_app,
+    is_video_player,
     looks_like_iptv,
 )
 from .models import Channel, app_number, xtream_stream_id
@@ -408,13 +409,15 @@ class TV:
         return app_display_name(package, self.settings.get(CONF_APP_NAMES))
 
     async def async_iptv_apps(self) -> list[str] | None:
-        """Packages of the IPTV apps installed on the box (the current app included), or
-        None when the box can't list its apps (asleep, ADB off, not an ADB player)."""
+        """Packages of the IPTV apps installed on the box, then the known video players
+        installed on it (VLC, MX Player ...: they get the stream link), the current app
+        included; None when the box can't list its apps (asleep, ADB off, not an ADB player)."""
         installed = await async_installed_packages(self.hass, self.player)
         if installed is None:
             return None
         names = self.settings.get(CONF_APP_NAMES) or {}
         apps = [p for p in installed if looks_like_iptv(p, names.get(p))]
+        apps += [p for p in installed if is_video_player(p) and p not in apps]
         if (current := self.default_app) is not None and current not in apps:
             apps.append(current)
         return apps

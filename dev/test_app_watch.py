@@ -295,6 +295,25 @@ for pkg in ("com.tvlok.app", "ar.tvplayer.tv", "com.nobuffr.app", "com.myiptvonl
     check(disc.looks_like_iptv(pkg), f"{pkg} is an IPTV app")
 for pkg in ("com.android.connectivity.resources", "com.cbs.ott", "com.netflix.ninja", "org.videolan.vlc"):
     check(not disc.looks_like_iptv(pkg), f"{pkg} is not an IPTV app")
+# Video players join the IPTV app select, only when installed, after the IPTV apps.
+for pkg in ("org.videolan.vlc", "com.mxtech.videoplayer.ad", "com.brouken.player", "org.xbmc.kodi"):
+    check(disc.is_video_player(pkg), f"{pkg} is a video player")
+for pkg in ("com.tvlok.app", "com.smartwave.wavetvplayer", "com.netflix.ninja"):
+    check(not disc.is_video_player(pkg), f"{pkg} is not a video player")
+import ast as _ast, textwrap as _tw
+_src = pathlib.Path(PKG, "tv.py").read_text()
+_fn = next(n for n in _ast.walk(_ast.parse(_src)) if isinstance(n, _ast.AsyncFunctionDef) and n.name == "async_iptv_apps")
+_ns = {"is_video_player": disc.is_video_player, "looks_like_iptv": disc.looks_like_iptv, "CONF_APP_NAMES": "app_names"}
+def _apps(installed, current=None):
+    async def listed(hass, player): return installed
+    _ns["async_installed_packages"] = listed
+    exec(compile(_ast.Module([_fn], []), "tv.py", "exec"), _ns)
+    me = types.SimpleNamespace(hass=None, player="p", settings={}, default_app=current)
+    return asyncio.run(_ns["async_iptv_apps"](me))
+check(_apps(["org.videolan.vlc", "com.netflix.ninja", "com.tvlok.app", "com.mxtech.videoplayer.ad"]) == ["com.tvlok.app", "org.videolan.vlc", "com.mxtech.videoplayer.ad"], "IPTV apps first, then installed players")
+check(_apps(["com.tvlok.app"]) == ["com.tvlok.app"], "players not installed: not listed")
+check(_apps(["com.tvlok.app"], "org.videolan.vlc") == ["com.tvlok.app", "org.videolan.vlc"], "current app kept")
+check(_apps(None) is None, "box can't list its apps")
 # Each poll checks on the device that the app is in front (the integration's app_id lags).
 svc = tv.hass.services
 check(sum("logcat" in c for c in svc.commands) >= 5, "polls recorded")
