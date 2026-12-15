@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.6.2 (unreleased)
+## 0.6.2 (2026-12-15)
 
 - **Video players in the IPTV app dropdown:** VLC, MX Player (and Pro), Just Player and Kodi are now listed after the IPTV apps, on the TV's *IPTV app* select and the remote card, when they're installed on the box. Before, they could only be picked in the TV's settings.
 
