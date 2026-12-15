@@ -128,6 +128,7 @@ from .discovery import (
     KNOWN_APPS,
     NUMBERS_GROUP,
     NUMBERS_GROUP_BLIND,
+    NUMBERS_GROUP_GUIDE,
     NUMBERS_GROUP_SIDEBAR,
     NUMBERS_NAME,
     get_app,
@@ -147,7 +148,7 @@ SOURCE_KEYS = (CONF_SOURCE_TYPE, CONF_M3U_URL, CONF_EPG_URL, CONF_SERVER, CONF_U
 CHECKLIST_KEYS = (CONF_SHOWN_GROUPS, CONF_KNOWN_GROUPS, CONF_HIDDEN_GROUPS)
 # Apps tuned by opening the channel's group or by name: that takes ADB (Android TV integration).
 # Android TV Remote can only type the playlist number, which these apps don't understand.
-NEEDS_ADB = {NUMBERS_GROUP, NUMBERS_GROUP_BLIND, NUMBERS_GROUP_SIDEBAR, NUMBERS_NAME}
+NEEDS_ADB = {NUMBERS_GROUP, NUMBERS_GROUP_BLIND, NUMBERS_GROUP_GUIDE, NUMBERS_GROUP_SIDEBAR, NUMBERS_NAME}
 
 
 def app_needs_adb(platform: str | None, package: str | None) -> bool:

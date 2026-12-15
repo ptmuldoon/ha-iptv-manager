@@ -49,6 +49,11 @@ NUMBERS_GROUP_BLIND = "group_blind"
 # 1, 2, 3 ... inside each category, typed in the full-screen player; the category is chosen
 # in the app's group sidebar and checked on screen (Nobuffr since its 2026-12-10 update). ADB only.
 NUMBERS_GROUP_SIDEBAR = "group_sidebar"
+# 1, 2, 3 ... inside each category; a number typed in the full-screen player opens that place
+# in the group playing, and the media session says which place and channel play (Waveo). The
+# group list (BACK twice from the player) is walked by counting from the playing group, then
+# checked through the media session. ADB only.
+NUMBERS_GROUP_GUIDE = "group_guide"
 
 
 @dataclass(slots=True, frozen=True)
@@ -84,6 +89,9 @@ class IPTVApp:
     # MX Player asks "resume from where you stopped?" for a link it played before and waits;
     # a start position skips the question (seen 2026-12-13).
     intent_extras: str = ""
+    # The media session description is "<program>, <place>. <channel name>, <details>"
+    # (Waveo) instead of "<channel name>, ..." (iMPlayer).
+    session_numbered: bool = False
 
 
 KNOWN_APPS: dict[str, IPTVApp] = {
@@ -94,6 +102,7 @@ KNOWN_APPS: dict[str, IPTVApp] = {
         IPTVApp("com.nobuffr.app", "Nobuffr", METHOD_CHANNEL_NUMBER, NUMBERS_GROUP_SIDEBAR, recall_tap_key=22),
         IPTVApp("com.mistykuu.iptvdeck", "IPTV Deck", METHOD_CHANNEL_NUMBER, NUMBERS_NAME, 4),
         IPTVApp("com.myiptvonline.implayer", "iMPlayer", METHOD_CHANNEL_NUMBER, NUMBERS_GROUP, recall_key=22),
+        IPTVApp("com.smartwave.wavetvplayer", "Waveo", METHOD_CHANNEL_NUMBER, NUMBERS_GROUP_GUIDE, session_numbered=True),
         IPTVApp("studio.scillarium.ottnavigator", "OTT Navigator", METHOD_CHANNEL_NUMBER),
         IPTVApp("se.hedekonsult.sparkle", "Sparkle TV", METHOD_CHANNEL_NUMBER),
         IPTVApp("com.nst.iptvsmarterstvbox", "IPTV Smarters Pro", METHOD_CHANNEL_NUMBER),

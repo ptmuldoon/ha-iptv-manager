@@ -34,6 +34,7 @@ from typing import TYPE_CHECKING, Any
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.helpers.event import async_track_time_interval
 
+from .discovery import KNOWN_APPS
 from .models import Channel, xtream_stream_id
 from .player import front_guard, parse_session, player_platform, session_command
 
@@ -54,7 +55,7 @@ APP_TUNE_LOGS: dict[str, tuple[str, re.Pattern[str]]] = {
 }
 
 # Apps followed through the media session (channel name), not their log.
-APP_MEDIA_SESSIONS: set[str] = {"com.myiptvonline.implayer"}
+APP_MEDIA_SESSIONS: set[str] = {"com.myiptvonline.implayer", "com.smartwave.wavetvplayer"}
 
 _PACKAGE_RE = re.compile(r"^[\w.]+$")
 _MARKER_RE = re.compile(r"^[\w .:=-]+$")
@@ -200,7 +201,8 @@ class AppChannelWatcher:
         output = ""
         if isinstance(response, dict):
             output = str((response.get(self.tv.player) or {}).get("adb_response") or "")
-        name, playing = parse_session(output)
+        known = KNOWN_APPS.get(package)
+        name, playing = parse_session(output, numbered=bool(known and known.session_numbered))
         if not playing or not name:
             self._session_name = None
             return

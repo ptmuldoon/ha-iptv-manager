@@ -8,7 +8,7 @@ Adding a TV, waking it, several playlists per TV, TV groups, favorites and per-u
 
 1. **Media player**: the players found in Home Assistant and how each would be controlled. Players that are already a TV aren't offered again.
 2. **IPTV app** (Android TV players only): apps found on the player are listed first; likely IPTV apps are marked ✓.
-   - *Android TV / Fire TV (ADB)* players list every app you've installed (`pm list packages -3`). Likely IPTV apps (TiviMate, TiviLok, TiviDeck, Nobuffr, iMPlayer and other names with a word starting *tivi*, *ott*, *xtream* and the like, or containing *iptv*) are marked ✓ and listed first. Big streaming apps (Paramount+ is `com.cbs.ott`, say) aren't.
+   - *Android TV / Fire TV (ADB)* players list every app you've installed (`pm list packages -3`). Likely IPTV apps (TiviMate, TiviLok, TiviDeck, Nobuffr, iMPlayer, Waveo and other names with a word starting *tivi*, *ott*, *xtream* and the like, or containing *iptv*) are marked ✓ and listed first. Big streaming apps (Paramount+ is `com.cbs.ott`, say) aren't.
    - *Android TV Remote* players (common on Google TV devices such as the onn 4K or Chromecast with Google TV) can't list installed apps, only the one that's open. Open your IPTV app on the TV, tick **Search again**, and submit.
    - If a search fails (ADB not connected, TV off, on the home screen), the step says why.
    - You can type any Android package name if your app isn't listed. To find an app's package name, open the app, then look at the player's `app_id` attribute in *Developer tools → States*.

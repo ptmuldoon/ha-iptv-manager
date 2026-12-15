@@ -36,7 +36,7 @@ Shield notes:
 3. Enter the pairing code that appears on the TV.
 4. Add it as a TV in IPTV Manager. For the *IPTV app* step, open your IPTV app on the TV first, then tick **Search again**: this integration can only see the app that's open, not the full list.
 
-Compared with ADB (**apps that need ADB:** TiviMate, iMPlayer, Nobuffr and IPTV Deck; *Add TV* warns you if you pick one of them):
+Compared with ADB (**apps that need ADB:** TiviMate, iMPlayer, Waveo, Nobuffr and IPTV Deck; *Add TV* warns you if you pick one of them):
 
 - Channel numbers are sent with the integration's *channel* command, which sends the digits to the app that's open. Most IPTV apps accept them, but some ignore them. If yours does, use ADB, or set *How to change the channel* to `android_intent`: the stream then opens in Android's default video player instead of your IPTV app (this integration can't pick the app).
 - Keys go through the device's `remote.*` entity, and long presses work.
@@ -81,11 +81,11 @@ The plugin picks the method from the media player's integration. You can overrid
 | Method | Used for (auto) | What happens |
 |---|---|---|
 | `stream` | Kodi, Chromecast, VLC, DLNA, Roku, Apple TV, browser players, anything else | `media_player.play_media` with the stream URL. Cast/DLNA get the proper MIME type. Roku opens it in its built-in player, Apple TV over AirPlay (see *Roku* and *Apple TV* below). |
-| `channel_number` | Android TV players when the default app is an IPTV app (TvLok, TiviMate, etc.). Also Android TV Remote with no app set. | Opens the app if needed, then types the channel number, like using a remote's number pad. On ADB devices it sends `KEYCODE_x` key events. Apps that number channels inside each group (TiviMate, iMPlayer, Nobuffr) are tuned through their group list instead, and IPTV Deck by name (see [Known apps](apps.md#known-apps)). |
+| `channel_number` | Android TV players when the default app is an IPTV app (TvLok, TiviMate, etc.). Also Android TV Remote with no app set. | Opens the app if needed, then types the channel number, like using a remote's number pad. On ADB devices it sends `KEYCODE_x` key events. Apps that number channels inside each group (TiviMate, iMPlayer, Waveo, Nobuffr) are tuned through their group list instead, and IPTV Deck by name (see [Known apps](apps.md#known-apps)). |
 | `android_intent` | Android TV players when the default app is a video player (VLC, MX Player). Also ADB with no app set. | `am start -a VIEW -d <url>` opens the stream, targeted at the default app on ADB devices. Android TV Remote can't target an app, so Android chooses which app opens it. |
 
 > **Roku:** channels play in Roku's built-in player (*Play on Roku*), which opens HLS (`.m3u8`), MP4 and MKV links but not MPEG-TS (`.ts`). For Xtream playlists the plugin asks the server for the HLS version of each channel automatically, on Roku players only. An M3U playlist needs `.m3u8` links. Roku can't type channel numbers, so tune by name (dropdowns, search, `play_channel`) or with channel up/down, which step through the playlist.
 
 > **Apple TV (untested):** support is written from Home Assistant's Apple TV integration and hasn't been tried on a real Apple TV yet. Reports are welcome. IPTV apps on tvOS can't be controlled from outside, so channels are sent to the Apple TV over **AirPlay** and play in Apple's own player, not in an IPTV app. Pair the Apple TV integration including AirPlay. Like Roku, AirPlay needs HLS (`.m3u8`) or MP4: Xtream playlists are switched to HLS automatically, and an M3U playlist needs `.m3u8` links. The card's number pad and `play_channel` still tune by number or name; channel up/down steps through the playlist.
 
-> **Channel numbers for `channel_number` mode:** the plugin uses `tvg-chno` from the M3U, or `num` from Xtream, and falls back to playlist position. Set your IPTV app to the same numbering. Apps that number channels 1, 2, 3 ... inside each group (iMPlayer, Nobuffr, TiviMate) are handled differently: see [Known apps](apps.md#known-apps).
+> **Channel numbers for `channel_number` mode:** the plugin uses `tvg-chno` from the M3U, or `num` from Xtream, and falls back to playlist position. Set your IPTV app to the same numbering. Apps that number channels 1, 2, 3 ... inside each group (iMPlayer, Waveo, Nobuffr, TiviMate) are handled differently: see [Known apps](apps.md#known-apps).
