@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.6.1 (unreleased)
+## 0.6.1 (2026-12-14)
 
 - **Waveo support** (`com.smartwave.wavetvplayer`, Android TV ADB). Waveo numbers channels inside each group: IPTV Manager types the channel's place when it's in the group playing, otherwise goes through Waveo's group list, and checks the place and name Waveo reports (correcting for an out-of-date copy of the playlist in Waveo). Channel changes made in Waveo itself are followed too. See [Waveo](docs/apps.md#waveo).
 - *Add TV* warns that Waveo needs the Android TV (ADB) integration, like the other apps that number channels per group.
