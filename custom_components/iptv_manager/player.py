@@ -26,6 +26,7 @@ from .discovery import (
     ANDROID_PLATFORMS,
     NUMBERS_GROUP,
     NUMBERS_GROUP_BLIND,
+    NUMBERS_GROUP_GUIDE,
     NUMBERS_GROUP_SIDEBAR,
     NUMBERS_NAME,
     IPTVApp,
@@ -207,6 +208,14 @@ async def async_play_on_player(
             and playlist is not None
         ):
             await async_tune_via_sidebar(hass, entity_id, channel, playlist, app, recall)
+            return
+        if (
+            platform == "androidtv"
+            and app is not None
+            and app.numbers == NUMBERS_GROUP_GUIDE
+            and playlist is not None
+        ):
+            await async_tune_via_guide(hass, entity_id, channel, playlist, app)
             return
         if platform == "androidtv" and app is not None and app.numbers == NUMBERS_NAME:
             # IPTV Deck: ask for the channel by name; its typed numbers aren't reliable.
@@ -702,9 +711,22 @@ _STATE_RE = re.compile(r"state=PlaybackState \{state=(\w+)\((\d+)\)")
 _DESCRIPTION_RE = re.compile(r"description=(.*)$")
 
 
-def parse_session(output: str) -> tuple[str | None, bool]:
-    """(the session's title, playing) from session_command output. Android prints the
-    description as "<title>, <subtitle>, <description>"; the title is the channel name."""
+# Waveo: "<program>, <place>. <channel name>, <details>" (the program can be missing).
+_NUMBERED_RE = re.compile(r"(?:^|, )(\d{1,5})\. (.+?)(?=, |$)")
+
+
+def parse_numbered(text: str) -> tuple[int, str] | None:
+    """(place in its group, channel name) from a Waveo-style session description."""
+    if (found := _NUMBERED_RE.search(text)) is None:
+        return None
+    name = found.group(2).strip()
+    return (int(found.group(1)), name) if name else None
+
+
+def parse_session(output: str, numbered: bool = False) -> tuple[str | None, bool]:
+    """(the channel name the session reports, playing) from session_command output. Android
+    prints the description as "<title>, <subtitle>, <description>": the title is the channel
+    name for most apps; `numbered` apps (Waveo) put "<place>. <channel name>" second."""
     title: str | None = None
     playing = False
     for line in output.splitlines():
@@ -712,11 +734,28 @@ def parse_session(output: str) -> tuple[str | None, bool]:
             playing = True
         if title is None and (desc := _DESCRIPTION_RE.search(line)):
             text = desc.group(1).strip()
+            if numbered:
+                if (seen := parse_numbered(text)) is not None:
+                    title = seen[1]
+                continue
             parts = text.rsplit(", ", 2) if text.count(", ") >= 2 else [text]
             name = parts[0].strip()
             if name and name != "null":
                 title = name
     return title, playing
+
+
+def parse_numbered_session(output: str) -> tuple[int, str] | None:
+    """(place, channel name) a numbered app (Waveo) reports while it plays, else None (it
+    reports nothing while its guide or group list is open)."""
+    playing = False
+    seen: tuple[int, str] | None = None
+    for line in output.splitlines():
+        if (state := _STATE_RE.search(line)) and state.group(2) == "3":
+            playing = True
+        if seen is None and (desc := _DESCRIPTION_RE.search(line)):
+            seen = parse_numbered(desc.group(1).strip())
+    return seen if playing else None
 
 
 
@@ -1335,3 +1374,175 @@ async def async_tune_via_sidebar(
     _LOGGER.debug("%s: '%s' is #%s in '%s'", name, channel.name, place, target)
     await _adb(hass, entity_id, "input keyevent " + " ".join(str(KEY_DIGIT_0 + int(d)) for d in str(place)))
 
+
+
+# ------------------- per-group numbers, group list walked, checked by media session (Waveo)
+# Waveo numbers channels 1, 2, 3 ... inside each group. Learned on an onn 4K (Waveo 2.2.3,
+# 2026-12-14):
+#   player   (full screen): digits tune that place in the playing group straight away; OK
+#            opens its controls (Pause highlighted, so a second OK pauses); BACK opens the guide.
+#   guide    the playing group's channels from 1; digits highlight that place, OK plays it in
+#            the preview, the next OK goes full screen; LEFT/RIGHT move in time; BACK opens
+#            the group list.
+#   groups   provider order, highlight on the playing group; MOVE_HOME does nothing; OK opens
+#            the highlighted group's guide.
+#   session  only while full screen: "<program>, <place>. <channel name>, <details>".
+# So the playing channel (and with it the group) is known before every tune, the group list is
+# walked by counting from it, and the result is read back. Waveo's places can lag behind the
+# playlist (an older copy: USA | Sports 128 there, 129 here), so a typed place is corrected by
+# the difference seen in the same group.
+GUIDE_BACK_WAIT = 1.5  # seconds after BACK (the guide, then the group list, open)
+GUIDE_GROUP_WAIT = 2.0  # seconds for a group's guide to load after OK
+GUIDE_DIGITS_WAIT = 3.0  # seconds Waveo waits for more digits before OK counts
+GUIDE_PLAY_WAIT = 2.5  # seconds for the preview to start before OK goes full screen
+GUIDE_TYPED_WAIT = 2.5  # seconds after a place typed in the player
+GUIDE_READ_WAIT = 1.5  # seconds between media session reads
+GUIDE_READ_TRIES = 4
+GUIDE_ATTEMPTS = 3  # tunes (typed place or group route) before giving up
+GUIDE_WAKE_OKS = 3  # OK presses to get from the guide or group list to full screen
+GUIDE_READ_RETRIES = 4  # reads that got no answer (ADB busy) before giving up
+GUIDE_RETRY_WAIT = 2.0  # seconds before reading again after no answer
+SESSION_MARK = "IPTVM_SESSION"  # printed after the session lines: missing = the read failed
+
+
+def digit_keys(number: int) -> str:
+    return " ".join(str(KEY_DIGIT_0 + int(d)) for d in str(number))
+
+
+def playing_channel(playlist: Playlist, place: int, name: str) -> Channel | None:
+    """The playlist channel a numbered app reports: by name; when the name repeats, the one
+    whose place is nearest (the app's copy of the playlist may be a little older)."""
+    named = [c for c in playlist.channels if c.name == name]
+    if len(named) < 2:
+        return named[0] if named else None
+    return min(named, key=lambda c: abs((playlist.position_in_group(c) or 0) - place))
+
+
+def guide_route(start_group: str, channel: Channel, playlist: Playlist) -> list[tuple[str, float]]:
+    """ADB shell commands, each with the seconds to wait after it, taking a numbered app
+    (Waveo) from full screen in `start_group` to `channel` full screen."""
+    order = playlist.category_order()
+    place = playlist.position_in_group(channel)
+    if place is None or channel.group not in order or start_group not in order:
+        raise HomeAssistantError(f"'{channel.name}' isn't in the playlist any more")
+    step = order.index(channel.group) - order.index(start_group)
+    back = f"input keyevent {KEY_BACK}; sleep {GUIDE_BACK_WAIT}; input keyevent {KEY_BACK}"
+    route: list[tuple[str, float]] = []
+    for i, call in enumerate(key_calls([moves(step)]) if step else [[]]):
+        keys = " ".join(str(k) for group in call for k in group)
+        command = f"input keyevent {keys}" if keys else ""
+        if i == 0:
+            command = f"{back}; sleep {GUIDE_BACK_WAIT}; {command}" if command else back
+        route.append((command, KEY_PAUSE))
+    route.append(
+        (f"input keyevent {KEY_OK}; sleep {GUIDE_GROUP_WAIT}; input keyevent {digit_keys(place)}", GUIDE_DIGITS_WAIT)
+    )
+    route.append((f"input keyevent {KEY_OK}; sleep {GUIDE_PLAY_WAIT}; input keyevent {KEY_OK}", GUIDE_READ_WAIT))
+    return route
+
+
+async def _read_numbered(hass: HomeAssistant, entity_id: str, package: str) -> tuple[int, str] | None:
+    """What the app reports (None: nothing plays full screen). A read that gets no answer
+    (the box's ADB connection busy) is read again, never taken for "not full screen": the
+    caller would press OK, which in the player opens its controls (a second OK pauses)."""
+    for attempt in range(GUIDE_READ_RETRIES):
+        if attempt:
+            await asyncio.sleep(GUIDE_RETRY_WAIT)
+        output = await _adb_output(hass, entity_id, f"{session_command(package)}; echo {SESSION_MARK}", 10)
+        if output and SESSION_MARK in output:
+            return parse_numbered_session(output)
+        _LOGGER.debug("No media session answer from %s, reading again", entity_id)
+    raise HomeAssistantError(f"Lost the ADB connection to {entity_id} while checking the channel")
+
+
+async def _await_numbered(
+    hass: HomeAssistant, entity_id: str, package: str, name: str
+) -> tuple[int, str] | None:
+    """Read the session until it reports `name`, for GUIDE_READ_TRIES reads; the last seen."""
+    seen: tuple[int, str] | None = None
+    for i in range(GUIDE_READ_TRIES):
+        if i:
+            await asyncio.sleep(GUIDE_READ_WAIT)
+        seen = await _read_numbered(hass, entity_id, package)
+        if seen is not None and seen[1] == name:
+            break
+    return seen
+
+
+async def async_tune_via_guide(
+    hass: HomeAssistant,
+    entity_id: str,
+    channel: Channel,
+    playlist: Playlist,
+    app: IPTVApp,
+) -> None:
+    """Tune an app that numbers channels per group and reports the place it plays (Waveo):
+    type the place when the channel is in the playing group, else walk the group list from
+    the playing group. Every step is read back from the media session (see above)."""
+    place = playlist.position_in_group(channel)
+    if place is None or channel.group not in playlist.category_order():
+        raise HomeAssistantError(f"'{channel.name}' isn't in the playlist any more")
+    seen = await _read_numbered(hass, entity_id, app.package)
+    presses = 0
+    while seen is None and presses < GUIDE_WAKE_OKS:
+        # Its guide or group list: OK opens the group, plays the highlighted channel, then
+        # goes full screen, where the session says what plays.
+        presses += 1
+        await _adb(hass, entity_id, f"input keyevent {KEY_OK}")
+        await asyncio.sleep(GUIDE_PLAY_WAIT)
+        seen = await _read_numbered(hass, entity_id, app.package)
+    if seen is None:
+        raise HomeAssistantError(
+            f"{app.name} isn't playing a channel full screen: start any channel in {app.name}, then try again"
+        )
+    typed: int | None = None  # the place typed last (in the player or the group's guide)
+    for attempt in range(GUIDE_ATTEMPTS + 1):
+        seen_place, seen_name = seen
+        current = playing_channel(playlist, seen_place, seen_name)
+        if (current is not None and current.index == channel.index) or (
+            seen_name == channel.name and seen_place == typed
+        ):
+            _LOGGER.debug("%s: '%s' plays (#%s in '%s')", app.name, channel.name, seen_place, channel.group)
+            return
+        if attempt == GUIDE_ATTEMPTS:
+            break
+        if current is None or current.group not in playlist.category_order():
+            raise HomeAssistantError(
+                f"{app.name} plays '{seen_name}', which isn't in this playlist, so the way to "
+                f"'{channel.name}' is unknown: is {app.name} on the same playlist?"
+            )
+        if current.group == channel.group:
+            # Same group: type the place, shifted by any difference between the app's copy
+            # of the playlist and this one (seen on the channel playing).
+            ours = playlist.position_in_group(current) or seen_place
+            target = place + seen_place - ours
+            if target < 1:
+                target = place
+            _LOGGER.debug("%s: typing #%s for '%s' in '%s'", app.name, target, channel.name, channel.group)
+            await _adb(hass, entity_id, f"input keyevent {digit_keys(target)}")
+            typed = target
+            await asyncio.sleep(GUIDE_TYPED_WAIT)
+        else:
+            route = guide_route(current.group, channel, playlist)
+            _LOGGER.debug(
+                "%s: '%s' is #%s in '%s', from '%s' (%d ADB calls)",
+                app.name,
+                channel.name,
+                place,
+                channel.group,
+                current.group,
+                len(route),
+            )
+            for command, wait in route:
+                await _adb(hass, entity_id, command)
+                if wait:
+                    await asyncio.sleep(wait)
+            typed = place
+        seen = await _await_numbered(hass, entity_id, app.package, channel.name)
+        if seen is None:
+            # Stopped in the guide (an OK lost while it waited for digits): go full screen.
+            await _adb(hass, entity_id, f"input keyevent {KEY_OK}")
+            seen = await _await_numbered(hass, entity_id, app.package, channel.name)
+        if seen is None:
+            raise HomeAssistantError(f"{app.name} didn't come back to full screen on the way to '{channel.name}'")
+    raise HomeAssistantError(f"{app.name} opened '{seen[1]}' instead of '{channel.name}'")

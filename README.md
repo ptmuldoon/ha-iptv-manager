@@ -45,7 +45,7 @@ See [CHANGELOG.md](CHANGELOG.md) for what's in each version.
 
 - **Home Assistant 2026.11 or newer** for the Marketplace (2025.3 or newer for a manual install).
 - **The TV must already be in Home Assistant** through its own integration. IPTV Manager sends commands through that integration and never connects to devices itself.
-- **Android boxes (Android TV, Google TV, Fire TV, Shield): use the Android TV (ADB) integration** where you can. It's needed for TiviMate, iMPlayer, Nobuffr and IPTV Deck. See [Connecting your TV device first](#connecting-your-tv-device-first).
+- **Android boxes (Android TV, Google TV, Fire TV, Shield): use the Android TV (ADB) integration** where you can. It's needed for TiviMate, iMPlayer, Waveo, Nobuffr and IPTV Deck. See [Connecting your TV device first](#connecting-your-tv-device-first).
 - **Android boxes: set up the same playlist or Xtream login in your IPTV app.** IPTV Manager doesn't play the channel itself there. It opens your IPTV app and changes the channel the way you would with the remote, so the app needs the same channel list. Roku, Apple TV, Kodi and Chromecast don't need an app.
 
 Nothing leaves your home apart from downloading your playlist and program guide from your provider.
@@ -88,9 +88,10 @@ From tests on an onn 4K Pro (Android TV ADB) with a ~41,000-channel playlist:
 |---|---|---|---|
 | 1 | **TvLok** | ~1 s | Exact, by channel number. Also follows channel changes made with the TV's own remote |
 | 2 | **iMPlayer** | 12–48 s | Exact, checks the channel name on screen. Slower for categories far down its list |
-| 3 | **Nobuffr** | ~40 s | Exact, checked on screen. Can't tune while Nobuffr updates its data |
-| 4 | **TiviMate** | ~13 s | Counts its way through the group list. Don't hide or move groups in TiviMate |
-| 5 | **IPTV Deck** | ~3 s | By name. Similar names can miss (ESPN may open ESPN 4K) |
+| 3 | **Waveo** | 18–50 s | Exact, checked through the place and name Waveo reports. Also follows channel changes made in Waveo |
+| 4 | **Nobuffr** | ~40 s | Exact, checked on screen. Can't tune while Nobuffr updates its data |
+| 5 | **TiviMate** | ~13 s | Counts its way through the group list. Don't hide or move groups in TiviMate |
+| 6 | **IPTV Deck** | ~3 s | By name. Similar names can miss (ESPN may open ESPN 4K) |
 
 Other apps that accept channel numbers (OTT Navigator, Sparkle TV, IPTV Smarters, Perfect Player) and video players (VLC, MX Player, Just Player, Kodi) work too. Details in [IPTV apps](docs/apps.md).
 

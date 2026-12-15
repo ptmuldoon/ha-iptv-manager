@@ -145,13 +145,14 @@ check(launches(DECK_PKG, None) == (False, 1) and launches("other", None) == (Tru
 # Add TV warns when an app that needs ADB is picked for an Android TV Remote player.
 import ast as _ast
 _cf = _ast.parse(pathlib.Path(PKG, "config_flow.py").read_text())
-_ns = {k: getattr(discovery, k) for k in ("NUMBERS_GROUP", "NUMBERS_GROUP_BLIND", "NUMBERS_GROUP_SIDEBAR", "NUMBERS_NAME", "get_app")}
+_ns = {k: getattr(discovery, k) for k in ("NUMBERS_GROUP", "NUMBERS_GROUP_BLIND", "NUMBERS_GROUP_GUIDE", "NUMBERS_GROUP_SIDEBAR", "NUMBERS_NAME", "get_app")}
 for _n in _cf.body:
     if (isinstance(_n, _ast.Assign) and getattr(_n.targets[0], "id", "") == "NEEDS_ADB") or (isinstance(_n, _ast.FunctionDef) and _n.name == "app_needs_adb"):
         exec(compile(_ast.Module([_n], []), "config_flow.py", "exec"), _ns)
 for platform, package, want in (
     ("androidtv_remote", "ar.tvplayer.tv", True), ("androidtv_remote", "com.nobuffr.app", True),
     ("androidtv_remote", "com.myiptvonline.implayer", True), ("androidtv_remote", DECK_PKG, True),
+    ("androidtv_remote", "com.smartwave.wavetvplayer", True),
     ("androidtv_remote", "com.tvlok.app", False), ("androidtv_remote", "org.videolan.vlc", False),
     ("androidtv_remote", "com.example.unknownapp", False), ("androidtv_remote", None, False),
     ("androidtv", "ar.tvplayer.tv", False), ("roku", "ar.tvplayer.tv", False),
