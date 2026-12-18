@@ -723,10 +723,14 @@ def parse_numbered(text: str) -> tuple[int, str] | None:
     return (int(found.group(1)), name) if name else None
 
 
-def parse_session(output: str, numbered: bool = False) -> tuple[str | None, bool]:
+def parse_session(
+    output: str, numbered: bool = False, subtitle: bool = False
+) -> tuple[str | None, bool]:
     """(the channel name the session reports, playing) from session_command output. Android
     prints the description as "<title>, <subtitle>, <description>": the title is the channel
-    name for most apps; `numbered` apps (Waveo) put "<place>. <channel name>" second."""
+    name for most apps; `numbered` apps (Waveo) put "<place>. <channel name>" second;
+    `subtitle` apps (TiviMate 6.0) put the program first and the channel name second (the
+    title is used when the subtitle is missing)."""
     title: str | None = None
     playing = False
     for line in output.splitlines():
@@ -740,6 +744,8 @@ def parse_session(output: str, numbered: bool = False) -> tuple[str | None, bool
                 continue
             parts = text.rsplit(", ", 2) if text.count(", ") >= 2 else [text]
             name = parts[0].strip()
+            if subtitle and len(parts) == 3 and parts[1].strip() not in ("", "null"):
+                name = parts[1].strip()
             if name and name != "null":
                 title = name
     return title, playing

@@ -92,13 +92,16 @@ class IPTVApp:
     # The media session description is "<program>, <place>. <channel name>, <details>"
     # (Waveo) instead of "<channel name>, ..." (iMPlayer).
     session_numbered: bool = False
+    # The media session description is "<program>, <channel name>, <details>" (TiviMate 6.0;
+    # earlier TiviMate reports nothing) instead of "<channel name>, ..." (iMPlayer).
+    session_subtitle: bool = False
 
 
 KNOWN_APPS: dict[str, IPTVApp] = {
     app.package: app
     for app in (
         IPTVApp("com.tvlok.app", "TvLok", METHOD_CHANNEL_NUMBER),
-        IPTVApp("ar.tvplayer.tv", "TiviMate", METHOD_CHANNEL_NUMBER, NUMBERS_GROUP_BLIND, rows_above=2, recall_tap_key=22),
+        IPTVApp("ar.tvplayer.tv", "TiviMate", METHOD_CHANNEL_NUMBER, NUMBERS_GROUP_BLIND, rows_above=2, recall_tap_key=22, session_subtitle=True),
         IPTVApp("com.nobuffr.app", "Nobuffr", METHOD_CHANNEL_NUMBER, NUMBERS_GROUP_SIDEBAR, recall_tap_key=22),
         IPTVApp("com.mistykuu.iptvdeck", "IPTV Deck", METHOD_CHANNEL_NUMBER, NUMBERS_NAME, 4),
         IPTVApp("com.myiptvonline.implayer", "iMPlayer", METHOD_CHANNEL_NUMBER, NUMBERS_GROUP, recall_key=22),

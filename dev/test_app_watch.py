@@ -70,7 +70,8 @@ check(aw.parse_tunes(TVLOK, "") == ([], None), "no answer")
 class Hass: pass
 check(aw.can_follow(Hass(), "media_player.adb", TVLOK), "adb tvlok")
 check(not aw.can_follow(Hass(), "media_player.remote", TVLOK), "android tv remote")
-check(not aw.can_follow(Hass(), "media_player.adb", "ar.tvplayer.tv"), "unknown app")
+check(not aw.can_follow(Hass(), "media_player.adb", "com.example.player"), "unknown app")
+check(aw.can_follow(Hass(), "media_player.adb", "ar.tvplayer.tv"), "TiviMate (6.0 reports its channel)")
 check(not aw.can_follow(Hass(), "media_player.adb", None), "no app")
 
 # the watcher
@@ -147,6 +148,14 @@ check(aw.parse_session("state=PlaybackState {state=PAUSED(2), position=0}\ndescr
 check(aw.parse_session("description=US: ESPN, College GameDay, Live, null") == ("US: ESPN, College GameDay", False), "commas in the name")
 check(aw.parse_session("description=null, null, null") == (None, False), "no title")
 check(aw.parse_session("") == (None, False), "no session")
+# TiviMate 6.0: "<program>, <channel name>, <details>" (seen 2026-12-18, 6.0.0 Beta 2).
+TM = "state=PlaybackState {state=PLAYING(3), position=0}\n    metadata: size=10, description="
+check(aw.parse_session(TM + "College GameDay  Live, US: ESPN FHD, null", subtitle=True) == ("US: ESPN FHD", True), "TiviMate: channel second")
+check(aw.parse_session(TM + "Game, Part 2, US: ESPN FHD, null", subtitle=True) == ("US: ESPN FHD", True), "TiviMate: commas in the program")
+check(aw.parse_session(TM + "US: ESPN FHD, null, null", subtitle=True) == ("US: ESPN FHD", True), "TiviMate: no program, the title")
+check(aw.parse_session(TM + "null, null, null", subtitle=True) == (None, True), "TiviMate: nothing")
+check(aw.parse_session(TM + "College GameDay, US: ESPN FHD, null") == ("College GameDay", True), "iMPlayer style unchanged")
+check(aw.KNOWN_APPS["ar.tvplayer.tv"].session_subtitle and not aw.KNOWN_APPS[IMP].session_subtitle, "TiviMate profile")
 cmd = aw.session_command(IMP)
 check(cmd.startswith("dumpsys media_session | grep -A 30 'package=com.myiptvonline.implayer'") and "<link>" in cmd, cmd)
 try:
@@ -174,6 +183,19 @@ async def session():
     t.tuning = False; await sw._async_check_once()
     check(t.changes == ["US: ESPN FHD", "US: ESPN FHD"], "after the tune: followed")
 asyncio.run(session())
+async def tivimate_session():
+    t = TV(); t.default_app = "ar.tvplayer.tv"; t.tuning = False
+    t.main.chans = {"1": models.Channel(name="US: ESPN FHD", url=U.format(1), number=17128, index=0)}
+    t.main.channel_by_name = lambda n: next((c for c in t.main.chans.values() if c.name == n), None)
+    t.other.channel_by_name = lambda n: None
+    sw = aw.AppChannelWatcher(t)
+    t.hass.services.output = "state=PlaybackState {state=PLAYING(3), position=0}\ndescription=College GameDay, US: ESPN FHD, null"
+    await sw._async_check_once(); await sw._async_check_once()
+    check(t.changes == ["US: ESPN FHD"], f"TiviMate followed by its subtitle {t.changes}")
+    t.hass.services.output = ""  # TiviMate 5.x: no session
+    await sw._async_check_once(); await sw._async_check_once()
+    check(t.changes == ["US: ESPN FHD"], "TiviMate 5.x: nothing to follow")
+asyncio.run(tivimate_session())
 
 # Wake-on-LAN helpers (player.py)
 player = sys.modules["iptv.player"]
