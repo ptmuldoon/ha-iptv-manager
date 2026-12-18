@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **TiviMate 6.0 is followed:** TiviMate 6.0 (tested with 6.0.0 Beta 2) reports the channel it plays, so channel changes made in TiviMate with its remote or guide now show up in Home Assistant (channel dropdown, now playing, watch time, `source: app` events) on Android TV (ADB) devices, like iMPlayer and Waveo. TiviMate 5.x reports nothing, so nothing changes there. Direct tuning is still not possible: 6.0 adds no way for other apps to open a channel.
+
 ## 0.6.2 (2026-12-15)
 
 - **Video players in the IPTV app dropdown:** VLC, MX Player (and Pro), Just Player and Kodi are now listed after the IPTV apps, on the TV's *IPTV app* select and the remote card, when they're installed on the box. Before, they could only be picked in the TV's settings.
