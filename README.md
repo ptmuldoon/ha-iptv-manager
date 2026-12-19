@@ -90,7 +90,7 @@ From tests on an onn 4K Pro (Android TV ADB) with a ~41,000-channel playlist:
 | 2 | **iMPlayer** | 12–48 s | Exact, checks the channel name on screen. Slower for categories far down its list |
 | 3 | **Waveo** | 18–50 s | Exact, checked through the place and name Waveo reports. Also follows channel changes made in Waveo |
 | 4 | **Nobuffr** | ~40 s | Exact, checked on screen. Can't tune while Nobuffr updates its data |
-| 5 | **TiviMate** | ~13 s | Counts its way through the group list. Don't hide or move groups in TiviMate |
+| 5 | **TiviMate** | ~13 s | Counts its way through the group list. Don't hide or move groups in TiviMate. Also follows channel changes made in TiviMate 6.0 (beta) and later |
 | 6 | **IPTV Deck** | ~3 s | By name. Similar names can miss (ESPN may open ESPN 4K) |
 
 Other apps that accept channel numbers (OTT Navigator, Sparkle TV, IPTV Smarters, Perfect Player) and video players (VLC, MX Player, Just Player, Kodi) work too. Details in [IPTV apps](docs/apps.md).
