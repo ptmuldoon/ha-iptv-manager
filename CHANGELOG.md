@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.4 (2026-12-19)
 
 - **Nuvio + IPTV support** (`com.nuvio.livetv`, Android TV ADB): channels open straight from a link to the channel (`nuvio://livetv/channel/...`, the links Nuvio's own home-screen rows use), with no keys pressed, and are checked against the name Nuvio reports. Nuvio's id for the playlist is read on the box from Nuvio's backups (only the id leaves the box). Channel changes made in Nuvio itself are followed too. About 1 to 10 seconds per change. See [Nuvio + IPTV](docs/apps.md#nuvio--iptv).
 - *Add TV* warns that Nuvio + IPTV needs the Android TV (ADB) integration.
