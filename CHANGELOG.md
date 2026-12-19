@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.3 (2026-12-18)
 
 - **TiviMate 6.0 is followed:** TiviMate 6.0 (tested with 6.0.0 Beta 2) reports the channel it plays, so channel changes made in TiviMate with its remote or guide now show up in Home Assistant (channel dropdown, now playing, watch time, `source: app` events) on Android TV (ADB) devices, like iMPlayer and Waveo. TiviMate 5.x reports nothing, so nothing changes there. Direct tuning is still not possible: 6.0 adds no way for other apps to open a channel.
 
