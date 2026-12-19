@@ -152,7 +152,7 @@ entities:
 
 - Xtream stream URLs follow `http://server:port/live/<user>/<pass>/<stream_id>.<ts|m3u8>`. Choose **HLS** for Chromecast and browsers, and **MPEG-TS** for Kodi/VLC.
 - Very large playlists (50k+ entries) are parsed off the event loop. Only counts are stored in entity attributes, so the recorder database stays small.
-- Apart from [TvLok, iMPlayer, Waveo and TiviMate 6.0 on ADB devices](apps.md#following-channel-changes-made-in-the-app), the plugin only knows what it played itself. If you change channels with the TV remote, the dropdown, now playing and program info won't follow.
+- Apart from [TvLok, iMPlayer, Waveo, TiviMate 6.0 and Nuvio + IPTV on ADB devices](apps.md#following-channel-changes-made-in-the-app), the plugin only knows what it played itself. If you change channels with the TV remote, the dropdown, now playing and program info won't follow.
 - Program info comes from the provider's Xtream guide (`get_short_epg`), asked for the channel playing only and cached until the program ends. M3U playlists use an XMLTV guide (see [Program guide for M3U playlists](playlists.md#program-guide-for-m3u-playlists)).
 - Debug logging:
   ```yaml

@@ -10,6 +10,7 @@ import re
 import shlex
 import socket
 import time
+from urllib.parse import quote
 
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
@@ -28,6 +29,7 @@ from .discovery import (
     NUMBERS_GROUP_BLIND,
     NUMBERS_GROUP_GUIDE,
     NUMBERS_GROUP_SIDEBAR,
+    NUMBERS_LINK,
     NUMBERS_NAME,
     IPTVApp,
     app_display_name,
@@ -183,6 +185,15 @@ async def async_play_on_player(
         return
 
     if method == METHOD_CHANNEL_NUMBER:
+        if (
+            platform == "androidtv"
+            and app is not None
+            and app.numbers == NUMBERS_LINK
+            and playlist is not None
+        ):
+            # The link opens the app itself (and waits for its channels): no launch delay.
+            await async_tune_via_link(hass, entity_id, channel, playlist, app)
+            return
         if app is not None and platform in ANDROID_PLATFORMS:
             await _ensure_app_open(hass, entity_id, platform, app.package, launch_delay)
         if (
@@ -1552,3 +1563,185 @@ async def async_tune_via_guide(
         if seen is None:
             raise HomeAssistantError(f"{app.name} didn't come back to full screen on the way to '{channel.name}'")
     raise HomeAssistantError(f"{app.name} opened '{seen[1]}' instead of '{channel.name}'")
+
+
+# ------------------------------------------------------------ a link to the channel (Nuvio)
+# Nuvio + IPTV (com.nuvio.livetv, 1.2.0-beta.6.2, checked 2026-12-19 on an onn 4K Pro) opens
+# nuvio://livetv/channel/<key> full screen, the links its own Android TV home-screen rows use;
+# an unknown key opens its guide instead. The key is "<its playlist id>|<tvg-id>|<name>",
+# "#2", "#3" ... added for a repeat of the same tvg-id and name, in playlist order (source:
+# homelessbrian/NuvioPlusIPTV, LiveTvRepository). The playlist id is a random UUID the app
+# keeps to itself, but its backups (automatic ones too) are written to the shared Download
+# folder. They hold the playlist logins, so only UUIDs are cut out of them on the device.
+LINK_BACKUP_DIR = "/sdcard/Download/Nuvio + IPTV"
+LINK_MARK = "IPTVM_IDS"  # printed after the ids: missing = the read failed
+LINK_WAIT = 20.0  # seconds for the channel to show in the media session (a cold start loads first)
+LINK_POLL = 0.5  # seconds before each media session read
+# The call that sends the link then looks at the media session on the device for up to this
+# many seconds, by the device's uptime clock (a look takes about 0.4 s and sleep 0.25 about
+# 0.5 s on the onn), so the call stays well under the Android TV integration's 9 s ADB timeout.
+LINK_DEVICE_WAIT = 4.0
+LINK_LOOP_WAIT = 0.25  # seconds between looks
+LINK_SENDS = 3  # sends of the link when the device gives no answer (the command was skipped)
+_UUID = "[0-9a-f]\\{8\\}-[0-9a-f]\\{4\\}-[0-9a-f]\\{4\\}-[0-9a-f]\\{4\\}-[0-9a-f]\\{12\\}"
+_UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+
+# Device -> playlist fingerprint -> the app's playlist id that worked.
+_link_ids: dict[str, dict[str, str]] = {}
+
+
+def link_ids_command() -> str:
+    """Shell command: the UUIDs that follow an "id" key in the app's backups, newest file
+    first, nothing else (the backups also hold playlist logins), then LINK_MARK."""
+    return (
+        f"cd '{LINK_BACKUP_DIR}' 2>/dev/null && ls -t | grep -F .nptv | head -n 5"
+        " | while IFS= read -r f; do"
+        f" grep -o '[^a-zA-Z]id[^0-9a-zA-Z]\\{{1,6\\}}{_UUID}' \"$f\" | grep -o '{_UUID}';"
+        f" done; echo {LINK_MARK}"
+    )
+
+
+def parse_link_ids(output: str) -> list[str] | None:
+    """The playlist ids in link_ids_command output, newest first, no repeats; None when the
+    read failed."""
+    if LINK_MARK not in output:
+        return None
+    ids: list[str] = []
+    for line in output.splitlines():
+        line = line.strip()
+        if _UUID_RE.match(line) and line not in ids:
+            ids.append(line)
+    return ids
+
+
+def link_key(playlist: Playlist, channel: Channel, playlist_id: str) -> str:
+    """The app's key for `channel`: playlist id, tvg-id and name, with "#n" for the n-th
+    channel of the playlist with the same tvg-id and name."""
+    base = f"{playlist_id}|{channel.tvg_id or ''}|{channel.name}"
+    seen = 0
+    for ch in playlist.channels:
+        if ch.name == channel.name and (ch.tvg_id or "") == (channel.tvg_id or ""):
+            seen += 1
+            if ch.index == channel.index:
+                break
+    return base if seen <= 1 else f"{base}#{seen}"
+
+
+def link_command(package: str, key: str) -> str:
+    """Shell command opening the channel with this key (percent-encoded: no shell syntax)."""
+    if not re.fullmatch(r"[\w.]+", package):
+        raise ServiceValidationError(f"Invalid Android package name: {package}")
+    link = "nuvio://livetv/channel/" + quote(key, safe="")
+    return f"am start -a android.intent.action.VIEW -d '{link}' {package}"
+
+
+def link_wait_command(package: str, key: str, name: str) -> str:
+    """Shell command: open the link, wait on the device (up to LINK_DEVICE_WAIT seconds by its
+    clock) until the app reports `name`, then print its media session lines and SESSION_MARK.
+    One ADB call: each call costs the integration a full update of the entity."""
+    wanted = shlex.quote(f"description={name}, ")
+    look = (
+        f"dumpsys media_session 2>/dev/null | grep -A 30 'package={package}' | grep -m 1 description="
+        f" | grep -qF -- {wanted}"
+    )
+    return (
+        # t: the device's uptime in 1/100 s ("date +%s%N" jumped back by seconds on the onn).
+        "t() { IFS=. read a b r </proc/uptime; echo $((a*100+1${b%% *}-100)); }; s=$(t);"
+        f" {link_command(package, key)} >/dev/null 2>&1; i=0;"
+        f" while [ $(( $(t) - s )) -lt {int(LINK_DEVICE_WAIT * 100)} ] && ! {{ {look}; }};"
+        f" do sleep {LINK_LOOP_WAIT}; i=$((i+1)); done;"
+        f" {session_command(package)}; echo \"looks=$i ms=$(( ($(t) - s) * 10 ))\";"
+        f" echo {SESSION_MARK}"
+    )
+
+
+def playlist_fingerprint(playlist: Playlist) -> str:
+    """Tells the TV's playlists apart (the app's id that worked is kept per playlist)."""
+    return "\n".join(f"{ch.tvg_id or ''}|{ch.name}" for ch in playlist.channels[:20])
+
+
+async def _async_link_ids(hass: HomeAssistant, entity_id: str) -> list[str]:
+    output = await _adb_output(hass, entity_id, link_ids_command(), 15)
+    ids = parse_link_ids(output or "")
+    if ids is None:
+        raise HomeAssistantError("Lost the ADB connection while reading Nuvio's backups")
+    return ids
+
+
+async def _async_shows(hass: HomeAssistant, entity_id: str, package: str, name: str) -> bool:
+    """Read the app's media session until it reports `name`, for up to LINK_WAIT seconds."""
+    deadline = time.monotonic() + LINK_WAIT
+    while True:
+        await asyncio.sleep(LINK_POLL)
+        output = await _adb_output(hass, entity_id, session_command(package), 10)
+        seen, _ = parse_session(output or "")
+        if seen == name:
+            return True
+        if time.monotonic() >= deadline:
+            return False
+
+
+async def async_tune_via_link(
+    hass: HomeAssistant, entity_id: str, channel: Channel, playlist: Playlist, app: IPTVApp
+) -> None:
+    """Open the channel from a link to it, then check the name the app reports. The app's
+    playlist id comes from its backups (read again only when the one kept fails); with
+    several, each is tried and the one that worked is kept for this playlist."""
+    known = _link_ids.setdefault(entity_id, {})
+    print_key = playlist_fingerprint(playlist)
+    tried: set[str] = set()
+
+    async def attempt(playlist_id: str) -> bool:
+        tried.add(playlist_id)
+        key = link_key(playlist, channel, playlist_id)
+        sent = False
+        seen: str | None = None
+        for _ in range(LINK_SENDS):
+            started = time.monotonic()
+            output = await _adb_output(hass, entity_id, link_wait_command(app.package, key, channel.name), 12)
+            sent = output is not None and SESSION_MARK in output
+            seen, _ = parse_session(output or "") if sent else (None, False)
+            device = m.group(0) if output and (m := re.search(r"looks=\d+ ms=\d+", output)) else "no answer"
+            _LOGGER.debug(
+                "%s: link for '%s' answered in %.1f s (on the device: %s), the app reports '%s'",
+                app.name, channel.name, time.monotonic() - started, device, seen,
+            )
+            if sent:
+                break
+            # No answer: the Android TV integration skipped the command (its connection was in
+            # use) or lost the answer. Look whether the link went through, else send it again.
+            await asyncio.sleep(LINK_POLL)
+            seen, _ = parse_session(await _adb_output(hass, entity_id, session_command(app.package), 10) or "")
+            if seen == channel.name:
+                break
+        if not sent and seen != channel.name:
+            raise HomeAssistantError(
+                f"Couldn't send the link for '{channel.name}' to {app.name}: the Android TV "
+                "integration's ADB connection stayed busy. Try again"
+            )
+        if seen == channel.name or (
+            sent and await _async_shows(hass, entity_id, app.package, channel.name)
+        ):
+            known[print_key] = playlist_id
+            _LOGGER.debug("%s: '%s' opened from its link", app.name, channel.name)
+            return True
+        _LOGGER.debug("%s: '%s' didn't open with playlist %s", app.name, channel.name, playlist_id)
+        return False
+
+    if (good := known.get(print_key)) is not None and await attempt(good):
+        return
+    ids = await _async_link_ids(hass, entity_id)
+    if not ids:
+        raise HomeAssistantError(
+            f"{app.name} has no backup on this device, so its playlist id is unknown: in "
+            f"{app.name}, save a backup on this TV (Settings, Backup), then try again"
+        )
+    for playlist_id in ids:
+        if playlist_id not in tried and await attempt(playlist_id):
+            return
+    known.pop(print_key, None)
+    raise HomeAssistantError(
+        f"{app.name} didn't play '{channel.name}': it may not have this playlist, or its copy "
+        f"may be out of date (refresh the playlist in {app.name}; if you added it again, save "
+        "a new backup there)"
+    )

@@ -56,7 +56,9 @@ APP_TUNE_LOGS: dict[str, tuple[str, re.Pattern[str]]] = {
 
 # Apps followed through the media session (channel name), not their log.
 # TiviMate reports it from 6.0 on; before, its watch finds nothing.
-APP_MEDIA_SESSIONS: set[str] = {"com.myiptvonline.implayer", "com.smartwave.wavetvplayer", "ar.tvplayer.tv"}
+APP_MEDIA_SESSIONS: set[str] = {
+    "com.myiptvonline.implayer", "com.smartwave.wavetvplayer", "ar.tvplayer.tv", "com.nuvio.livetv"
+}
 
 _PACKAGE_RE = re.compile(r"^[\w.]+$")
 _MARKER_RE = re.compile(r"^[\w .:=-]+$")
@@ -148,6 +150,8 @@ class AppChannelWatcher:
     def _on_tick(self, _now: Any) -> None:
         if self._busy or not self.tv.follows_app:
             return
+        if self.tv.tuning:
+            return  # IPTV Manager is changing channel: leave it the ADB connection
         state = self.hass.states.get(self.tv.player)
         if state is None or state.state in ("off", "standby", "unavailable", "unknown"):
             return
@@ -190,7 +194,7 @@ class AppChannelWatcher:
         return [(logged - offset, stream_id) for logged, stream_id in tunes]
 
     async def _async_check_session(self, package: str) -> None:
-        """Media session apps (iMPlayer, Waveo, TiviMate 6.0): follow the channel name the app reports."""
+        """Media session apps (iMPlayer, Waveo, TiviMate 6.0, Nuvio): follow the channel name the app reports."""
         async with asyncio.timeout(TIMEOUT):
             response = await self.hass.services.async_call(
                 "androidtv",

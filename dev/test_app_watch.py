@@ -352,7 +352,7 @@ check(tv2.changes == ["NBC"], "app in front: followed")
 started = []
 class Late:
     state = "playing"; attributes = {"app_id": "com.android.tv.settings"}
-tv3 = TV(); tv3.hass = FakeHass(); tv3.hass.states = types.SimpleNamespace(get=lambda e: Late())
+tv3 = TV(); tv3.tuning = False; tv3.hass = FakeHass(); tv3.hass.states = types.SimpleNamespace(get=lambda e: Late())
 tv3.hass.async_create_background_task = lambda coro, name: (started.append(name), coro.close())
 w3 = aw.AppChannelWatcher(tv3); w3._on_tick(None)
 check(len(started) == 1, "polled although app_id still names another app")
@@ -360,4 +360,8 @@ class Off:
     state = "off"; attributes = {}
 started.clear(); tv3.hass.states = types.SimpleNamespace(get=lambda e: Off()); w3._busy = False; w3._on_tick(None)
 check(started == [], "not while the box is off")
+tv3.hass.states = types.SimpleNamespace(get=lambda e: Late()); tv3.tuning = True; w3._busy = False; w3._on_tick(None)
+check(started == [], "not while IPTV Manager tunes (it needs the ADB connection)")
+tv3.tuning = False; w3._on_tick(None)
+check(len(started) == 1, "polls again after the tune")
 print(f"app_watch: {ok} checks passed")

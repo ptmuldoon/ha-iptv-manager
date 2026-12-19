@@ -54,6 +54,10 @@ NUMBERS_GROUP_SIDEBAR = "group_sidebar"
 # group list (BACK twice from the player) is walked by counting from the playing group, then
 # checked through the media session. ADB only.
 NUMBERS_GROUP_GUIDE = "group_guide"
+# Opened straight from a link to the channel (Nuvio + IPTV: nuvio://livetv/channel/<key>,
+# key = "<the app's playlist id>|<tvg-id>|<name>"), checked through the media session. The
+# app's playlist id is read from its backup files on the device. ADB only.
+NUMBERS_LINK = "link"
 
 
 @dataclass(slots=True, frozen=True)
@@ -106,6 +110,7 @@ KNOWN_APPS: dict[str, IPTVApp] = {
         IPTVApp("com.mistykuu.iptvdeck", "IPTV Deck", METHOD_CHANNEL_NUMBER, NUMBERS_NAME, 4),
         IPTVApp("com.myiptvonline.implayer", "iMPlayer", METHOD_CHANNEL_NUMBER, NUMBERS_GROUP, recall_key=22),
         IPTVApp("com.smartwave.wavetvplayer", "Waveo", METHOD_CHANNEL_NUMBER, NUMBERS_GROUP_GUIDE, session_numbered=True),
+        IPTVApp("com.nuvio.livetv", "Nuvio + IPTV", METHOD_CHANNEL_NUMBER, NUMBERS_LINK),
         IPTVApp("studio.scillarium.ottnavigator", "OTT Navigator", METHOD_CHANNEL_NUMBER),
         IPTVApp("se.hedekonsult.sparkle", "Sparkle TV", METHOD_CHANNEL_NUMBER),
         IPTVApp("com.nst.iptvsmarterstvbox", "IPTV Smarters Pro", METHOD_CHANNEL_NUMBER),
