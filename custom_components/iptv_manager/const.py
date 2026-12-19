@@ -114,4 +114,4 @@ PLAYLIST_SETTINGS = (
 )
 
 CARD_URL = "/iptv_manager/iptv-remote-card.js"
-CARD_VERSION = "0.6.3"  # keep in step with manifest.json and the card's CARD_VERSION
+CARD_VERSION = "0.6.4"  # keep in step with manifest.json and the card's CARD_VERSION
