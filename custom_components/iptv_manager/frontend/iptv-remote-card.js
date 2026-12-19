@@ -15,7 +15,7 @@
  * not reproduced; app buttons are plain text pills you can configure.
  */
 
-const CARD_VERSION = "0.6.2";
+const CARD_VERSION = "0.6.3";
 
 /* --------------------------------------------------------------- buttons */
 const BUTTONS = {
