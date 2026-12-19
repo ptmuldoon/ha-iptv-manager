@@ -36,7 +36,7 @@ Shield notes:
 3. Enter the pairing code that appears on the TV.
 4. Add it as a TV in IPTV Manager. For the *IPTV app* step, open your IPTV app on the TV first, then tick **Search again**: this integration can only see the app that's open, not the full list.
 
-Compared with ADB (**apps that need ADB:** TiviMate, iMPlayer, Waveo, Nobuffr and IPTV Deck; *Add TV* warns you if you pick one of them):
+Compared with ADB (**apps that need ADB:** TiviMate, iMPlayer, Waveo, Nuvio + IPTV, Nobuffr and IPTV Deck; *Add TV* warns you if you pick one of them):
 
 - Channel numbers are sent with the integration's *channel* command, which sends the digits to the app that's open. Most IPTV apps accept them, but some ignore them. If yours does, use ADB, or set *How to change the channel* to `android_intent`: the stream then opens in Android's default video player instead of your IPTV app (this integration can't pick the app).
 - Keys go through the device's `remote.*` entity, and long presses work.
