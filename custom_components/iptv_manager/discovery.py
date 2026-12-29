@@ -99,6 +99,11 @@ class IPTVApp:
     # The media session description is "<program>, <channel name>, <details>" (TiviMate 6.0;
     # earlier TiviMate reports nothing) instead of "<channel name>, ..." (iMPlayer).
     session_subtitle: bool = False
+    # NUMBERS_NAME: the app also opens a channel from a link to its stream id and reports the
+    # stream id playing (IPTV Deck 1.14+: iptvplayer://play/channel?id=<id> sent to its
+    # RemoteControl activity, content://<package>.nowplaying/current). Tried first; the name
+    # is asked for when the app is older or the channel has no id.
+    id_link: bool = False
 
 
 KNOWN_APPS: dict[str, IPTVApp] = {
@@ -107,7 +112,7 @@ KNOWN_APPS: dict[str, IPTVApp] = {
         IPTVApp("com.tvlok.app", "TvLok", METHOD_CHANNEL_NUMBER),
         IPTVApp("ar.tvplayer.tv", "TiviMate", METHOD_CHANNEL_NUMBER, NUMBERS_GROUP_BLIND, rows_above=2, recall_tap_key=22, session_subtitle=True),
         IPTVApp("com.nobuffr.app", "Nobuffr", METHOD_CHANNEL_NUMBER, NUMBERS_GROUP_SIDEBAR, recall_tap_key=22),
-        IPTVApp("com.mistykuu.iptvdeck", "IPTV Deck", METHOD_CHANNEL_NUMBER, NUMBERS_NAME, 4),
+        IPTVApp("com.mistykuu.iptvdeck", "IPTV Deck", METHOD_CHANNEL_NUMBER, NUMBERS_NAME, 4, id_link=True),
         IPTVApp("com.myiptvonline.implayer", "iMPlayer", METHOD_CHANNEL_NUMBER, NUMBERS_GROUP, recall_key=22),
         IPTVApp("com.smartwave.wavetvplayer", "Waveo", METHOD_CHANNEL_NUMBER, NUMBERS_GROUP_GUIDE, session_numbered=True),
         IPTVApp("com.nuvio.livetv", "Nuvio + IPTV", METHOD_CHANNEL_NUMBER, NUMBERS_LINK),

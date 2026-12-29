@@ -82,17 +82,17 @@ Steps for NVIDIA Shield, Fire TV, Android TV Remote (no developer mode), Roku an
 
 ## Which IPTV app works best
 
-From tests on an onn 4K Pro (Android TV ADB) with a ~41,000-channel playlist:
+From tests on an onn 4K Pro (Android TV ADB) with a ~41,000-channel playlist (IPTV Deck and TvLok timed side by side through IPTV Manager, 2026-12-28):
 
 | Rank | App | Tune time | Notes |
 |---|---|---|---|
-| 1 | **TvLok** | ~1 s | Exact, by channel number. Also follows channel changes made with the TV's own remote |
-| 2 | **Nuvio + IPTV** | ~1–10 s | Exact, opened from a link to the channel and checked. Also follows channel changes made in Nuvio. A beta: with a very large playlist, quick channel changes can make it restart |
-| 3 | **iMPlayer** | 12–48 s | Exact, checks the channel name on screen. Slower for categories far down its list |
-| 4 | **Waveo** | 18–50 s | Exact, checked through the place and name Waveo reports. Also follows channel changes made in Waveo |
-| 5 | **Nobuffr** | ~40 s | Exact, checked on screen. Can't tune while Nobuffr updates its data |
-| 6 | **TiviMate** | ~13 s | Counts its way through the group list. Don't hide or move groups in TiviMate. Also follows channel changes made in TiviMate 6.0 (beta) and later |
-| 7 | **IPTV Deck** | ~3 s | By name. Similar names can miss (ESPN may open ESPN 4K) |
+| 1 | **IPTV Deck** | ~2 s | Exact, opened from a link to the channel's stream id and checked (1.14 and later). Also follows channel changes made in IPTV Deck. Older versions: by name, and similar names can miss |
+| 2 | **TvLok** | ~3 s | Exact, by channel number; the first tune after TvLok has to open can miss. Also follows channel changes made with the TV's own remote |
+| 3 | **Nuvio + IPTV** | ~1–10 s | Exact, opened from a link to the channel and checked. Also follows channel changes made in Nuvio. A beta: with a very large playlist, quick channel changes can make it restart |
+| 4 | **iMPlayer** | 12–48 s | Exact, checks the channel name on screen. Slower for categories far down its list |
+| 5 | **Waveo** | 18–50 s | Exact, checked through the place and name Waveo reports. Also follows channel changes made in Waveo |
+| 6 | **Nobuffr** | ~40 s | Exact, checked on screen. Can't tune while Nobuffr updates its data |
+| 7 | **TiviMate** | ~13 s | Counts its way through the group list. Don't hide or move groups in TiviMate. Also follows channel changes made in TiviMate 6.0 (beta) and later |
 
 Other apps that accept channel numbers (OTT Navigator, Sparkle TV, IPTV Smarters, Perfect Player) and video players (VLC, MX Player, Just Player, Kodi) work too. Details in [IPTV apps](docs/apps.md).
 

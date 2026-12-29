@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **IPTV Deck direct tuning** (`com.mistykuu.iptvdeck` 1.14 and later, Android TV ADB): channels open from a link to the channel's stream id (`iptvplayer://play/channel?id=...`, IPTV Deck's own home automation links), checked in the background against the stream id IPTV Deck reports (a miss is logged and shown in the TV's diagnostics). Exact, about 2 seconds, any channel number (no more 4-digit limit or near-miss names). Playlists without Xtream stream ids use the guide id (unchecked). Older IPTV Deck versions are still asked for channels by name. See [IPTV Deck](docs/apps.md#iptv-deck).
+- **IPTV Deck is followed:** channel changes made in IPTV Deck 1.14+ show up in Home Assistant (by stream id), like TvLok.
+- **IPTV Deck is now ranked first** of the IPTV apps: in a side-by-side test through IPTV Manager it tuned faster than TvLok (average 1.8 s vs 3.1 s) and was right every time. The README and app docs give the measured times (TvLok's "~1 s" was optimistic).
+
 ## 0.6.4 (2026-12-19)
 
 - **Nuvio + IPTV support** (`com.nuvio.livetv`, Android TV ADB): channels open straight from a link to the channel (`nuvio://livetv/channel/...`, the links Nuvio's own home-screen rows use), with no keys pressed, and are checked against the name Nuvio reports. Nuvio's id for the playlist is read on the box from Nuvio's backups (only the id leaves the box). Channel changes made in Nuvio itself are followed too. About 1 to 10 seconds per change. See [Nuvio + IPTV](docs/apps.md#nuvio--iptv).

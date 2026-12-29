@@ -196,6 +196,68 @@ async def tivimate_session():
     await sw._async_check_once(); await sw._async_check_once()
     check(t.changes == ["US: ESPN FHD"], "TiviMate 5.x: nothing to follow")
 asyncio.run(tivimate_session())
+# IPTV Deck 1.14+: followed by the stream id its now-playing provider gives.
+DECK = "com.mistykuu.iptvdeck"
+check(aw.can_follow(Hass(), "media_player.adb", DECK), "IPTV Deck (1.14 reports its stream id)")
+check(not aw.can_follow(Hass(), "media_player.remote", DECK), "IPTV Deck needs ADB")
+check("content://com.mistykuu.iptvdeck.nowplaying/current" in aw.now_playing_command(DECK), "now-playing read")
+async def deck_now_playing():
+    t = TV(); t.default_app = DECK; t.tuning = False
+    sw = aw.AppChannelWatcher(t)
+    def show(sid, state="playing", title="ESPN"):
+        t.hass.services.output = f"Row: 0 state={state}, title={title}\n, channel_id=a-1:live:{sid}\n"
+    show("934703")
+    await sw._async_check_once(); check(t.changes == [], "seen once: not yet")
+    await sw._async_check_once(); check(t.changes == ["ESPN"], f"followed by stream id, any name {t.changes}")
+    await sw._async_check_once(); check(t.changes == ["ESPN"], "same channel: no repeat")
+    show("83777", state="paused"); await sw._async_check_once(); await sw._async_check_once()
+    check(t.changes == ["ESPN"], "paused: ignored")
+    show("1"); await sw._async_check_once(); await sw._async_check_once()
+    check(t.changes == ["ESPN"], "unknown stream ignored")
+    show("83777"); t.tuning = True; await sw._async_check_once(); await sw._async_check_once()
+    check(t.changes == ["ESPN"], "not while IPTV Manager is tuning")
+    t.tuning = False; await sw._async_check_once()
+    check(t.changes == ["ESPN", "NBC"], t.changes)
+    t.hass.services.output = ""  # IPTV Deck before 1.14, or not in front
+    await sw._async_check_once(); await sw._async_check_once()
+    check(t.changes == ["ESPN", "NBC"], "nothing to follow")
+    check(any("nowplaying" in c and c.startswith("dumpsys activity activities") for c in t.hass.services.commands), "read only while the app is in front")
+asyncio.run(deck_now_playing())
+async def deck_confirm():
+    t = TV(); t.default_app = DECK; t.tuning = False
+    sw = aw.AppChannelWatcher(t)
+    reads = []
+    real = aw.asyncio.sleep
+    async def quick(_): pass
+    aw.asyncio.sleep = quick
+    class Seq:  # the app's answers, one per read; the last one repeats
+        def __init__(s, *outs): s.outs = list(outs)
+        async def async_call(s, *a, **kw):
+            cmd = (a[2] if len(a) > 2 else kw.get("service_data", {}))["command"]; reads.append(cmd)
+            out = s.outs.pop(0) if len(s.outs) > 1 else s.outs[0]
+            return {"media_player.adb": {"adb_response": out}}
+    row = lambda sid: f"Row: 0 state=playing, title=X\n, channel_id=a-1:live:{sid}\n"
+    try:
+        t.hass.services = Seq("", "", row("1"), row("934703"))  # a cold start: nothing, then the old channel, then it
+        check(await sw.async_confirm_stream("934703", 999) == "934703" and len(reads) == 4, f"confirmed after a cold start {len(reads)}")
+        check(not any(r.startswith("dumpsys activity") for r in reads), "not guarded: the app may not be in front yet")
+        check(not sw._busy, "the regular poll resumes")
+        reads.clear(); t.hass.services = Seq(row("1"))
+        clock = [0.0]
+        real_mono = aw.time.monotonic
+        aw.time.monotonic = lambda: clock[0]
+        async def tick(sec): clock[0] += sec
+        aw.asyncio.sleep = tick
+        check(await sw.async_confirm_stream("934703", 20) == "1", "not found: the stream still playing")
+        check(clock[0] <= 22 and len(reads) <= 11, f"gave up after the wait {clock[0]} {len(reads)}")
+        t.hass.services = Seq(""); clock[0] = 0
+        check(await sw.async_confirm_stream("934703", 20) is None, "nothing reported (before 1.14)")
+        aw.time.monotonic = real_mono
+        t.default_app = TVLOK
+        check(await sw.async_confirm_stream("934703", 20) is None, "only for now-playing apps")
+    finally:
+        aw.asyncio.sleep = real
+asyncio.run(deck_confirm())
 
 # Wake-on-LAN helpers (player.py)
 player = sys.modules["iptv.player"]
@@ -364,4 +426,36 @@ tv3.hass.states = types.SimpleNamespace(get=lambda e: Late()); tv3.tuning = True
 check(started == [], "not while IPTV Manager tunes (it needs the ADB connection)")
 tv3.tuning = False; w3._on_tick(None)
 check(len(started) == 1, "polls again after the tune")
+
+# TV._async_check_link_tune (tv.py, run on a fake TV): the background check after an IPTV Deck link.
+import ast as _ast2, textwrap as _tw2
+_tv_src = pathlib.Path(PKG, "tv.py").read_text()
+_cls = next(n for n in _ast2.parse(_tv_src).body if isinstance(n, _ast2.ClassDef) and n.name == "TV")
+_m = next(f for f in _cls.body if getattr(f, "name", None) == "_async_check_link_tune")
+logged = []
+_g = {"xtream_stream_id": models.xtream_stream_id, "ID_LINK_WAIT": 20.0, "Channel": object, "PlaylistCoordinator": object,
+      "_LOGGER": types.SimpleNamespace(warning=lambda *a: logged.append(("warning", a)), debug=lambda *a: logged.append(("debug", a)))}
+exec("class LinkCheck:\n" + _tw2.indent(_ast2.get_source_segment(_tv_src, _m), "    "), _g)
+class LinkTV:
+    _async_check_link_tune = _g["LinkCheck"]._async_check_link_tune
+    def __init__(s, seen, bump=False):
+        s.name = "Family Room TV"; s.default_app_name = "IPTV Deck"; s._tune_gen = 1; s.last_tune_check = None
+        s.active = Playlist(CH); s._seen = seen; s._bump = bump
+        s.app_watch = types.SimpleNamespace(async_confirm_stream=s._confirm)
+    async def _confirm(s, expected, wait):
+        if s._bump: s._tune_gen += 1  # another tune came meanwhile
+        return s._seen
+async def link_checks():
+    nbc, abc = CH["83777"], CH["58943"]
+    t = LinkTV("83777"); logged.clear(); await t._async_check_link_tune(nbc, None, 1)
+    check(t.last_tune_check == "16025 NBC: confirmed" and not any(l[0] == "warning" for l in logged), t.last_tune_check)
+    t = LinkTV("58943"); logged.clear(); await t._async_check_link_tune(nbc, None, 1)
+    check(t.last_tune_check == "16025 NBC: the app played 16268 ABC" and logged[-1][0] == "warning", t.last_tune_check)
+    t = LinkTV(None); logged.clear(); await t._async_check_link_tune(nbc, None, 1)
+    check("reported no channel" in t.last_tune_check and not any(l[0] == "warning" for l in logged), "nothing reported: no warning")
+    t = LinkTV("58943", bump=True); logged.clear(); await t._async_check_link_tune(nbc, None, 1)
+    check(t.last_tune_check is None and logged == [], "a newer tune came: this check stops")
+    t = LinkTV("58943"); await t._async_check_link_tune(models.Channel(name="M3U", url="http://h/x.m3u8", number=1, index=1), None, 1)
+    check(t.last_tune_check is None, "no stream id: nothing to compare")
+asyncio.run(link_checks())
 print(f"app_watch: {ok} checks passed")

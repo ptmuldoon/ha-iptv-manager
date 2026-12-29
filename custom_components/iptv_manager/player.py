@@ -35,7 +35,7 @@ from .discovery import (
     app_display_name,
     match_roku_app,
 )
-from .models import Channel, Playlist
+from .models import Channel, Playlist, xtream_stream_id
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -194,6 +194,14 @@ async def async_play_on_player(
             # The link opens the app itself (and waits for its channels): no launch delay.
             await async_tune_via_link(hass, entity_id, channel, playlist, app)
             return
+        if (
+            platform == "androidtv"
+            and app is not None
+            and app.numbers == NUMBERS_NAME
+            and app.id_link
+            and await async_tune_via_id_link(hass, entity_id, channel, app)
+        ):
+            return  # opened from its link (the link opens the app itself); else by name below
         if app is not None and platform in ANDROID_PLATFORMS:
             await _ensure_app_open(hass, entity_id, platform, app.package, launch_delay)
         if (
@@ -1744,4 +1752,120 @@ async def async_tune_via_link(
         f"{app.name} didn't play '{channel.name}': it may not have this playlist, or its copy "
         f"may be out of date (refresh the playlist in {app.name}; if you added it again, save "
         "a new backup there)"
+    )
+
+
+# ------------------------------------------------------------- IPTV Deck links
+# IPTV Deck 1.14+ (docs: iptv-deck.com/docs/watching/home-automation): a link sent over ADB to
+# its RemoteControl activity opens a channel by id (Xtream stream id or tvg-id); its
+# now-playing provider (readable only by ADB and the system) gives the stream id playing as
+# channel_id "<playlist key>:live:<stream id>". An unknown id leaves the channel as it was
+# (seen on an onn 4K Pro 2nd gen, IPTV Deck 1.14.1, 2026-12-28).
+ID_LINK_ACTIVITY = ".RemoteControl"
+ID_LINK_MARK = "IPTVM_DECK"  # printed last: missing = the call was skipped or lost
+ID_LINK_NO_ACTIVITY = "IPTVM_NO_LINK"  # printed when the app has no RemoteControl (before 1.14)
+# The tune only sends the link (about 0.1 s; 2 s when the app was in the background); the TV
+# checks the stream id afterwards, in the background (a now-playing read takes about 1.5 s:
+# content query starts a process), for up to this many seconds (a cold start loads first).
+ID_LINK_WAIT = 20.0
+ID_LINK_RETRY_OLD = 3600.0  # seconds before an app without links is tried with a link again
+_NOW_PLAYING_ID_RE = re.compile(r"channel_id=[^\s,]*:live:(\d+)\s*$", re.MULTILINE)
+_NOW_PLAYING_STATE_RE = re.compile(r"^Row: \d+ state=([a-z]+)", re.MULTILINE)
+_NOW_PLAYING_TITLE_RE = re.compile(r"^Row: \d+ state=[a-z]+, title=([^,\n]*)", re.MULTILINE)
+
+# Device -> time (monotonic) its app was seen without the RemoteControl activity.
+_no_id_link: dict[str, float] = {}
+
+
+def id_link(channel: Channel) -> tuple[str, str | None] | None:
+    """(link, stream id to check) for the channel: by its Xtream stream id (checked), else by
+    its tvg-id (not checked: tvg-ids repeat); None without either."""
+    if (stream_id := xtream_stream_id(channel.url)) is not None:
+        return f"iptvplayer://play/channel?id={stream_id}", stream_id
+    if channel.tvg_id:
+        return "iptvplayer://play/channel?id=" + quote(channel.tvg_id, safe=""), None
+    return None
+
+
+def now_playing_command(package: str) -> str:
+    """Shell command: the state, title and channel id the app's now-playing provider gives
+    (not its replay link or description)."""
+    if not re.fullmatch(r"[\w.]+", package):
+        raise ValueError("unsafe package")
+    return (
+        f"content query --uri content://{package}.nowplaying/current 2>/dev/null"
+        # state and title open the row; channel_id follows the description (which can hold
+        # anything, new lines included): the last one is the provider's.
+        " | grep -oE '^Row: [0-9]+ state=[a-z]+, title=[^,]*|, channel_id=[^, ]*'"
+    )
+
+
+def parse_now_playing(output: str) -> tuple[str | None, str | None, str | None]:
+    """(stream id, state, title) from now_playing_command output."""
+    sids = _NOW_PLAYING_ID_RE.findall(output or "")
+    state = _NOW_PLAYING_STATE_RE.search(output or "")
+    title = _NOW_PLAYING_TITLE_RE.search(output or "")
+    return (
+        sids[-1] if sids else None,
+        state.group(1) if state else None,
+        title.group(1).strip() if title else None,
+    )
+
+
+def id_link_command(package: str, link: str) -> str:
+    """Shell command: send the link to the app's RemoteControl activity; print
+    ID_LINK_NO_ACTIVITY if the app has none, then ID_LINK_MARK."""
+    if not re.fullmatch(r"[\w.]+", package):
+        raise ServiceValidationError(f"Invalid Android package name: {package}")
+    if not re.fullmatch(r"iptvplayer://play/channel\?id=[A-Za-z0-9_.~%-]+", link):
+        raise ServiceValidationError(f"Unsafe link: {link}")
+    return (
+        f"am start -n {package}/{ID_LINK_ACTIVITY} -d '{link}' 2>&1"
+        f" | grep -qE 'does not exist|Error type' && echo {ID_LINK_NO_ACTIVITY}; echo {ID_LINK_MARK}"
+    )
+
+
+async def async_tune_via_id_link(
+    hass: HomeAssistant, entity_id: str, channel: Channel, app: IPTVApp
+) -> bool:
+    """Send the link to the channel's id. False when it can't be done this way (the app
+    predates links, or the channel has no id): the caller asks for the channel by name
+    instead. The TV checks the stream id the app reports afterwards, in the background."""
+    found = id_link(channel)
+    if found is None:
+        return False
+    link, stream_id = found
+    if (since := _no_id_link.get(entity_id)) is not None:
+        if time.monotonic() - since < ID_LINK_RETRY_OLD:
+            return False
+        _no_id_link.pop(entity_id, None)
+    for _ in range(LINK_SENDS):
+        started = time.monotonic()
+        output = await _adb_output(hass, entity_id, id_link_command(app.package, link), 10)
+        if output is not None and ID_LINK_MARK in output:
+            if ID_LINK_NO_ACTIVITY in output:
+                _no_id_link[entity_id] = time.monotonic()
+                _LOGGER.info(
+                    "%s on %s doesn't open links (IPTV Deck 1.14 or later does): asking for "
+                    "'%s' by name instead",
+                    app.name, entity_id, channel.name,
+                )
+                return False
+            _LOGGER.debug(
+                "%s: link for '%s' sent in %.1f s", app.name, channel.name, time.monotonic() - started
+            )
+            return True
+        # No answer: the Android TV integration skipped the command (its connection was in
+        # use) or lost the answer. Look whether the link went through, else send it again.
+        _LOGGER.debug("%s: no answer to the link for '%s'", app.name, channel.name)
+        if stream_id is not None:
+            await asyncio.sleep(LINK_POLL)
+            seen, _, _ = parse_now_playing(
+                await _adb_output(hass, entity_id, now_playing_command(app.package), 10) or ""
+            )
+            if seen == stream_id:
+                return True
+    raise HomeAssistantError(
+        f"Couldn't send the link for '{channel.name}' to {app.name}: the Android TV "
+        "integration's ADB connection stayed busy. Try again"
     )

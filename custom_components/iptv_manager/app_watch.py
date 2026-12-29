@@ -36,7 +36,14 @@ from homeassistant.helpers.event import async_track_time_interval
 
 from .discovery import KNOWN_APPS
 from .models import Channel, xtream_stream_id
-from .player import front_guard, parse_session, player_platform, session_command
+from .player import (
+    front_guard,
+    now_playing_command,
+    parse_now_playing,
+    parse_session,
+    player_platform,
+    session_command,
+)
 
 if TYPE_CHECKING:
     from .coordinator import PlaylistCoordinator
@@ -60,6 +67,10 @@ APP_MEDIA_SESSIONS: set[str] = {
     "com.myiptvonline.implayer", "com.smartwave.wavetvplayer", "ar.tvplayer.tv", "com.nuvio.livetv"
 }
 
+# Apps followed through their now-playing provider (the stream id playing): IPTV Deck 1.14+.
+# Earlier versions have none: the read finds nothing.
+APP_NOW_PLAYING: set[str] = {"com.mistykuu.iptvdeck"}
+
 _PACKAGE_RE = re.compile(r"^[\w.]+$")
 _MARKER_RE = re.compile(r"^[\w .:=-]+$")
 _EPOCH_RE = re.compile(r"^\s*(\d+(?:\.\d+)?)\s")
@@ -67,11 +78,11 @@ _NOW_RE = re.compile(r"^now=(\d+)\s*$", re.MULTILINE)
 
 
 def can_follow(hass: HomeAssistant, player: str, package: str | None) -> bool:
-    """The TV is on Android TV (ADB) and its IPTV app logs its tunes or reports them to the
-    media session."""
+    """The TV is on Android TV (ADB) and its IPTV app logs its tunes or reports them (media
+    session, now-playing provider)."""
     return (
         bool(package)
-        and (package in APP_TUNE_LOGS or package in APP_MEDIA_SESSIONS)
+        and (package in APP_TUNE_LOGS or package in APP_MEDIA_SESSIONS or package in APP_NOW_PLAYING)
         and player_platform(hass, player) == "androidtv"
     )
 
@@ -243,9 +254,80 @@ class AppChannelWatcher:
                 return playlist, channel
         return None
 
+    async def _async_now_playing(self, package: str, guard: bool = True) -> tuple[str | None, str | None, str | None]:
+        """(stream id, state, title) the app's now-playing provider gives; with `guard`, only
+        while the app is in front."""
+        command = now_playing_command(package)
+        async with asyncio.timeout(TIMEOUT):
+            response = await self.hass.services.async_call(
+                "androidtv",
+                "adb_command",
+                {"entity_id": self.tv.player, "command": front_guard(package, command) if guard else command},
+                blocking=True,
+                return_response=True,
+            )
+        output = ""
+        if isinstance(response, dict):
+            output = str((response.get(self.tv.player) or {}).get("adb_response") or "")
+        return parse_now_playing(output)
+
+    async def async_confirm_stream(self, expected: str, wait: float) -> str | None:
+        """Now-playing apps (IPTV Deck): read the stream id the app plays until it is
+        `expected`, for up to `wait` seconds. Returns the last stream id seen (None: the app
+        reported none, e.g. IPTV Deck before 1.14)."""
+        package = self.tv.default_app
+        if package is None or package not in APP_NOW_PLAYING:
+            return None
+        deadline = time.monotonic() + wait
+        latest: str | None = None
+        self._busy = True  # the regular poll would read the same thing meanwhile
+        try:
+            while True:
+                await asyncio.sleep(CONFIRM_POLL)
+                try:
+                    # Not guarded: on a cold start the app isn't in front yet.
+                    seen, _, _ = await self._async_now_playing(package, guard=False)
+                except Exception as err:  # noqa: BLE001 - ADB busy: try again
+                    _LOGGER.debug("%s: could not read the app's channel: %r", self.tv.name, err)
+                    seen = None
+                if seen is not None:
+                    latest = seen
+                    if seen == expected:
+                        return seen
+                if time.monotonic() >= deadline:
+                    return latest
+        finally:
+            self._busy = False
+
+    async def _async_check_now_playing(self, package: str) -> None:
+        """Now-playing apps (IPTV Deck): follow the stream id the app reports."""
+        stream_id, state, title = await self._async_now_playing(package)
+        if state != "playing" or not stream_id:
+            self._session_name = None
+            return
+        self.last_seen = f"{stream_id} ({title}) at {time.strftime('%H:%M:%S')}"
+        if stream_id != self._session_name:
+            self._session_name = stream_id  # new: count it once it's still there next time
+            return
+        if self.tv.tuning:
+            return  # IPTV Manager is changing channel itself right now
+        current = self.tv.now_playing
+        if current is not None and xtream_stream_id(current.url) == stream_id:
+            return
+        found = self._find(stream_id)
+        if found is None:
+            _LOGGER.debug("%s: the app plays stream %s (%s), not in its playlists", self.tv.name, stream_id, title)
+            return
+        playlist, channel = found
+        _LOGGER.debug("%s: the app changed to %s %s", self.tv.name, channel.number, channel.name)
+        await self.tv.async_app_changed(channel, playlist)
+
     async def _async_check_once(self) -> None:
         if (package := self.tv.default_app) in APP_MEDIA_SESSIONS:
             await self._async_check_session(package)
+            return
+        if package in APP_NOW_PLAYING:
+            await self._async_check_now_playing(package)
             return
         tunes = await self._async_read()
         if not tunes:

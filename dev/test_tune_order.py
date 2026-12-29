@@ -78,6 +78,7 @@ class FakeTV(g["Tune"]):
     def async_update_listeners(s): pass
     async def _async_fire_changed(s, ch, prev, source, ctx): s.fired.append(ch.number)
     def _checks_tune(s, app, method): return False
+    def _checks_link_tune(s, app, method): return False
 
 async def main():
     tv = FakeTV()

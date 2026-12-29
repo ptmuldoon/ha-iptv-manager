@@ -64,6 +64,7 @@ from .discovery import (
 from .models import Channel, app_number, xtream_stream_id
 from .limits import async_check, channel_blocked
 from .player import (
+    ID_LINK_WAIT,
     async_claim_input,
     async_play_on_player,
     async_tv_chose_input,
@@ -695,6 +696,11 @@ class TV:
         await self._async_fire_changed(channel, previous, source, context)
         if self._checks_tune(app, play_method):
             self._start_tune_check(channel, playlist, since, source, context, retry)
+        elif self._checks_link_tune(app, play_method):
+            self.hass.async_create_background_task(
+                self._async_check_link_tune(channel, playlist, self._tune_gen),
+                f"iptv_manager check tune {self.player}",
+            )
 
     def _with_app_number(self, channel: Channel, app: IPTVApp | None) -> Channel:
         """The channel with the app's own number, when the TV's settings give it one."""
@@ -714,6 +720,49 @@ class TV:
             and app.numbers == NUMBERS_PLAYLIST
             and self.follows_app
             and resolve_method(self.hass, self.player, method, app) == METHOD_CHANNEL_NUMBER
+        )
+
+    def _checks_link_tune(self, app: IPTVApp | None, method: str) -> bool:
+        """The channel opened from a link can be checked: the TV's own app reports the stream
+        id it plays (IPTV Deck 1.14+, ADB)."""
+        return (
+            app is not None
+            and app.id_link
+            and app.package == self.default_app
+            and self.follows_app
+            and resolve_method(self.hass, self.player, method, app) == METHOD_CHANNEL_NUMBER
+        )
+
+    async def _async_check_link_tune(
+        self, channel: Channel, playlist: PlaylistCoordinator | None, gen: int
+    ) -> None:
+        """Check the app plays the channel opened from its link (by stream id). A miss is
+        logged; the follow watcher then shows what the app really plays."""
+        expected = xtream_stream_id(channel.url)
+        if expected is None:
+            return  # opened by tvg-id or by name: nothing to compare
+        seen = await self.app_watch.async_confirm_stream(expected, ID_LINK_WAIT)
+        if gen != self._tune_gen:
+            return  # another tune (or a change in the app) came since
+        asked = f"{channel.number} {channel.name}"
+        app_name = self.default_app_name or "The app"
+        if seen == expected:
+            self.last_tune_check = f"{asked}: confirmed"
+            _LOGGER.debug("%s: %s confirmed %s", self.name, app_name, asked)
+            return
+        if seen is None:
+            self.last_tune_check = f"{asked}: the app reported no channel within {ID_LINK_WAIT:.0f} s"
+            _LOGGER.debug("%s: %s reported no channel after tuning %s", self.name, app_name, asked)
+            return
+        pool = playlist or self.active
+        played = pool.channel_by_stream_id(seen) if pool is not None else None
+        got = f"{played.number} {played.name}" if played is not None else f"stream {seen}"
+        self.last_tune_check = f"{asked}: the app played {got}"
+        _LOGGER.warning(
+            "%s: %s didn't play %s (stream %s) within %.0f s; it plays %s. It may not have this "
+            "channel (refresh the playlist in %s), the profile watching may not be allowed to "
+            "see it, or it may be asking who is watching",
+            self.name, app_name, asked, expected, ID_LINK_WAIT, got, app_name,
         )
 
     @callback

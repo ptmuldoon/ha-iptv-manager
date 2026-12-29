@@ -65,6 +65,11 @@ class States:
 class Hass:
     def __init__(s, app=DECK_PKG, front=None): s.services = Services(front); s.states = States(app)
 
+# These checks are for IPTV Deck before 1.14 (no links: it is asked for channels by name). The
+# link that 1.14 opens is checked in test_deck_link.py.
+import time as _time
+player._no_id_link["media_player.adb"] = _time.monotonic()
+
 def play(channel, app=DECK, playlist=PL, platform="androidtv"):
     ENTRY.platform = platform
     hass = Hass(app.package)
