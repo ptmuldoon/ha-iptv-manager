@@ -16,7 +16,7 @@ def check(cond, msg):
     assert cond, msg; ok += 1
 
 en = vt.Voice("en")
-check(en.say("tuned", tv="Family Room TV", channel="US: ESPN") == "Switching Family Room TV to US: ESPN", "reply")
+check(en.say("tuned", tv="Living Room TV", channel="US: ESPN") == "Switching Living Room TV to US: ESPN", "reply")
 check(vt.Voice("en-GB").say("one_playlist", tv="X") == "X only has one playlist", "regional code falls back to en")
 check(vt.Voice(None).language == "en" and vt.Voice("xx").say("no_tvs") == "IPTV Manager has no TVs set up", "unknown language -> English")
 check(en.strip_leading(["The", "Golf", "Channel"]) == ["Golf", "Channel"], "article")
@@ -34,9 +34,9 @@ check(es.words("channel_words") == {"channel"}, "missing word list falls back to
 del vt.VOICE["es"]
 
 # Guide answers
-check(en.say("guide_tuned", title="NHL Hockey", channel="MSG") == "Putting on NHL Hockey on MSG", "guide tuned")
-check(en.say("guide_later", title="NHL Hockey", time="7:00 PM", channel="MSG") == "NHL Hockey starts at 7:00 PM on MSG", "guide later")
-check(en.say("guide_later_day", title="X", day="Tuesday", time="7:00 PM", channel="MSG") == "X starts Tuesday at 7:00 PM on MSG", "guide later day")
+check(en.say("guide_tuned", title="NHL Hockey", channel="Sports Net") == "Putting on NHL Hockey on Sports Net", "guide tuned")
+check(en.say("guide_later", title="NHL Hockey", time="7:00 PM", channel="Sports Net") == "NHL Hockey starts at 7:00 PM on Sports Net", "guide later")
+check(en.say("guide_later_day", title="X", day="Tuesday", time="7:00 PM", channel="Sports Net") == "X starts Tuesday at 7:00 PM on Sports Net", "guide later day")
 check({"game", "match"} <= en.words("event_words") and en.text("day_format") == "%A", "event words, day format")
 
 check({"last channel", "previous channel"} <= en.words("last_words"), "last channel words")

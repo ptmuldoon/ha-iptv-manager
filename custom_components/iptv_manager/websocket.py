@@ -1,21 +1,36 @@
-"""WebSocket commands used by the remote card."""
+"""WebSocket commands used by the remote card and the category page (sidebar panel)."""
 
 from __future__ import annotations
 
+import asyncio
+import time
 from typing import Any
 
 import voluptuous as vol
 
 from homeassistant.components import websocket_api
+from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import config_validation as cv
 
+from .const import CONF_ABSORBED, CONF_HIDE_ADULT, DOMAIN, FAVORITES_GROUP
 from .discovery import async_installed_packages
+from .logos import logo_link
+from .player import player_platform
+from .models import category_rows, checklist_update, search_channels
 
 
 @callback
 def async_setup_websocket(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_installed_apps)
+    websocket_api.async_register_command(hass, ws_categories)
+    websocket_api.async_register_command(hass, ws_save_categories)
+    websocket_api.async_register_command(hass, ws_favorites)
+    websocket_api.async_register_command(hass, ws_favorites_search)
+    websocket_api.async_register_command(hass, ws_save_favorites)
+    websocket_api.async_register_command(hass, ws_tvs)
+    websocket_api.async_register_command(hass, ws_guide)
+    websocket_api.async_register_command(hass, ws_guide_search)
 
 
 @websocket_api.websocket_command(
@@ -31,3 +46,467 @@ async def ws_installed_apps(
     """
     packages = await async_installed_packages(hass, msg["entity_id"])
     connection.send_result(msg["id"], {"packages": packages})
+
+
+# ------------------------------------------------------------------ category page
+def _hub(hass: HomeAssistant) -> ConfigEntry | None:
+    for entry in hass.config_entries.async_entries(DOMAIN):
+        if entry.state is ConfigEntryState.LOADED and not entry.data.get(CONF_ABSORBED):
+            return entry
+    return None
+
+
+def _pool(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]):
+    """(hub entry, playlist) for a category command, or None after sending the error."""
+    entry = _hub(hass)
+    if entry is None:
+        connection.send_error(msg["id"], "not_loaded", "IPTV Manager isn't set up or is reloading")
+        return None
+    playlists = entry.runtime_data.playlists
+    wanted = msg.get("playlist_id")
+    if wanted:
+        pool = playlists.get(wanted)
+        if pool is None:
+            connection.send_error(msg["id"], "not_found", "That playlist no longer exists")
+            return None
+    else:
+        pool = next(iter(playlists.values()), None)
+    return entry, pool
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): "iptv_manager/categories", vol.Optional("playlist_id"): str}
+)
+@websocket_api.require_admin
+@callback
+def ws_categories(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Every category of a playlist, in the page's order, with shown / sort number."""
+    found = _pool(hass, connection, msg)
+    if found is None:
+        return
+    entry, pool = found
+    result: dict[str, Any] = {
+        "playlists": [
+            {"id": p.playlist_id, "title": p.title} for p in entry.runtime_data.playlists.values()
+        ],
+        "playlist_id": None,
+        "loaded": False,
+        "hide_adult": False,
+        "categories": [],
+    }
+    if pool is not None:
+        settings = dict(pool.settings)
+        groups = list(pool.data.groups) if pool.data is not None else []
+        result.update(
+            playlist_id=pool.playlist_id,
+            loaded=pool.data is not None,
+            hide_adult=bool(settings.get(CONF_HIDE_ADULT)),
+            categories=category_rows(groups, pool.group_counts(), pool.visible_groups, settings),
+        )
+    connection.send_result(msg["id"], result)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "iptv_manager/categories/save",
+        vol.Required("playlist_id"): str,
+        vol.Required("listed"): [str],
+        vol.Required("shown"): [str],
+        vol.Required("order"): {str: vol.All(vol.Coerce(int), vol.Range(min=0))},
+    }
+)
+@websocket_api.require_admin
+@callback
+def ws_save_categories(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Save the page: the ticked categories (the playlist's category checklist) and the
+    sort numbers. Saving reloads IPTV Manager, like saving the playlist's settings."""
+    found = _pool(hass, connection, msg)
+    if found is None:
+        return
+    entry, pool = found
+    if pool.data is None:
+        connection.send_error(msg["id"], "not_loaded", "The playlist hasn't downloaded yet")
+        return
+    names = list(pool.data.groups)
+    listed = set(msg["listed"])
+    visible = set(pool.visible_groups)
+    # Categories the page didn't list (the playlist refreshed meanwhile) keep their state.
+    shown = set(msg["shown"]) | {g for g in names if g not in listed and g in visible}
+    data = checklist_update(dict(pool.settings), names, list(shown), msg["order"])
+    changed = hass.config_entries.async_update_subentry(entry, pool.subentry, data=data)
+    connection.send_result(msg["id"], {"changed": changed})
+
+
+# ------------------------------------------------------------------ favorites page
+def _channel_row(channel, visible: set[str]) -> dict[str, Any]:
+    """A channel as the page shows it (no stream link: it holds the login)."""
+    return {
+        "name": channel.name,
+        "number": channel.number,
+        "group": channel.group,
+        "hidden": channel.group not in visible,
+        "logo": logo_link(getattr(channel, "logo", None)),  # through Home Assistant (logos.py)
+    }
+
+
+def _tv_and_pool(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]):
+    """(hub entry, TV, playlist) for a favorites command, or None after sending the error.
+    Without a player: the first TV by name; without a playlist: the TV's active one."""
+    entry = _hub(hass)
+    if entry is None:
+        connection.send_error(msg["id"], "not_loaded", "IPTV Manager isn't set up or is reloading")
+        return None
+    tvs = sorted(entry.runtime_data.tvs.values(), key=lambda t: t.name.casefold())
+    wanted = msg.get("player")
+    tv = next((t for t in tvs if t.player == wanted), None) if wanted else (tvs[0] if tvs else None)
+    if wanted and tv is None:
+        connection.send_error(msg["id"], "not_found", "That TV is no longer in IPTV Manager")
+        return None
+    pool = None
+    if tv is not None:
+        pid = msg.get("playlist_id")
+        pool = next((p for p in tv.playlists if p.playlist_id == pid), None) if pid else tv.active
+        if pid and pool is None:
+            connection.send_error(msg["id"], "not_found", "That TV doesn't use that playlist")
+            return None
+    return entry, tvs, tv, pool
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "iptv_manager/favorites",
+        vol.Optional("player"): str,
+        vol.Optional("playlist_id"): str,
+    }
+)
+@websocket_api.require_admin
+@callback
+def ws_favorites(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """A TV's favorites for one playlist, in order, plus the TVs and their playlists."""
+    found = _tv_and_pool(hass, connection, msg)
+    if found is None:
+        return
+    _entry, tvs, tv, pool = found
+    result: dict[str, Any] = {
+        "tvs": _tv_list(tvs),
+        "player": tv.player if tv else None,
+        "playlist_id": pool.playlist_id if pool else None,
+        "loaded": bool(pool and pool.data is not None),
+        "favorites": [],
+    }
+    if tv is not None and pool is not None:
+        visible = set(pool.visible_groups)
+        rows = []
+        for name in tv.favorite_names(pool):
+            channel = pool.channel_by_name(name)
+            if channel is None:
+                rows.append({"name": name, "number": None, "group": None, "hidden": False, "missing": True})
+            else:
+                rows.append({**_channel_row(channel, visible), "missing": False})
+        result["favorites"] = rows
+    connection.send_result(msg["id"], result)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "iptv_manager/favorites/search",
+        vol.Required("playlist_id"): str,
+        vol.Required("query"): str,
+        vol.Optional("limit", default=20): vol.All(int, vol.Range(min=1, max=50)),
+    }
+)
+@websocket_api.require_admin
+@callback
+def ws_favorites_search(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Channels to add: a playlist number first, then names (every category, hidden ones
+    marked)."""
+    found = _pool(hass, connection, msg)
+    if found is None:
+        return
+    _entry, pool = found
+    query = msg["query"].strip()
+    if pool is None or pool.data is None or not query:
+        connection.send_result(msg["id"], {"channels": []})
+        return
+    channels = pool.data.channels
+    hits = []
+    if query.isdigit():
+        hits = [ch for ch in channels if ch.number == int(query)][:1]
+    for ch in search_channels(channels, query, msg["limit"]):
+        if ch not in hits:
+            hits.append(ch)
+    visible = set(pool.visible_groups)
+    connection.send_result(
+        msg["id"], {"channels": [_channel_row(ch, visible) for ch in hits[: msg["limit"]]]}
+    )
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "iptv_manager/favorites/save",
+        vol.Required("player"): str,
+        vol.Required("playlist_id"): str,
+        vol.Required("names"): [str],
+    }
+)
+@websocket_api.require_admin
+@callback
+def ws_save_favorites(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Replace a TV's favorites for a playlist (no reload: the card updates at once)."""
+    found = _tv_and_pool(hass, connection, msg)
+    if found is None:
+        return
+    _entry, _tvs, tv, pool = found
+    if tv is None or pool is None:
+        connection.send_error(msg["id"], "not_found", "No such TV or playlist")
+        return
+    connection.send_result(msg["id"], {"changed": tv.set_favorites(msg["names"], pool)})
+
+
+# ------------------------------------------------------------------ TVs page
+def tv_status(hass: HomeAssistant, tv, groups) -> dict[str, Any]:
+    """One TV for the TVs tab: what it's doing and how it's set up (no stream links)."""
+    state = hass.states.get(tv.player)
+    active = tv.active
+    playing = tv.now_playing
+    screen, other_app = tv.screen
+    last = tv.last_channel
+    return {
+        "player": tv.player,
+        "name": tv.name,
+        "subentry_id": tv.subentry_id,
+        "platform": player_platform(hass, tv.player),
+        "state": state.state if state is not None else "unavailable",
+        "screen": screen,  # off / app (another app in front) / iptv
+        "other_app": other_app,
+        "app": tv.default_app,
+        "app_name": tv.default_app_name,
+        "playlist_id": active.playlist_id if active else None,
+        "playlists": [{"id": p.playlist_id, "title": p.title} for p in tv.playlists],
+        "now_playing": (
+            {"name": playing.name, "number": playing.number, "group": playing.group} if playing else None
+        ),
+        "last_channel": {"name": last[0].name, "number": last[0].number} if last else None,
+        "tuning": tv.tuning,
+        "last_tune_check": tv.last_tune_check,
+        "follows_app": tv.follows_app,
+        "follows_app_playlist": tv.follows_app_playlist,
+        # The playlist the app was last seen playing from, and whether it differs.
+        "app_playlist": (
+            {"id": app_pool.playlist_id, "title": app_pool.title} if (app_pool := tv.app_playlist) else None
+        ),
+        "playlist_mismatch": tv.playlist_mismatch is not None,
+        "watch_seconds_today": round(tv.watch_seconds_today),
+        "favorites": len(tv.favorite_names()),
+        "groups": [g.name for g in groups if tv.player in g.players],
+    }
+
+
+@websocket_api.websocket_command({vol.Required("type"): "iptv_manager/tvs"})
+@websocket_api.require_admin
+@callback
+def ws_tvs(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Every TV, sorted by name, for the TVs tab."""
+    entry = _hub(hass)
+    if entry is None:
+        connection.send_error(msg["id"], "not_loaded", "IPTV Manager isn't set up or is reloading")
+        return
+    data = entry.runtime_data
+    tvs = sorted(data.tvs.values(), key=lambda t: t.name.casefold())
+    connection.send_result(
+        msg["id"],
+        {"entry_id": entry.entry_id, "tvs": [tv_status(hass, tv, data.groups) for tv in tvs]},
+    )
+
+
+# ------------------------------------------------------------------------ guide tab
+GUIDE_PAGE_MAX = 100     # channels per guide request
+GUIDE_FETCH_MAX = 30     # without a downloaded guide: channels asked from the provider at once
+GUIDE_FETCH_PARALLEL = 6
+GUIDE_BACK = 3 * 3600    # how far back the guide goes
+GUIDE_AHEAD = 30 * 3600  # and ahead
+
+
+def _tv_list(tvs) -> list[dict[str, Any]]:
+    return [
+        {
+            "player": t.player,
+            "name": t.name,
+            "playlists": [{"id": p.playlist_id, "title": p.title} for p in t.playlists],
+            "active": t.active.playlist_id if t.active else None,
+        }
+        for t in tvs
+    ]
+
+
+def _in_window(programmes, start: float, end: float) -> list[dict[str, Any]]:
+    return [
+        {"title": p["title"], "start": p["start"], "end": p["end"]}
+        for p in programmes
+        if p["end"] > start and p["start"] < end
+    ]
+
+
+def user_filter(limits, tv, user_id: str | None):
+    """A test for channels this user's limits let them see on this TV (the guide card is for
+    everyone: blocked categories and adult channels stay out of it). None = no limit."""
+    mine = [lim for lim in limits if lim.applies(tv, user_id, "action")] if user_id else []
+    if not mine:
+        return None
+    return lambda channel: all(lim.channel_reason(channel) is None for lim in mine)
+
+
+def guide_rows(pool, channels, start: float, end: float) -> list[dict[str, Any]] | None:
+    """Programmes in [start, end) per channel from the downloaded guide, or None without one."""
+    guide = pool.guide
+    if guide is None:
+        return None
+    visible = set(pool.visible_groups)
+    rows = []
+    for ch in channels:
+        key = guide.channel_key(ch.tvg_id, ch.name)
+        items = guide.programmes.get(key, []) if key is not None else []
+        progs = [
+            {"title": title, "start": s, "end": e} for s, e, title in items if e > start and s < end
+        ]
+        rows.append({**_channel_row(ch, visible), "programmes": progs, "guide": key is not None})
+    return rows
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "iptv_manager/guide",
+        vol.Optional("player"): str,
+        vol.Optional("playlist_id"): str,
+        vol.Optional("group"): str,
+        vol.Optional("start"): vol.Coerce(float),
+        vol.Optional("hours", default=3): vol.All(int, vol.Range(min=1, max=6)),
+        vol.Optional("offset", default=0): vol.All(int, vol.Range(min=0)),
+        vol.Optional("limit", default=50): vol.All(int, vol.Range(min=1, max=GUIDE_PAGE_MAX)),
+    }
+)
+@websocket_api.async_response
+async def ws_guide(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """A category's channels with their programmes in a time window, for the Guide tab and
+    the guide card (any user: their limits' blocked channels are left out). Categories = the
+    TV's favorites, then the visible ones in display order."""
+    found = _tv_and_pool(hass, connection, msg)
+    if found is None:
+        return
+    entry, tvs, tv, pool = found
+    now = time.time()
+    start = msg.get("start")
+    if start is None:
+        start = now - now % 1800  # this half hour
+    first, last = now - GUIDE_BACK, now + GUIDE_AHEAD - msg["hours"] * 3600
+    start = min(max(start, first), last)
+    start -= start % 1800  # whole half hours
+    end = start + msg["hours"] * 3600
+    result: dict[str, Any] = {
+        "tvs": _tv_list(tvs),
+        "player": tv.player if tv else None,
+        "playlist_id": pool.playlist_id if pool else None,
+        "loaded": bool(pool and pool.data is not None),
+        "groups": [],
+        "group": None,
+        "now": now,
+        "start": start,
+        "end": end,
+        "earlier": start - 1800 >= first,
+        "later": start + 1800 <= last,
+        "has_epg": bool(pool and pool.has_epg),
+        "full_guide": bool(pool and pool.guide is not None),
+        "playing": None,
+        "total": 0,
+        "offset": msg["offset"],
+        "channels": [],
+    }
+    if tv is None or pool is None or pool.data is None:
+        connection.send_result(msg["id"], result)
+        return
+    allowed = user_filter(entry.runtime_data.limits, tv, connection.user.id)
+    favorites = [c for n in tv.favorite_names(pool) if (c := pool.channel_by_name(n)) is not None]
+    visible = list(pool.visible_groups)
+    if allowed is not None:
+        favorites = [c for c in favorites if allowed(c)]
+        open_groups = {c.group for c in pool.visible_channels if allowed(c)}
+        visible = [g for g in visible if g in open_groups]
+    groups = ([FAVORITES_GROUP] if favorites else []) + visible
+    group = msg.get("group")
+    if group not in groups:
+        current = tv.group if tv.active is pool else None
+        group = current if current in groups else (groups[0] if groups else None)
+    channels = favorites if group == FAVORITES_GROUP else (pool.channels_in_group(group) if group else [])
+    if allowed is not None:
+        channels = [c for c in channels if allowed(c)]
+    page = channels[msg["offset"] : msg["offset"] + msg["limit"]]
+    rows = guide_rows(pool, page, start, end)
+    if rows is None:
+        # No downloaded guide: ask the provider (cached per channel), near now only.
+        visible = set(pool.visible_groups)
+        page = page[:GUIDE_FETCH_MAX]
+        limiter = asyncio.Semaphore(GUIDE_FETCH_PARALLEL)
+
+        async def one(ch):
+            if not pool.has_epg:
+                return []
+            async with limiter:
+                return await pool.async_programmes(ch)
+
+        lists = await asyncio.gather(*(one(ch) for ch in page))
+        rows = [
+            {**_channel_row(ch, visible), "programmes": _in_window(progs, start, end), "guide": bool(progs)}
+            for ch, progs in zip(page, lists)
+        ]
+    if tv.active is pool and tv.now_playing is not None:
+        result["playing"] = tv.now_playing.name
+    result.update(groups=groups, group=group, total=len(channels), channels=rows)
+    connection.send_result(msg["id"], result)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "iptv_manager/guide/search",
+        vol.Optional("player"): str,
+        vol.Optional("playlist_id"): str,
+        vol.Required("query"): str,
+        vol.Optional("limit", default=30): vol.All(int, vol.Range(min=1, max=100)),
+    }
+)
+@callback
+def ws_guide_search(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Programs whose title has every word of the query, on now or within 26 h, on visible
+    channels (24/7 channels left out), on now first: the same search voice uses. Any user;
+    channels their limits block are left out."""
+    found = _tv_and_pool(hass, connection, msg)
+    if found is None:
+        return
+    entry, _tvs, tv, pool = found
+    query = msg["query"].strip()
+    if pool is None or pool.data is None or not query:
+        connection.send_result(msg["id"], {"programs": [], "full_guide": bool(pool and pool.guide)})
+        return
+    visible = set(pool.visible_groups)
+    allowed = user_filter(entry.runtime_data.limits, tv, connection.user.id) if tv else None
+    hits = [(ch, p) for ch, p in pool.find_programs(query) if allowed is None or allowed(ch)]
+    programs = [
+        {**_channel_row(ch, visible), "title": p["title"], "start": p["start"], "end": p["end"]}
+        for ch, p in hits[: msg["limit"]]
+    ]
+    connection.send_result(msg["id"], {"programs": programs, "full_guide": pool.guide is not None})

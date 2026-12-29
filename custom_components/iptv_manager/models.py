@@ -144,6 +144,124 @@ def visible_groups(
     return [g for g in groups if (g in shown_set if g in known_set else by_rules(g))]
 
 
+# ------------------------------------------------------------- category page
+# The sidebar page (panel.js) sorts and hides categories. The order is for display only
+# (dropdowns, card, media browser): tuning counts categories in the provider's order
+# (Playlist.category_order) because the apps list them that way.
+GROUP_ORDER_KEY = "group_order"  # = const.CONF_GROUP_ORDER: {category: sort number}
+GROUP_ORDER_MAX = 99999
+
+
+def _sort_number(value: Any) -> int | None:
+    """A saved or sent sort number, or None (blank / not a whole number in range)."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value if 0 <= value <= GROUP_ORDER_MAX else None
+
+
+def ordered_groups(groups: list[str], order: dict[str, Any] | None) -> list[str]:
+    """`groups` in the user's order: numbered categories first (by number; equal numbers
+    keep their order in `groups`), then the rest in their order in `groups`."""
+    if not order:
+        return list(groups)
+    numbered: list[tuple[int, int, str]] = []
+    rest: list[str] = []
+    for i, group in enumerate(groups):
+        number = _sort_number(order.get(group))
+        if number is None:
+            rest.append(group)
+        else:
+            numbered.append((number, i, group))
+    return [g for _n, _i, g in sorted(numbered)] + rest
+
+
+def category_rows(
+    groups: list[str],
+    counts: dict[str, int],
+    visible: list[str],
+    settings: dict[str, Any],
+) -> list[dict[str, Any]]:
+    """Rows for the category page: every category of the playlist with its channel
+    count, whether it's visible, its sort number, and flags. Visible categories first
+    (the user's order), hidden ones last (numbered first, then the blanks A to Z)."""
+    order = settings.get(GROUP_ORDER_KEY) or {}
+    shown = set(visible)
+    known = settings.get("known_groups")
+    has_checklist = settings.get("shown_groups") is not None and known is not None
+    known_set = set(known or [])
+    index = {group: i for i, group in enumerate(groups)}
+    return [
+        {
+            "name": group,
+            "index": index[group],  # place in the playlist's order (ties and blanks sort by it)
+            "channels": counts.get(group, 0),
+            "shown": group in shown,
+            "sort": _sort_number(order.get(group)),
+            "adult": is_adult_group(group),
+            "new": has_checklist and group not in known_set,
+        }
+        for group in ordered_groups([g for g in groups if g in shown], order)
+        # Hidden ones (shown nowhere else): numbered first, then the blanks A to Z.
+        + ordered_groups(sorted((g for g in groups if g not in shown), key=str.casefold), order)
+    ]
+
+
+FAVORITES_MAX = 500
+
+
+def clean_favorites(names: list[Any]) -> list[str]:
+    """A favorites list as saved: channel names (exactly as written), no blanks or repeats,
+    in the given order, at most FAVORITES_MAX."""
+    out: list[str] = []
+    seen: set[str] = set()
+    for name in names:
+        if isinstance(name, str) and name.strip() and name not in seen:
+            seen.add(name)
+            out.append(name)
+    return out[:FAVORITES_MAX]
+
+
+def checklist_update(
+    settings: dict[str, Any],
+    names: list[str],
+    shown: list[str],
+    order: dict[str, Any],
+) -> dict[str, Any]:
+    """Playlist settings after the category page is saved.
+
+    `names`: every category the page listed (the playlist's categories now); `shown`: the
+    ticked ones; `order`: {category: sort number}, blank ones left out. Categories missing
+    from the playlist right now (a provider hiccup) keep their saved tick and number.
+    With "Hide adult categories" on, adult categories stay hidden.
+    """
+    data = dict(settings)
+    listed = set(names)
+    lock_adult = bool(settings.get("hide_adult"))
+    ticked = set(shown)
+    data["shown_groups"] = [
+        g for g in names if g in ticked and not (lock_adult and is_adult_group(g))
+    ] + [g for g in settings.get("shown_groups") or [] if g not in listed]
+    data["known_groups"] = list(names) + [
+        g for g in settings.get("known_groups") or [] if g not in listed
+    ]
+    data.pop("hidden_groups", None)  # replaced by the checklist
+    data.setdefault("channel_filter", "all")
+    merged = {
+        g: n
+        for g, n in (settings.get(GROUP_ORDER_KEY) or {}).items()
+        if g not in listed and _sort_number(n) is not None
+    }
+    for group in names:
+        number = _sort_number(order.get(group))
+        if number is not None:
+            merged[group] = number
+    if merged:
+        data[GROUP_ORDER_KEY] = merged
+    else:
+        data.pop(GROUP_ORDER_KEY, None)
+    return data
+
+
 def _parse_extinf(line: str) -> dict[str, Any]:
     """Parse an #EXTINF line into its attributes and title."""
     body = line[len("#EXTINF:") :]

@@ -22,6 +22,7 @@ from homeassistant.config_entries import (
     ConfigFlow,
     ConfigFlowResult,
     ConfigSubentryData,
+    OptionsFlow,
     ConfigSubentryFlow,
     SubentryFlowResult,
 )
@@ -58,6 +59,7 @@ from .api import (
     validate_xtream,
 )
 from .const import (
+    CONF_SHOW_PANEL,
     CONF_ALLOWED_FROM,
     CONF_ALLOWED_UNTIL,
     CONF_BLOCK_ADULT,
@@ -80,6 +82,7 @@ from .const import (
     CONF_HIDDEN_GROUPS,
     CONF_HIDE_ADULT,
     CONF_FOLLOW_APP,
+    CONF_FOLLOW_APP_PLAYLIST,
     CONF_WAKE_MAC,
     CONF_WAKE_VOLUME,
     CONF_IPTV_APP,
@@ -676,6 +679,8 @@ class _TVSteps:
             self._tv[CONF_PLAY_METHOD] = user_input[CONF_PLAY_METHOD]
             if CONF_FOLLOW_APP in user_input:
                 self._tv[CONF_FOLLOW_APP] = user_input[CONF_FOLLOW_APP]
+            if CONF_FOLLOW_APP_PLAYLIST in user_input:
+                self._tv[CONF_FOLLOW_APP_PLAYLIST] = user_input[CONF_FOLLOW_APP_PLAYLIST]
             if len(self._available_playlists()) >= 2:
                 return await self.async_step_tv_playlists()
             return await self._async_tv_done()
@@ -696,6 +701,13 @@ class _TVSteps:
         if can_follow(self.hass, self._tv[CONF_PLAYER], package):
             # Only shown where it works: Android TV (ADB) with an app that logs its tunes.
             fields[vol.Required(CONF_FOLLOW_APP, default=self._tv.get(CONF_FOLLOW_APP, True))] = bool
+            # Only useful when the TV has 2+ playlists to choose between.
+            if len(self._available_playlists()) >= 2:
+                fields[
+                    vol.Required(
+                        CONF_FOLLOW_APP_PLAYLIST, default=self._tv.get(CONF_FOLLOW_APP_PLAYLIST, True)
+                    )
+                ] = bool
         # Channels the app gives its own number (e.g. TvLok custom groups): one per line.
         fields[
             vol.Optional(
@@ -775,6 +787,11 @@ class IPTVConfigFlow(_PlaylistSteps, _TVSteps, ConfigFlow, domain=DOMAIN):
             SUBENTRY_TV_GROUP: TVGroupSubentryFlow,
         }
 
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry: ConfigEntry) -> OptionsFlow:
+        return IPTVOptionsFlow()
+
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Ask which kind of source the first playlist is."""
         await self.async_set_unique_id(DOMAIN)
@@ -805,6 +822,24 @@ class IPTVConfigFlow(_PlaylistSteps, _TVSteps, ConfigFlow, domain=DOMAIN):
             )
         )
         return await self.async_step_finish()
+
+
+class IPTVOptionsFlow(OptionsFlow):
+    """IPTV Manager's own options (the gear on its integration page)."""
+
+    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        if user_input is not None:
+            return self.async_create_entry(
+                data={**self.config_entry.options, CONF_SHOW_PANEL: bool(user_input[CONF_SHOW_PANEL])}
+            )
+        schema = vol.Schema(
+            {
+                vol.Required(
+                    CONF_SHOW_PANEL, default=self.config_entry.options.get(CONF_SHOW_PANEL, True)
+                ): BooleanSelector(),
+            }
+        )
+        return self.async_show_form(step_id="init", data_schema=schema)
 
 
 # ======================================================================= sub-entries
@@ -1005,7 +1040,7 @@ class TVSubentryFlow(_TVSteps, _SubentryBase):
             return self.async_abort(reason="not_loaded")
         if user_input is not None:
             if (playlist := runtime.playlists.get(user_input[CONF_PLAYLISTS])) is not None:
-                tv.set_active(playlist)
+                tv.set_active(playlist, by_user=True)
             return self.async_abort(reason="active_playlist_saved")
         active = tv.active
         schema = vol.Schema(

@@ -35,6 +35,7 @@ from .const import (
     CONF_EPG_INTERVAL,
     CONF_EPG_URL,
     CONF_FULL_GUIDE,
+    CONF_GROUP_ORDER,
     CONF_HIDDEN_GROUPS,
     CONF_HIDE_ADULT,
     CONF_KNOWN_GROUPS,
@@ -63,6 +64,7 @@ from .models import (
     Channel,
     Playlist,
     find_channel,
+    ordered_groups,
     parse_m3u,
     search_channels,
     visible_groups,
@@ -595,12 +597,15 @@ class PlaylistCoordinator(DataUpdateCoordinator[Playlist]):
             channels = [ch for ch in self.data.channels if ch.group in shown]
         else:
             groups, channels = list(self.data.groups), self.data.channels
+        # The category page's order (display only; tuning counts the provider's order).
+        groups = ordered_groups(groups, self.settings.get(CONF_GROUP_ORDER))
         self._visible_cache = (id(self.data), groups, channels)
         return groups, channels
 
     @property
     def visible_groups(self) -> list[str]:
-        """Categories shown in group selects, the media browser and search."""
+        """Categories shown in group selects, the media browser and search, in the
+        category page's order (the playlist's order when none is saved)."""
         return self._visible()[0]
 
     @property

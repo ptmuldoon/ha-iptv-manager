@@ -31,6 +31,7 @@ from .const import (
     CONF_APP_NAMES,
     CONF_APP_NUMBERS,
     CONF_FOLLOW_APP,
+    CONF_FOLLOW_APP_PLAYLIST,
     CONF_IPTV_APP,
     CONF_PLAY_METHOD,
     CONF_PLAYER,
@@ -61,7 +62,7 @@ from .discovery import (
     is_video_player,
     looks_like_iptv,
 )
-from .models import Channel, app_number, xtream_stream_id
+from .models import Channel, app_number, clean_favorites, xtream_stream_id
 from .limits import async_check, channel_blocked
 from .player import (
     ID_LINK_WAIT,
@@ -379,6 +380,25 @@ class TV:
         self.async_update_listeners()
         return True
 
+    @callback
+    def set_favorites(self, names: list[str], playlist: PlaylistCoordinator) -> bool:
+        """Replace a playlist's favorites with `names` (channel names, in order; the
+        Favorites page); True if the list changed. Names the playlist doesn't have right
+        now are kept, like the ones already saved."""
+        names = clean_favorites(names)
+        if names == self.favorite_names(playlist):
+            return False
+        state = self._states.get(self.player)
+        favorites = dict(state.get("favorites", {}))
+        if names:
+            favorites[playlist.playlist_id] = names
+        else:
+            favorites.pop(playlist.playlist_id, None)
+        state["favorites"] = favorites
+        self._states.save()
+        self.async_update_listeners()
+        return True
+
     # ----------------------------------------------------------------- config
     @property
     def settings(self) -> Mapping[str, Any]:
@@ -513,11 +533,16 @@ class TV:
         return group
 
     @callback
-    def set_active(self, playlist: PlaylistCoordinator) -> bool:
-        """Switch playlist; True if it changed. The group resets and now playing clears."""
+    def set_active(self, playlist: PlaylistCoordinator, by_user: bool = False) -> bool:
+        """Switch playlist; True if it changed. The group resets and now playing clears.
+        `by_user`: someone chose it (dropdown, action, voice, settings), so it wins over the
+        playlist the app was seen on before (see _for_app_playlist)."""
+        state = self._states.get(self.player)
+        if by_user and playlist in self.playlists:
+            state["active_by_user_at"] = time.time()
+            self._states.save()
         if playlist not in self.playlists or playlist is self.active:
             return False
-        state = self._states.get(self.player)
         state["active"] = playlist.playlist_id
         state.pop("group", None)
         self._states.save()
@@ -673,6 +698,7 @@ class TV:
         package = self.default_app if app_package is None else app_package
         app = None if package in (None, "", APP_NONE) else get_app(package)
         play_method = method or self.settings.get(CONF_PLAY_METHOD, METHOD_AUTO)
+        channel, playlist = self._for_app_playlist(channel, playlist, app, play_method)
         self._tune_gen += 1
         since = self.app_watch.own_tune()
         await async_play_on_player(
@@ -746,6 +772,7 @@ class TV:
             return  # another tune (or a change in the app) came since
         asked = f"{channel.number} {channel.name}"
         app_name = self.default_app_name or "The app"
+        self._note_seen_stream(seen)
         if seen == expected:
             self.last_tune_check = f"{asked}: confirmed"
             _LOGGER.debug("%s: %s confirmed %s", self.name, app_name, asked)
@@ -798,25 +825,58 @@ class TV:
         if gen != self._tune_gen:
             return  # another tune (or a change in the app) came since
         asked = f"{channel.number} {channel.name}"
+        tuned_from = playlist or self.active
+        # A new channel is what the app plays now; an old one only says what it played last
+        # (maybe minutes ago), so it names the likely cause without being recorded.
+        seen_pool = self._note_seen_stream(seen) if new else self._pool_of_stream(seen)
         if not new and seen == expected:
             self.last_tune_check = f"{asked}: confirmed (already playing)"
             _LOGGER.debug("%s: the app was already on %s", self.name, asked)
             return
         if not new:
+            app_name = self.default_app_name or "The app"
+            if seen_pool is not None and tuned_from is not None and seen_pool is not tuned_from:
+                self.last_tune_check = (
+                    f"{asked}: the app showed no channel within {TUNE_CHECK_WAIT} s; it plays "
+                    f"from {seen_pool.title}, the number was from {tuned_from.title}"
+                )
+                _LOGGER.warning(
+                    "%s: %s showed no channel within %s s of tuning %s from %s: it is playing "
+                    "from %s, where that number is another channel or none. %s",
+                    self.name, app_name, TUNE_CHECK_WAIT, asked, tuned_from.title, seen_pool.title,
+                    "IPTV Manager now uses " + seen_pool.title + "; tune again"
+                    if self.follows_app_playlist else
+                    "Switch the TV's IPTV Manager playlist to " + seen_pool.title,
+                )
+                return
             self.last_tune_check = f"{asked}: the app showed no channel within {TUNE_CHECK_WAIT} s"
             _LOGGER.info(
-                "%s: %s showed no channel within %s s of tuning %s. If the app gives this "
-                "channel its own number (a channel copied into a custom group can have one), "
-                "add it under App channel numbers in the TV's settings",
-                self.name, self.default_app_name or "The app", TUNE_CHECK_WAIT, asked,
+                "%s: %s showed no channel within %s s of tuning %s. The app may be on another "
+                "playlist than %s, or (a channel copied into a custom group can have its own "
+                "number) add it under App channel numbers in the TV's settings",
+                self.name, app_name, TUNE_CHECK_WAIT, asked,
+                tuned_from.title if tuned_from is not None else "IPTV Manager's",
             )
             return
         if seen == expected:
             self.last_tune_check = f"{asked}: confirmed"
             _LOGGER.debug("%s: the app confirmed %s", self.name, asked)
             return
-        pool = playlist or self.active
         app_name = self.default_app_name or "The app"
+        if seen_pool is not None and tuned_from is not None and seen_pool is not tuned_from:
+            played = seen_pool.channel_by_stream_id(seen)
+            got = f"{played.number} {played.name}" if played is not None else f"stream {seen}"
+            self.last_tune_check = f"{asked}: the app played {got} from {seen_pool.title}"
+            _LOGGER.warning(
+                "%s: %s played %s from %s after tuning %s from %s: the app is on another "
+                "playlist. %s",
+                self.name, app_name, got, seen_pool.title, asked, tuned_from.title,
+                "IPTV Manager now uses " + seen_pool.title + "; tune again"
+                if self.follows_app_playlist else
+                "Switch the TV's IPTV Manager playlist to " + seen_pool.title,
+            )
+            return
+        pool = tuned_from
         played = pool.channel_by_stream_id(seen) if pool is not None else None
         got = f"{played.number} {played.name}" if played is not None else f"stream {seen}"
         self.last_tune_check = f"{asked}: the app played {got}"
@@ -862,6 +922,101 @@ class TV:
             why = "the playlist couldn't be refreshed just now, so the numbers weren't checked"
         _LOGGER.warning("%s: %s played %s instead of %s: %s", self.name, app_name, got, asked, why)
 
+    # ------------------------------------------------------- the app's own playlist
+    @property
+    def follows_app_playlist(self) -> bool:
+        """TV setting: use the playlist the app was last seen playing from (default on)."""
+        return bool(self.settings.get(CONF_FOLLOW_APP_PLAYLIST, True))
+
+    @property
+    def app_playlist(self) -> PlaylistCoordinator | None:
+        """The playlist the IPTV app was last seen playing from (kept across restarts), if
+        the TV still uses it and still has the same app."""
+        seen = self._states.get(self.player).get("app_playlist")
+        if not seen or seen.get("app") != self.default_app:
+            return None
+        return next((p for p in self.playlists if p.playlist_id == seen.get("id")), None)
+
+    @property
+    def playlist_mismatch(self) -> PlaylistCoordinator | None:
+        """The app's playlist when it isn't the one IPTV Manager uses for this TV."""
+        app_pool, active = self.app_playlist, self.active
+        return app_pool if app_pool is not None and active is not None and app_pool is not active else None
+
+    def _app_playlist_newer(self) -> bool:
+        """The app was seen on its playlist after the last time someone chose one."""
+        state = self._states.get(self.player)
+        seen = state.get("app_playlist") or {}
+        return float(seen.get("at", 0)) > float(state.get("active_by_user_at", 0))
+
+    @callback
+    def note_app_playlist(self, playlist: PlaylistCoordinator) -> None:
+        """The app was seen playing a channel of `playlist`: remember it, and with Follow the
+        app's playlist on, use it for this TV too."""
+        if playlist not in self.playlists:
+            return
+        state = self._states.get(self.player)
+        state["app_playlist"] = {"id": playlist.playlist_id, "app": self.default_app, "at": time.time()}
+        self._states.save()
+        if playlist is self.active:
+            return
+        if self.follows_app_playlist:
+            _LOGGER.info(
+                "%s: %s is playing from %s; IPTV Manager uses %s for this TV now too",
+                self.name, self.default_app_name or "the app", playlist.title, playlist.title,
+            )
+            self.set_active(playlist)
+        else:
+            self.async_update_listeners()  # the TVs page shows the mismatch
+
+    def _pool_of_stream(self, stream_id: str | None) -> PlaylistCoordinator | None:
+        """Which of the TV's playlists has this stream id (the active one first)."""
+        if not stream_id:
+            return None
+        active = self.active
+        pools = [active, *(p for p in self.playlists if p is not active)] if active else self.playlists
+        return next((p for p in pools if p.channel_by_stream_id(stream_id) is not None), None)
+
+    def _note_seen_stream(self, stream_id: str | None) -> PlaylistCoordinator | None:
+        """A stream id the app just showed: note its playlist (if one of the TV's has it)."""
+        if (pool := self._pool_of_stream(stream_id)) is not None:
+            self.note_app_playlist(pool)
+        return pool
+
+    def _for_app_playlist(
+        self,
+        channel: Channel,
+        playlist: PlaylistCoordinator | None,
+        app: IPTVApp | None,
+        play_method: str,
+    ) -> tuple[Channel, PlaylistCoordinator | None]:
+        """The channel to tune in the playlist the app plays from, when that isn't the one
+        asked for: apps that keep their own copy of a playlist (typed numbers, stream ids,
+        links) can only open channels of it. Same name first, else the best name match.
+        Not when someone chose a playlist after the app was last seen on its own."""
+        if app is None or not self.follows_app_playlist:
+            return channel, playlist
+        target, app_pool = playlist or self.active, self.app_playlist
+        if app_pool is None or target is None or app_pool is target or app_pool.data is None:
+            return channel, playlist
+        if not self._app_playlist_newer():
+            return channel, playlist
+        if resolve_method(self.hass, self.player, play_method, app) != METHOD_CHANNEL_NUMBER:
+            return channel, playlist  # the stream link plays from any playlist
+        same = app_pool.channel_by_name(channel.name) or app_pool.best_channel(channel.name)
+        if same is None:
+            _LOGGER.warning(
+                "%s: %s plays from %s, which has no channel like %s; tuning it from %s anyway",
+                self.name, self.default_app_name or "the app", app_pool.title, channel.name, target.title,
+            )
+            return channel, playlist
+        _LOGGER.info(
+            "%s: %s plays from %s: tuning %s %s there (asked: %s %s from %s)",
+            self.name, self.default_app_name or "the app", app_pool.title, same.number, same.name,
+            channel.number, channel.name, target.title,
+        )
+        return same, app_pool
+
     async def async_app_changed(self, channel: Channel, playlist: PlaylistCoordinator) -> None:
         """The IPTV app changed channel by itself (remote, its guide): follow it.
 
@@ -870,8 +1025,7 @@ class TV:
         previous = self.now_playing
         self._tune_gen += 1  # a check of IPTV Manager's last tune is out of date now
         self._remember_last(previous, self.active, channel)
-        if playlist is not self.active:
-            self.set_active(playlist)
+        self.note_app_playlist(playlist)
         self.now_playing = channel
         self._follow_group(channel)
         self.async_update_listeners()

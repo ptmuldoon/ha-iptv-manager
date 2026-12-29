@@ -63,7 +63,7 @@ def title_words(text: str) -> list[str]:
 
 
 def title_matches(query_words: list[str], title: str) -> bool:
-    """Every query word starts a word of the title ("leaf" matches "Leafs")."""
+    """Every query word starts a word of the title ("hawk" matches "Hawks")."""
     words = title_words(title)
     return bool(query_words) and all(any(w.startswith(q) for w in words) for q in query_words)
 

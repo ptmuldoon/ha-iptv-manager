@@ -16,7 +16,7 @@ play_channel:
       description: >-
         Name of a TV group (or one of its other names) set up under IPTV Manager. Its TVs
         are added to the media players above.
-      example: "Basement TVs"
+      example: "Loft TVs"
       selector:
         text:
     channel:
@@ -76,7 +76,7 @@ next_channel:
       description: >-
         Name of a TV group (or one of its other names) set up under IPTV Manager. Its TVs
         are added to the media players above.
-      example: "Basement TVs"
+      example: "Loft TVs"
       selector:
         text:
     playlist:
@@ -108,7 +108,7 @@ previous_channel:
       description: >-
         Name of a TV group (or one of its other names) set up under IPTV Manager. Its TVs
         are added to the media players above.
-      example: "Basement TVs"
+      example: "Loft TVs"
       selector:
         text:
     playlist:
@@ -140,7 +140,7 @@ last_channel:
       description: >-
         Name of a TV group (or one of its other names) set up under IPTV Manager. Its TVs
         are added to the media players above.
-      example: "Basement TVs"
+      example: "Loft TVs"
       selector:
         text:
 
@@ -178,7 +178,7 @@ send_key:
       description: >-
         Name of a TV group (or one of its other names) set up under IPTV Manager. Its TVs
         are added to the media players above.
-      example: "Basement TVs"
+      example: "Loft TVs"
       selector:
         text:
     key:

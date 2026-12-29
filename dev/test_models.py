@@ -50,19 +50,19 @@ def test_find():
     assert models.find_channel(chans, "nope") is None
     # 2026-12-09: "espn" picked the first name starting with it, an ESPN+ event feed
     big = [models.Channel(i, n, name, f"http://x/{i}", "G") for i, (n, name) in enumerate(
-        [(9837, "ESPN+ 01: Fairways of Life with Matt Adams"), (17128, "US: ESPN FHD"), (17132, "US: ESPN")])]
-    assert models.find_channel(big, "espn").number == 17132
-    assert models.find_channel(big, "espn fhd").number == 17128
-    assert models.find_channel(big, "espn+ 01").number == 9837
+        [(8837, "ESPN+ 01: Fairways of Life with Matt Adams"), (36128, "US: ESPN FHD"), (36132, "US: ESPN")])]
+    assert models.find_channel(big, "espn").number == 36132
+    assert models.find_channel(big, "espn fhd").number == 36128
+    assert models.find_channel(big, "espn+ 01").number == 8837
     # 2026-12-09: "cnn" picked "Radio: CNN" (SiriusXM), earlier in the playlist than US: CNN
     news = [models.Channel(i, n, name, f"http://x/{i}", g) for i, (n, name, g) in enumerate(
-        [(12782, "Radio: ESPN Radio", "USA | SiriusXM"), (12817, "Radio: CNN", "USA | SiriusXM"),
-         (13000, "CNN Talk", "Talk Radio"), (15384, "US: CNN", "USA | News"), (17132, "US: ESPN", "USA | Sports")])]
-    assert models.find_channel(news, "cnn").number == 15384
-    assert models.find_channel(news, "espn").number == 17132
-    assert models.find_channel(news, "espn radio").number == 12782
+        [(31782, "Radio: ESPN Radio", "USA | SiriusXM"), (31817, "Radio: CNN", "USA | SiriusXM"),
+         (13000, "CNN Talk", "Talk Radio"), (34384, "US: CNN", "USA | News"), (36132, "US: ESPN", "USA | Sports")])]
+    assert models.find_channel(news, "cnn").number == 34384
+    assert models.find_channel(news, "espn").number == 36132
+    assert models.find_channel(news, "espn radio").number == 31782
     assert models.find_channel(news, "cnn talk").number == 13000  # a better match still wins
-    assert [c.number for c in models.search_channels(news, "cnn")] == [15384, 12817, 13000]
+    assert [c.number for c in models.search_channels(news, "cnn")] == [34384, 31817, 13000]
     assert models.is_radio(news[0]) and models.is_radio(news[2]) and not models.is_radio(news[3])
     assert not models.is_radio(models.Channel(0, 1, "Radiohead Live", "http://x", "Music"))
     assert not models.is_radio(models.Channel(0, 1, "Radio-Canada Télé", "http://x", "CA | ICI Radio-Canada"))
@@ -133,7 +133,7 @@ def test_app_numbers():
     assert parse("A = B = 3") == {"A = B": 3}  # the last = splits
     assert parse(models.format_app_numbers(nums)) == nums
     ch = lambda n, name: models.Channel(index=0, number=n, name=name, url="u", group="g")
-    assert models.app_number(nums, ch(17132, "us: espn")) == 206  # any case
+    assert models.app_number(nums, ch(36132, "us: espn")) == 206  # any case
     assert models.app_number(nums, ch(16268, "US: ESPN 2")) == 7  # by number
     assert models.app_number(nums, ch(17200, "US: ESPNU")) is None
     assert models.app_number(None, ch(1, "x")) is None and models.app_number({}, ch(1, "x")) is None

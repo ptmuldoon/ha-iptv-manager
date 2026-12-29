@@ -87,7 +87,7 @@ class IPTVApp:
     recall_tap_key: int | None = None
     # METHOD_ANDROID_INTENT: the activity the stream link is sent to (instead of letting the
     # app pick). VLC's StartActivity silently ignores a link already in its play queue
-    # (seen 2026-12-13: WGRZ after ESPN); its video player takes it every time.
+    # (seen 2026-12-13: WNBX after ESPN); its video player takes it every time.
     player_activity: str | None = None
     # METHOD_ANDROID_INTENT: extras added to the stream link, as `am start` arguments.
     # MX Player asks "resume from where you stopped?" for a link it played before and waits;

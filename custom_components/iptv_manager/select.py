@@ -172,7 +172,7 @@ class TVPlaylistSelect(TVEntity, SelectEntity):
         return {"media_player": self.tv.player, "playlist_id": active.playlist_id if active else None}
 
     async def async_select_option(self, option: str) -> None:
-        self.tv.set_active(self._choices()[option])
+        self.tv.set_active(self._choices()[option], by_user=True)
 
 
 class TVAppSelect(TVEntity, SelectEntity):

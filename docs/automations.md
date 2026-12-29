@@ -36,15 +36,15 @@ For dashboards, automations and scripts.
 **How watch time is counted:** time counts while the TV's media player is on, IPTV Manager knows the channel (it tuned it), and the TV's IPTV app is the app in front (on players that report the open app). Opening Netflix or turning the TV off pauses it. On TVs that [follow the app](apps.md#following-channel-changes-made-in-the-app), changes made with the TV's remote are counted on the right channel (and an unknown channel becomes known). Elsewhere they aren't seen, so that time counts towards the last channel IPTV Manager tuned.
 
 ```yaml
-# Turn the Family Room TV off after 3 hours of IPTV today
+# Turn the Living Room TV off after 3 hours of IPTV today
 triggers:
   - trigger: numeric_state
-    entity_id: sensor.family_room_tv_iptv_watch_time_today
+    entity_id: sensor.living_room_tv_iptv_watch_time_today
     above: 180
 actions:
   - action: media_player.turn_off
     target:
-      entity_id: media_player.family_room_tv_adb
+      entity_id: media_player.living_room_tv
 ```
 
 ## Event: channel changed
@@ -53,9 +53,9 @@ Every time IPTV Manager tunes a TV, it fires the **`iptv_manager_channel_changed
 
 | Field | Example | Meaning |
 |---|---|---|
-| `entity_id` | `media_player.family_room_tv_adb` | The TV's media player |
-| `tv` | `Family Room TV` | The TV's name in IPTV Manager |
-| `channel`, `number`, `group` | `US: ESPN`, `17132`, `USA \| Sports` | The channel tuned |
+| `entity_id` | `media_player.living_room_tv` | The TV's media player |
+| `tv` | `Living Room TV` | The TV's name in IPTV Manager |
+| `channel`, `number`, `group` | `US: ESPN`, `36132`, `USA \| Sports` | The channel tuned |
 | `playlist`, `playlist_id` | `<playlist name>` | The TV's active playlist |
 | `previous_channel` | `US: CNN` | The channel before (empty if IPTV Manager didn't know) |
 | `source` | `action`, `dropdown`, `next_previous`, `voice`, `app` | How it was started. `action` is `play_channel`, which the remote card and scripts use. `app` is a change made in the IPTV app itself (see [Following channel changes made in the app](apps.md#following-channel-changes-made-in-the-app)) |

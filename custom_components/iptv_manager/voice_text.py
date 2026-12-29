@@ -27,7 +27,7 @@ VOICE: dict[str, dict[str, Any]] = {
         "next_words": ["next", "other", "another"],
         # Words between a channel and a playlist name ("ESPN on <playlist name>", "205 from <playlist name>").
         "from_words": ["on", "from"],
-        # Words dropped from the end of a request for a show or event ("the Maple Leafs game").
+        # Words dropped from the end of a request for a show or event ("the Hawks game").
         "event_words": ["game", "match", "fight", "race", "event", "show", "live"],
         # Spoken forms of "24/7" before a show ("put on twenty four seven Seinfeld"): only that
         # show's 24/7 channel. Digit forms (24/7, 24-7, 24 7, 247) are understood in any language.
@@ -36,17 +36,17 @@ VOICE: dict[str, dict[str, Any]] = {
         "last_words": ["last channel", "previous channel", "last", "last one", "recall"],
         # "Channel" names that mean the channel playing now ("what's on the TV").
         "now_words": ["tv", "television", "now", "this", "here"],
-        # Words left out when a TV is named ("the bar TV" -> "bar" matches "Basement Bar TV").
+        # Words left out when a TV is named ("the lounge TV" -> "lounge" matches "Loft Lounge TV").
         "tv_words": ["tv", "television", "tele"],
-        # Words before a TV's name at the end of a request ("ESPN on the bar TV").
+        # Words before a TV's name at the end of a request ("ESPN on the lounge TV").
         "tv_joiners": ["on", "in"],
-        # Several TVs at once: "ESPN on all the basement TVs", "on every TV", "on both TVs".
+        # Several TVs at once: "ESPN on all the loft TVs", "on every TV", "on both TVs".
         "all_words": ["all", "every", "both", "each"],
         # Words between those and the TVs ("all of the TVs").
         "all_fillers": ["of", "the"],
-        # Plural TV words: "the basement TVs" means every TV in the basement.
+        # Plural TV words: "the loft TVs" means every TV in the loft.
         "many_tv_words": ["tvs", "televisions", "teles", "tellies"],
-        # Joins the last two names in a list ("Bar TV and Projector TV").
+        # Joins the last two names in a list ("Lounge TV and Projector TV").
         "and_word": "and",
         # strftime format for times in replies ("8:30 PM").
         "time_format": "%-I:%M %p",

@@ -6,8 +6,8 @@
  *   style: auto | onn | onn_pro | firetv | streamer | appletv | shield | roku | classic
  *   voice_button: assist (default: Home Assistant Assist for this TV) | device (the box's assistant) | none
  *   transparent: true (no card background, for pop-ups)
- *   tvs: [media_player.bar, media_player.roku]   (optional: also change these TVs' channel)
- *   tv_group: Basement TVs                         (optional: also change this TV group's channel)
+ *   tvs: [media_player.lounge, media_player.roku]   (optional: also change these TVs' channel)
+ *   tv_group: Loft TVs                         (optional: also change this TV group's channel)
  *     With tvs or tv_group, channel picks (dropdown, favorites, number pad, search) and
  *     channel up/down go to every TV at once; other keys and volume stay on `entity`.
  *
@@ -817,7 +817,7 @@ class IPTVRemoteCard extends HTMLElement {
     }
   }
 
-  /** "Channels also change on: Bar TV, Roku TV" under the title (tvs / tv_group). */
+  /** "Channels also change on: Lounge TV, Roku TV" under the title (tvs / tv_group). */
   _togetherHint() {
     const together = this._together();
     if (!together) return "";
@@ -1448,7 +1448,7 @@ class IPTVRemoteCard extends HTMLElement {
       // How far into the current program we are (moved on every minute by the timer).
       const t0 = Date.parse(a.program_start || ""), t1 = Date.parse(a.program_end || "");
       const pct = t1 > t0 ? Math.min(100, Math.max(0, ((Date.now() - t0) / (t1 - t0)) * 100)) : null;
-      const bar = a.program_title && pct !== null ? `<div class="bar" role="progressbar" aria-valuenow="${Math.round(pct)}" aria-valuemin="0" aria-valuemax="100" aria-label="Program progress"><span style="width:${pct.toFixed(1)}%"></span></div>` : "";
+      const bar = a.program_title && pct !== null ? `<div class="lounge" role="progressbar" aria-valuenow="${Math.round(pct)}" aria-valuemin="0" aria-valuemax="100" aria-label="Program progress"><span style="width:${pct.toFixed(1)}%"></span></div>` : "";
       const prog = a.program_title
         ? `<div class="p" title="${esc(a.program_title)}">${esc(a.program_title)}${until ? ` \u00b7 until ${esc(until)}` : ""}${
             a.next_program_title ? `<span class="nx">Next: ${esc(a.next_program_title)}${a.next_program_start ? ` \u00b7 ${esc(time(a.next_program_start))}` : ""}</span>` : ""}</div>`

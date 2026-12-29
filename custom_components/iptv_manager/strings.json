@@ -52,7 +52,7 @@
         },
         "data_description": {
           "name": "Shown on the TV's playlist select, the remote card's playlist picker and entity names. Entity IDs don't change.",
-          "full_guide": "Xtream: also download the provider's whole guide (xmltv.php) on the schedule below, so voice can find shows and games by name (\"put on the Maple Leafs game\"). Only your visible categories are kept, but the download can be large.",
+          "full_guide": "Xtream: also download the provider's whole guide (xmltv.php) on the schedule below, so voice can find shows and games by name (\"put on the Hawks game\"). Only your visible categories are kept, but the download can be large.",
           "refresh_time": "Refresh at this time every day instead of every few hours, for example at night so channel numbers change while nobody is watching. Leave empty to use the interval above.",
           "epg_update_interval": "M3U playlists with a program guide, and Xtream playlists with the full guide. The guide keeps programs until the next download plus 18 hours, so longer intervals store more. Refresh playlist also downloads the guide.",
           "user_agent": "Some providers only answer IPTV apps. Keep IPTVSmartersPlayer unless your provider needs another (e.g. okhttp/4.12.0 or TiviMate/5.1.6)."
@@ -120,6 +120,7 @@
           "volume_player": "Volume device",
           "play_method": "How to change the channel",
           "follow_app": "Follow channel changes made in the app",
+          "follow_app_playlist": "Follow the app's playlist",
           "app_numbers": "App channel numbers (optional)",
           "wake_mac": "Wake-on-LAN MAC address (optional)",
           "wake_volume_device": "Also switch on the volume device"
@@ -127,6 +128,7 @@
         "data_description": {
           "play_method": "Auto: Android TV players use the IPTV app chosen before; Kodi, Chromecast, VLC and others get the stream link directly.",
           "follow_app": "Every 15 seconds while the app is open, read which channel it plays (from the app's log, or the channel name it reports to Android, over ADB; TvLok and iMPlayer), so the dropdown, program info, watch time and the channel changed event also follow the remote and the app's guide.",
+          "follow_app_playlist": "When the app is seen playing a channel of another of this TV's playlists (it changed channel, or after a tune), IPTV Manager uses that playlist too, and tunes channels from it (same name, else the closest name), because the app can only open channels of its own playlist. A playlist you pick yourself afterwards wins until the app is seen on another one. Off: the TVs tab and the log only warn about the mismatch.",
           "app_numbers": "For channels the IPTV app gives its own number instead of the playlist's (TvLok does for channels copied into a custom group). One per line: the channel's name or playlist number, then = and the app's number, e.g. US: ESPN = 206. Other channels are tuned by their playlist number.",
           "wake_mac": "Sent before tuning, opening an app or pressing power when the box is off or Home Assistant can't reach it. Leave empty to not use Wake-on-LAN. Home Assistant knows this box as: {mac}. Many boxes only wake over Ethernet.",
           "wake_volume_device": "Before tuning, switch on the volume device chosen above (TV or soundbar) if it is off: with its own turn on, or with Wake-on-LAN to the MAC Home Assistant knows for it. For TVs that don't come on with the box (HDMI-CEC off)."
@@ -224,7 +226,7 @@
           },
           "data_description": {
             "name": "Shown on the TV's playlist select, the remote card's playlist picker and entity names. Entity IDs don't change.",
-            "full_guide": "Xtream: also download the provider's whole guide (xmltv.php) on the schedule below, so voice can find shows and games by name (\"put on the Maple Leafs game\"). Only your visible categories are kept, but the download can be large.",
+            "full_guide": "Xtream: also download the provider's whole guide (xmltv.php) on the schedule below, so voice can find shows and games by name (\"put on the Hawks game\"). Only your visible categories are kept, but the download can be large.",
             "refresh_time": "Refresh at this time every day instead of every few hours, for example at night so channel numbers change while nobody is watching. Leave empty to use the interval above.",
             "epg_update_interval": "M3U playlists with a program guide, and Xtream playlists with the full guide. The guide keeps programs until the next download plus 18 hours, so longer intervals store more. Refresh playlist also downloads the guide.",
             "user_agent": "Some providers only answer IPTV apps. Keep IPTVSmartersPlayer unless your provider needs another (e.g. okhttp/4.12.0 or TiviMate/5.1.6)."
@@ -343,6 +345,7 @@
             "volume_player": "Volume device",
             "play_method": "How to change the channel",
             "follow_app": "Follow channel changes made in the app",
+            "follow_app_playlist": "Follow the app's playlist",
             "app_numbers": "App channel numbers (optional)",
             "wake_mac": "Wake-on-LAN MAC address (optional)",
             "wake_volume_device": "Also switch on the volume device"
@@ -350,6 +353,7 @@
           "data_description": {
             "play_method": "Auto: Android TV players use the IPTV app chosen before; Kodi, Chromecast, VLC and others get the stream link directly.",
             "follow_app": "Every 15 seconds while the app is open, read which channel it plays (from the app's log, or the channel name it reports to Android, over ADB; TvLok and iMPlayer), so the dropdown, program info, watch time and the channel changed event also follow the remote and the app's guide.",
+            "follow_app_playlist": "When the app is seen playing a channel of another of this TV's playlists (it changed channel, or after a tune), IPTV Manager uses that playlist too, and tunes channels from it (same name, else the closest name), because the app can only open channels of its own playlist. A playlist you pick yourself afterwards wins until the app is seen on another one. Off: the TVs tab and the log only warn about the mismatch.",
             "app_numbers": "For channels the IPTV app gives its own number instead of the playlist's (TvLok does for channels copied into a custom group). One per line: the channel's name or playlist number, then = and the app's number, e.g. US: ESPN = 206. Other channels are tuned by their playlist number.",
             "wake_mac": "Sent before tuning, opening an app or pressing power when the box is off or Home Assistant can't reach it. Leave empty to not use Wake-on-LAN. Home Assistant knows this box as: {mac}. Many boxes only wake over Ethernet.",
             "wake_volume_device": "Before tuning, switch on the volume device chosen above (TV or soundbar) if it is off: with its own turn on, or with Wake-on-LAN to the MAC Home Assistant knows for it. For TVs that don't come on with the box (HDMI-CEC off)."
@@ -480,7 +484,7 @@
             "aliases": "Other names"
           },
           "data_description": {
-            "name": "For example Basement TVs. Say it to Assist (\"put on ESPN on the basement TVs\") or use it as tv_group in actions and the remote card.",
+            "name": "For example Loft TVs. Say it to Assist (\"put on ESPN on the loft TVs\") or use it as tv_group in actions and the remote card.",
             "tvs": "Pick two or more. Every TV tunes at the same time, each with its own IPTV app.",
             "aliases": "Other names for voice and actions, separated by commas. Optional."
           }
@@ -494,7 +498,7 @@
             "aliases": "Other names"
           },
           "data_description": {
-            "name": "For example Basement TVs. Say it to Assist (\"put on ESPN on the basement TVs\") or use it as tv_group in actions and the remote card.",
+            "name": "For example Loft TVs. Say it to Assist (\"put on ESPN on the loft TVs\") or use it as tv_group in actions and the remote card.",
             "tvs": "Pick two or more. Every TV tunes at the same time, each with its own IPTV app.",
             "aliases": "Other names for voice and actions, separated by commas. Optional."
           }
@@ -511,6 +515,20 @@
       },
       "abort": {
         "reconfigure_successful": "TV group saved."
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "IPTV Manager options",
+        "description": "The IPTV Manager page sorts, shows and hides each playlist's categories (admins only).",
+        "data": {
+          "show_panel": "Show the IPTV Manager page in the sidebar"
+        },
+        "data_description": {
+          "show_panel": "Off takes it out of the sidebar for everyone; the page still opens at /iptv-manager."
+        }
       }
     }
   },

@@ -303,7 +303,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
             _check_playlist(tvs[0], playlist)
             for tv in tvs:
                 if playlist in tv.playlists:
-                    tv.set_active(playlist)
+                    tv.set_active(playlist, by_user=True)
         if len(tvs) == 1:
             await tvs[0].async_step(delta, context=call.context)
             return
@@ -424,7 +424,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
         for entity_id in call.data[ATTR_ENTITY_ID]:
             tv = _tv(hass, entity_id)
             _check_playlist(tv, playlist)
-            tv.set_active(playlist)
+            tv.set_active(playlist, by_user=True)
 
     async def favorite(call: ServiceCall, on: bool) -> None:
         """Add / remove a favorite: the given channel, or the one playing on each TV."""

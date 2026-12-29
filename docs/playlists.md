@@ -25,7 +25,86 @@ Where the channels come from: adding an M3U link or Xtream login, the program gu
 
 **Saved channel list:** the last good copy of each playlist is saved in Home Assistant (`.storage`). After a restart it's used straight away instead of downloading again, and when a refresh fails the old list is kept, so the dropdowns, search, number pad, voice and favorites keep working. This is only the channel list: IPTV Manager never stores or passes on any video. Your TV's app or player always streams straight from the provider, so when the provider is down, nothing plays.
 
+## Sorting and hiding categories (IPTV Manager page)
+
+The **IPTV Manager** page in the sidebar (admins only) lists every category of a playlist in one table, so you can put the ones you use first and hide the rest:
+
+| Column | What it does |
+|---|---|
+| ☰ (handle) | Drag the row up or down. |
+| **Visible** | Tick to make the category visible, untick to hide it. Hidden categories move to the bottom of the page, under a *Hidden* divider. This is the same checklist as the playlist's ✎ → *Settings* → categories page, so the two always agree. |
+| **Sort** | Type a number: lower numbers come first; equal numbers keep the playlist's order. Blank categories follow the numbered ones, in the playlist's order. |
+| **Category** / **Channels** | The name and its channel count. *New* marks categories the provider added since the list was last saved. |
+
+- **Typed numbers and ticks apply when you press Save.** Rows stay where they are while you edit (changed rows get a colored mark on the left); Save re-sorts the list, with visible categories first and hidden ones last. Hidden categories without a sort number are listed A to Z (they show up nowhere else, so their order only matters on this page); visible ones without a number keep the playlist's order, which is what the dropdowns show. Dragging moves the row straight away and keeps it on its own side of the divider.
+- Dragging gives a number only where it's needed to keep the row where you dropped it, following the numbers you already use (1, 2, 3 or 10, 20, 30), and leaves the others alone:
+  - between two numbers: the number above + 1 (dropped between 20 and 30: 21). With no room (between 2 and 3) it takes 3, and only the rows below that would then be out of order move up by one (3→4, 4→5, …) until there's a gap;
+  - right after the last number: the next one in your step (5 → 6, or 30 → 40);
+  - further down among blank rows: the blank rows in between get the next numbers too;
+  - at the very top: one less than the top number (1 → 0, 20 → 19); in a section with no numbers yet: 10.
+- **Search** and the **filter** (all, visible, hidden, with a sort number, new) narrow the list; *Show listed* / *Hide listed* tick or untick everything in it (for example, search `CA |` and hide them all). Dragging needs the search empty and the filter on *All categories*; typing a number always works.
+- **Reset order** clears every number. Nothing is kept until you press **Save** (just above the list, in a row that stays in view while you scroll, and at the bottom); *Undo* reloads the saved state. Saving reloads IPTV Manager (a second or two), like saving the playlist's settings. With 2+ playlists, pick one with *Playlist:* at the start of the search row (switching asks first if you have unsaved changes).
+- With *Hide adult (18+) categories* on, adult categories stay hidden and can't be ticked here.
+- A hidden category keeps its sort number, so showing it again puts it back in place. A category that's briefly missing from a download keeps its tick and number too.
+- **The order is for display only:** the category dropdown, the remote card, search, voice and the media browser follow it. **Tuning is unchanged.** Apps that tune by place in a category (TiviMate, Nobuffr, Waveo, iMPlayer) are still counted in the provider's order, because that's how the apps list them, and the [playlist links](#playlist-links-for-your-iptv-apps) keep the provider's order too. Apps that tune by number, stream id or link (TvLok, IPTV Deck, Nuvio) aren't affected at all. Hiding doesn't shift anything either: a typed number still reaches a hidden channel.
+- Hidden categories drop out of the dropdowns, search, voice and the media browser (that's the point). For parental control use [Limits](tvs.md#limits-per-user) instead, which also cover voice and the actions.
+- **Sidebar:** the page is in the sidebar by default. To take it out for everyone, open *Settings → Devices & services → IPTV Manager*, click the gear (*Configure*) and turn off *Show the IPTV Manager page in the sidebar*; the page still opens at `/iptv-manager` (bookmark it or link it from a dashboard button). To hide it just for yourself, long-press the *Home Assistant* title at the top of the sidebar and click ✕ next to IPTV Manager.
+- The page is in English only for now.
+
 **Changing a playlist later:** its ✎ on the IPTV Manager page offers *M3U playlist URL* (with the program guide link), *Xtream Codes login* (see *Changing provider or login* below) or *Settings* (name, refresh, user agent, channel filter and categories).
+
+## Guide tab (IPTV Manager page)
+
+The **Guide** tab of the IPTV Manager page in the sidebar (admins only) shows what's on as a timeline: channels down the side, three hours across, with a red line at the current time.
+
+- **TV, Playlist, Category:** the TV decides the playlist (its active one; pick another if it has several), its ★ Favorites (listed first) and which channel is marked as playing. Categories are the visible ones, in your [sort order](#sorting-and-hiding-categories-iptv-manager-page).
+- **Earlier / Now / Later** move the timeline in 3-hour steps, from 3 hours back to about 30 hours ahead (as far as the guide goes). 50 channels load at a time; *Show more channels* loads the next 50.
+- **Click a program** (or a channel name, for what's on it now, or a search result): a small pop-up asks *Play this now?* with the title, times, minutes left and channel. **Play on <TV>** runs `play_channel` on that TV (limits and wake-up apply as usual) and the pop-up closes; *Cancel*, Esc or a click outside closes it without changing anything. For a program that starts later it asks *Not on yet. Play its channel now?*. If the TV can't be changed, the error stays in the pop-up.
+- **Find a program:** searches titles on now or in the next 26 hours, like the voice search ("what channel is the Hawks game on?"): visible categories only, 24/7 channels left out, on now first.
+- **Logos:** the channel column shows each channel's logo from the playlist (its number when there's none or it doesn't load). Home Assistant fetches the logos and keeps them, so your browser only talks to Home Assistant, never to the logo sites:
+  - Kept in `<config>/.cache/iptv_manager/logos` (at most 40 MB, oldest dropped first), fetched again after 7 days; if that fails the old copy is shown. A logo that couldn't be fetched isn't tried again for 6 hours.
+  - Only images (PNG, JPEG, GIF, WebP, AVIF, ICO, BMP; not SVG) up to 512 KB, only from public internet addresses (never your own network, also after redirects), and never links that carry a login or token.
+  - The logo links are signed by Home Assistant, so they only fetch logos IPTV Manager handed out; they open without a login (an image can't send one) and show nothing but those public channel logos.
+- **Which guide:** the whole timeline needs a full guide: Xtream playlists with **Download the full program guide** on, or M3U playlists with a [program guide](#program-guide-for-m3u-playlists). Without it, Xtream playlists show the provider's short guide (now and next) for up to 30 channels per page, and program search is off.
+- Times are shown in your browser's time zone.
+
+### Guide card (dashboards)
+
+The same guide as a dashboard card: `custom:iptv-guide-card`. IPTV Manager loads it on every dashboard (no resource to add); pick **IPTV guide** in the card picker, or write YAML:
+
+```yaml
+type: custom:iptv-guide-card
+entity: media_player.living_room_onn_4k   # the TV it plays on (default: the first TV)
+title: Guide                              # optional
+```
+
+| Option | Default | What it does |
+|---|---|---|
+| `entity` | first TV | The TV the guide is for: its playlist, favorites, channel playing, and where *Play* tunes. |
+| `tvs` | all TVs | List of media players offered in the card's TV picker, in that order. With one TV the picker is hidden. |
+| `category` | the TV's category | Category to start on, e.g. `"★ Favorites"` or `"USA | News"`. |
+| `hours` | `3` | Hours across, 1 to 6. |
+| `show_search` | `true` | The *Find a program* box. |
+| `show_pickers` | `true` | `false` hides the TV and category pickers (time buttons stay). |
+| `height` | none | e.g. `520px`: the channel list scrolls inside the card, with the time row kept on top. |
+| `show_logos` | `true` | Channel logos in the channel column (from the playlist: Xtream `stream_icon`, M3U `tvg-logo`); the number is in the hover text and the Play pop-up. A channel without a logo, or whose logo doesn't load, shows its number. `false`: numbers only. |
+| `title` | none | Card title. |
+
+- **Who can use it:** everyone signed in, not only admins. A person's [limits](tvs.md#limits-per-user) apply: categories and adult channels their limits block on that TV don't appear in the guide or in its search, and *Play* goes through `play_channel`, so time limits and daily minutes still refuse when they should.
+- **Where it fits:** a **panel** view (one card filling the screen) for a full-screen guide on a tablet; in a **sections** view it takes the full width; inside a Bubble Card pop-up next to the [remote card](remote-card.md). The *Play* pop-up covers the screen (or the pop-up it's in).
+- **Several TVs at once:** pick a TV group's lead TV as `entity`; *Play* tunes that TV. (Tuning a whole group from the guide isn't built yet.)
+
+```yaml
+# Full-screen guide view with a TV picker for two TVs
+views:
+  - title: Guide
+    path: guide
+    type: panel
+    cards:
+      - type: custom:iptv-guide-card
+        tvs: [media_player.living_room_onn, media_player.bedroom_onn]
+        hours: 4
+```
 
 ## Program guide for M3U playlists
 

@@ -24,6 +24,7 @@ CONF_PLAYER = "player"  # TV: its media player
 CONF_PLAYLISTS = "playlists"  # TV: playlist sub-entry ids it can use (missing = every playlist)
 CONF_VOLUME_PLAYER = "volume_player"  # TV: media player that takes the volume keys
 CONF_FOLLOW_APP = "follow_app"  # TV: follow channel changes made in the app (default on)
+CONF_FOLLOW_APP_PLAYLIST = "follow_app_playlist"  # TV: use the playlist the app plays from (default on)
 CONF_APP_NUMBERS = "app_numbers"  # TV: {channel name or playlist number: the IPTV app's own number}
 CONF_WAKE_MAC = "wake_mac"  # TV: Wake-on-LAN MAC of the box, sent before tuning when it is asleep
 CONF_WAKE_VOLUME = "wake_volume_device"  # TV: also switch on the volume device (TV / soundbar)
@@ -60,6 +61,7 @@ CONF_HIDE_ADULT = "hide_adult"
 CONF_SHOWN_GROUPS = "shown_groups"  # category checklist: the ticked categories
 CONF_KNOWN_GROUPS = "known_groups"  # every category the checklist listed (newer ones follow the preset)
 CONF_CATEGORIES = "categories"  # form section only
+CONF_GROUP_ORDER = "group_order"  # category page: {category: sort number}, display order only
 FILTER_KEEP = "keep"  # form only: keep the saved checklist instead of applying a preset
 
 # Channel filter presets (what's shown in dropdowns, search, next/previous, media browser).
@@ -114,4 +116,8 @@ PLAYLIST_SETTINGS = (
 )
 
 CARD_URL = "/iptv_manager/iptv-remote-card.js"
+GUIDE_CARD_URL = "/iptv_manager/iptv-guide-card.js"  # custom:iptv-guide-card (+ the page's Guide tab)
+PANEL_URL = "/iptv_manager/iptv-manager-panel.js"  # sidebar page: category order and shown
+PANEL_PATH = "iptv-manager"  # its address: /iptv-manager
+CONF_SHOW_PANEL = "show_panel"  # hub option: the page in the sidebar (default on; off = address only)
 CARD_VERSION = "0.6.5"  # keep in step with manifest.json and the card's CARD_VERSION

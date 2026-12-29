@@ -21,7 +21,7 @@ def player_name(hass: HomeAssistant, entity_id: str) -> str:
 
 
 def tv_title(hass: HomeAssistant, entity_id: str) -> str:
-    """A TV's name: its device's name (e.g. "Family Room TV"), else the player's name."""
+    """A TV's name: its device's name (e.g. "Living Room TV"), else the player's name."""
     if (device := async_entity_id_to_device(hass, entity_id)) is not None:
         if name := device.name_by_user or device.name:
             return name

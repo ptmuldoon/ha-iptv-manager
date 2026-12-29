@@ -21,10 +21,10 @@ TO_REDACT = {CONF_USERNAME, CONF_PASSWORD, CONF_M3U_URL, CONF_EPG_URL, CONF_SERV
 
 
 def _settings(data: Any) -> dict[str, Any]:
-    """A sub-entry's settings, redacted, with long lists (category checklists) as counts."""
+    """A sub-entry's settings, redacted, with long lists (category checklists and order) as counts."""
     out = dict(async_redact_data(dict(data), TO_REDACT))
     for key, value in out.items():
-        if isinstance(value, list) and len(value) > 10:
+        if isinstance(value, (list, dict)) and len(value) > 10:
             out[key] = f"{len(value)} items"
     return out
 

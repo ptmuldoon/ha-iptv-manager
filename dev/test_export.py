@@ -25,7 +25,7 @@ def check(cond, msg):
 C = models.Channel
 # playlist order puts "USA | Local NBC" channels first, but the provider lists Sports first
 CH = [
-    C(0, 101, "NY | Buffalo | NBC WGRZ", "http://p:80/live/u/p/101.ts", "USA | Local NBC", "http://l/wgrz.png", "WGRZ.us"),
+    C(0, 101, "US | Springfield | NBC WNBX", "http://p:80/live/u/p/101.ts", "USA | Local NBC", "http://l/wnbx.png", "WNBX.us"),
     C(1, 102, "PA | Erie | NBC WICU", "http://p:80/live/u/p/102.ts", "USA | Local NBC"),
     C(2, 201, 'US: ESPN "4K"', "http://p:80/live/u/p/201.ts", "USA | Sports", None, "ESPN.us"),
     C(3, 202, "US: ESPN 2", "http://p:80/live/u/p/202.ts", "USA | Sports"),
@@ -46,8 +46,8 @@ lines = m3u.splitlines()
 check(lines[0] == "#EXTM3U" and len(lines) == 1 + 2 * len(CH), lines[:2])
 check(lines[1].startswith('#EXTINF:-1 tvg-id="ESPN.us" tvg-name="US: ESPN \'4K\'" tvg-chno="201" group-title="USA | Sports",'), lines[1])
 check(lines[2] == "http://p:80/live/u/p/201.ts", "stream link follows")
-check('tvg-logo="http://l/wgrz.png"' in lines[5] and 'tvg-chno="101"' in lines[5], lines[5])
-check(lines[5].endswith(",NY | Buffalo | NBC WGRZ"), lines[5])
+check('tvg-logo="http://l/wnbx.png"' in lines[5] and 'tvg-chno="101"' in lines[5], lines[5])
+check(lines[5].endswith(",US | Springfield | NBC WNBX"), lines[5])
 check('tvg-id=""' in lines[3], "no tvg-id: empty")
 # a group whose name has a quote, and a name with a line break, stay one line
 odd = models.Playlist([C(0, 1, "Bad\nName", "http://x/1.ts", 'Grp "A"')])
@@ -60,18 +60,18 @@ check('group-title="AR | Kuwait -  X"' in sp[1] and 'tvg-name="AR:  Kuwait  TV"'
 # guide: tvg-id becomes the guide's channel id (by name when the playlist has none)
 G = epg.Guide(
     programmes={"espn.guide": [(1765130400.0, 1765134000.0, "SportsCenter & More"), (1765134000.0, 1765137600.0, "<NFL>")],
-                "wgrz.guide": [(1765130400.0, 1765137600.0, "Today")],
+                "wnbx.guide": [(1765130400.0, 1765137600.0, "Today")],
                 "orphan": [(1765130400.0, 1765137600.0, "Nobody")]},
-    by_id={"espn.us": "espn.guide"}, by_name={epg.norm_name("NY | Buffalo | NBC WGRZ"): "wgrz.guide"},
+    by_id={"espn.us": "espn.guide"}, by_name={epg.norm_name("US | Springfield | NBC WNBX"): "wnbx.guide"},
 )
 m3u = export.build_m3u(PL, G, "http://ha:8123/api/iptv_manager/share/t/guide.xml")
 lines = m3u.splitlines()
 check(lines[0] == '#EXTM3U url-tvg="http://ha:8123/api/iptv_manager/share/t/guide.xml" x-tvg-url="http://ha:8123/api/iptv_manager/share/t/guide.xml"', lines[0])
-check('tvg-id="espn.guide"' in lines[1] and 'tvg-id="wgrz.guide"' in lines[5] and 'tvg-id=""' in lines[3], "guide ids")
+check('tvg-id="espn.guide"' in lines[1] and 'tvg-id="wnbx.guide"' in lines[5] and 'tvg-id=""' in lines[3], "guide ids")
 
 xml = export.build_xmltv(PL, G)
 root = ET.fromstring(xml)
-check(root.tag == "tv" and [c.get("id") for c in root.findall("channel")] == ["espn.guide", "wgrz.guide"], "channels the playlist uses, in file order")
+check(root.tag == "tv" and [c.get("id") for c in root.findall("channel")] == ["espn.guide", "wnbx.guide"], "channels the playlist uses, in file order")
 check(root.find("channel/display-name").text == 'US: ESPN "4K"', "display name")
 progs = root.findall("programme")
 check(len(progs) == 3 and progs[0].get("channel") == "espn.guide" and progs[0].findtext("title") == "SportsCenter & More", "programmes")
@@ -88,7 +88,7 @@ for node in tree.body:
         exec(compile(ast.Module([node], []), "share.py", "exec"), ns)
 tok = ns["token_for"]("secret", "playlist1")
 check(len(tok) == 32 and tok == ns["token_for"]("secret", "playlist1") and tok != ns["token_for"]("secret", "playlist2") and tok != ns["token_for"]("other", "playlist1"), "token")
-for addr, want in (("192.168.11.50", True), ("10.0.0.2", True), ("172.30.32.1", True), ("127.0.0.1", True), ("::1", True),
+for addr, want in (("192.168.1.50", True), ("10.0.0.2", True), ("172.30.32.1", True), ("127.0.0.1", True), ("::1", True),
                    ("fe80::1%eth0", True), ("::ffff:192.168.1.5", True), ("8.8.8.8", False), ("2001:4860::8888", False),
                    ("::ffff:8.8.8.8", False), (None, False), ("junk", False)):
     check(ns["is_local"](addr) is want, f"is_local({addr})")

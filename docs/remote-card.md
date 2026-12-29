@@ -41,13 +41,13 @@ assist_pipeline:      # optional Assist pipeline id (empty: your preferred pipel
 assist_speak: true    # speak Assist's answer on the phone or tablet
 transparent: false    # true: no card background or shadow (for a card inside a pop-up)
 tvs:                  # optional: other TVs that change channel together with this one
-  - media_player.basement_bar_tv
-tv_group: Basement TVs  # optional: or a TV group (see TV groups)
+  - media_player.loft_lounge_tv
+tv_group: Loft TVs  # optional: or a TV group (see TV groups)
 ```
 
 With `tvs` or `tv_group`, channel changes on the card go to every TV at once: the channel dropdown, favorites, number pad, search results and channel up/down. Back, Home, the D-pad, volume, power and app buttons stay on the card's own `entity`. A line under the title says which TVs follow.
 
-**Voice button (Assist for this TV).** The remote's mic key (assistant, voice or search, depending on the style) talks to **Home Assistant Assist** through your phone's or tablet's microphone. The request is sent as coming from this card's TV, so "watch ESPN" or "what's on" act on this TV, the way a Voice PE speaker picks the TV in its room. Anything else Assist understands works too ("turn off the family room lights").
+**Voice button (Assist for this TV).** The remote's mic key (assistant, voice or search, depending on the style) talks to **Home Assistant Assist** through your phone's or tablet's microphone. The request is sent as coming from this card's TV, so "watch ESPN" or "what's on" act on this TV, the way a Voice PE speaker picks the TV in its room. Anything else Assist understands works too ("turn off the living room lights").
 - Press the mic key and speak. It stops by itself when you pause (or press it again). What was heard and Assist's answer show in a strip at the top of the card, and the answer is spoken on the phone (`assist_speak: false` to keep it silent).
 - A follow-up within 5 minutes continues the conversation (for example answering "Which TV?").
 - Browsers only allow the microphone on secure pages: the Home Assistant app, or Home Assistant over **https** (Nabu Casa or your own certificate). On a plain `http://` address, or without a microphone, the mic key opens a text box: type the request instead.

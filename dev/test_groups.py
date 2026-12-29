@@ -1,5 +1,5 @@
 """Several TVs at once: groups.py (TV groups, channel on each TV, parallel tuning, next/previous
-and last channel together), the voice parsing of "on all the basement TVs" (intent.py) and the
+and last channel together), the voice parsing of "on all the loft TVs" (intent.py) and the
 error summary of the actions (services.py). Run: python dev/test_groups.py
 
 groups.py has no Home Assistant imports; the intent.py and services.py helpers are taken out
@@ -22,16 +22,16 @@ def check(cond, msg):
     assert cond, msg; ok += 1
 
 # ------------------------------------------------------------------ names and groups
-check(groups.fold("Basement TVs!") == "basement tvs", "fold")
-check(groups.parse_aliases("Downstairs, basement  screens,downstairs,") == ["Downstairs", "basement screens"], "aliases")
+check(groups.fold("Loft TVs!") == "loft tvs", "fold")
+check(groups.parse_aliases("Upstairs, loft  screens,upstairs,") == ["Upstairs", "loft screens"], "aliases")
 check(groups.parse_aliases(["A", "a", " B "]) == ["A", "B"] and groups.parse_aliases(None) == [], "alias list")
-G = groups.TVGroup.from_data("g1", "Basement TVs", {"tvs": ["media_player.pj", "media_player.bar", 5], "aliases": "Downstairs"})
-check(G.players == ["media_player.pj", "media_player.bar"] and G.aliases == ["Downstairs"], "from_data")
+G = groups.TVGroup.from_data("g1", "Loft TVs", {"tvs": ["media_player.pj", "media_player.lounge", 5], "aliases": "Upstairs"})
+check(G.players == ["media_player.pj", "media_player.lounge"] and G.aliases == ["Upstairs"], "from_data")
 TVW = {"tv", "tvs", "television"}
-check(G.matches("basement tvs") and G.matches("BASEMENT TVS!") and G.matches("g1"), "name, case, id")
-check(G.matches("downstairs") and G.matches("the downstairs tvs", TVW | {"the"}), "alias, words dropped")
-check(G.matches("basement", TVW), "'basement' = 'Basement TVs' once TV words are dropped")
-check(not G.matches("basement") and not G.matches("tvs", TVW) and not G.matches(""), "no partial / empty match")
+check(G.matches("loft tvs") and G.matches("LOFT TVS!") and G.matches("g1"), "name, case, id")
+check(G.matches("upstairs") and G.matches("the upstairs tvs", TVW | {"the"}), "alias, words dropped")
+check(G.matches("loft", TVW), "'loft' = 'Loft TVs' once TV words are dropped")
+check(not G.matches("loft") and not G.matches("tvs", TVW) and not G.matches(""), "no partial / empty match")
 G2 = groups.TVGroup.from_data("g2", "Everything", {"tvs": ["a", "b"]})
 check(groups.find_group([G, G2], "everything") is G2 and groups.find_group([G], "nope") is None, "find_group")
 check(groups.find_group([G], None) is None, "nothing wanted")
@@ -51,8 +51,8 @@ class Pool:
         q = q.casefold().split(":")[-1].strip()
         return next((c for c in s.chans if q in c.name.casefold()), None)
 
-MAIN = Pool("My IPTV", ["US: ESPN", "NY | Buffalo | NBC WGRZ", "US: CNN"])
-OTHER = Pool("Other", ["ESPN HD", "WGRZ Buffalo", "US: CNN"])
+MAIN = Pool("My IPTV", ["US: ESPN", "US | Springfield | NBC WNBX", "US: CNN"])
+OTHER = Pool("Other", ["ESPN HD", "WNBX Springfield", "US: CNN"])
 EMPTY = Pool("Empty", []); EMPTY.data = None
 
 clock = [0.0]
@@ -127,18 +127,18 @@ async def main():
     check(out[0].ok and not out[1].ok and isinstance(out[1].error, LookupError), "follower without the channel fails alone")
 
     # last channel: everyone to the lead's last; the app's recall key only where it's that TV's last too
-    wgrz = MAIN.chans[1]
-    lead = TV("Lead", MAIN, last=(wgrz, MAIN))
-    same_last = TV("SameLast", MAIN, last=(wgrz, MAIN)); diff_last = TV("DiffLast", MAIN, last=(cnn, MAIN))
+    wnbx = MAIN.chans[1]
+    lead = TV("Lead", MAIN, last=(wnbx, MAIN))
+    same_last = TV("SameLast", MAIN, last=(wnbx, MAIN)); diff_last = TV("DiffLast", MAIN, last=(cnn, MAIN))
     out = await groups.async_last_together(lead, [same_last, diff_last])
     check(all(o.ok for o in out), "last together")
-    check(lead.played[-1] == ("NY | Buffalo | NBC WGRZ", "My IPTV", "action", True), lead.played)
+    check(lead.played[-1] == ("US | Springfield | NBC WNBX", "My IPTV", "action", True), lead.played)
     check(same_last.played[-1][3] is True and diff_last.played[-1][3] is False, "recall only for the same last channel")
-    check(diff_last.played[-1][0] == "NY | Buffalo | NBC WGRZ", "but it still goes to the lead's last channel")
+    check(diff_last.played[-1][0] == "US | Springfield | NBC WNBX", "but it still goes to the lead's last channel")
     check(await groups.async_last_together(TV("NoLast", MAIN), [same]) is None, "no last channel")
 asyncio.run(main())
 
-# ------------------------------------------------------------------ voice: "on all the basement TVs"
+# ------------------------------------------------------------------ voice: "on all the loft TVs"
 src = (PKG / "intent.py").read_text()
 wanted = {"_area_tvs", "_many_tvs", "_split_on_many", "_slot_tvs", "_speech_many", "_tv_by_name",
           "_name_words", "_channel_named", "_one_tv"}
@@ -146,7 +146,7 @@ funcs = [n for n in ast.parse(src).body if isinstance(n, ast.FunctionDef) and n.
 assert {f.name for f in funcs} == wanted, {f.name for f in funcs}
 class HandleError(Exception):
     pass
-AREAS = {"Family Room": "fr", "Basement": "bsmt"}
+AREAS = {"Living Room": "fr", "Loft": "bsmt"}
 exact = {"names": set()}
 g = {"re": re, "Voice": vt.Voice, "intent": types.SimpleNamespace(IntentHandleError=HandleError),
      "find_group": groups.find_group, "join_names": groups.join_names, "speakable": vt.speakable,
@@ -157,37 +157,37 @@ g = {"re": re, "Voice": vt.Voice, "intent": types.SimpleNamespace(IntentHandleEr
      "_request_words": lambda text, voice: voice.strip_leading(text.split())}
 exec("from __future__ import annotations\n" + "\n\n".join(ast.get_source_segment(src, f) for f in funcs), g)
 
-FR, PJ, BAR, ROKU = (TV(n, MAIN) for n in ("Family Room TV", "Basement Projector TV", "Basement Bar TV", "Basement Roku TV"))
+FR, PJ, BAR, ROKU = (TV(n, MAIN) for n in ("Living Room TV", "Loft Projector TV", "Loft Lounge TV", "Loft Roku TV"))
 for tv in (FR, PJ, BAR, ROKU): tv.is_asleep = False
 TVS = [FR, PJ, BAR, ROKU]
 AREA_OF = {FR.player: "fr", PJ.player: "bsmt", BAR.player: "bsmt", ROKU.player: "bsmt"}
-BG = groups.TVGroup.from_data("g1", "Game Day", {"tvs": [PJ.player, BAR.player], "aliases": "sports TVs"})
+BG = groups.TVGroup.from_data("g1", "Movie Night", {"tvs": [PJ.player, BAR.player], "aliases": "sports TVs"})
 en = vt.Voice("en")
 split = lambda q, grps=(BG,): g["_split_on_many"](None, en, TVS, list(grps), q)
-check(split("ESPN on all the basement TVs") == ("ESPN", [PJ, BAR, ROKU]), "all the basement TVs")
-check(split("ESPN on all of the basement TVs") == ("ESPN", [PJ, BAR, ROKU]), "all of the")
-check(split("ESPN on the basement TVs") == ("ESPN", [PJ, BAR, ROKU]), "plural = all in the area")
+check(split("ESPN on all the loft TVs") == ("ESPN", [PJ, BAR, ROKU]), "all the loft TVs")
+check(split("ESPN on all of the loft TVs") == ("ESPN", [PJ, BAR, ROKU]), "all of the")
+check(split("ESPN on the loft TVs") == ("ESPN", [PJ, BAR, ROKU]), "plural = all in the area")
 check(split("ESPN in every TV") == ("ESPN", TVS) and split("ESPN on all TVs") == ("ESPN", TVS), "every TV")
 check(split("ESPN on both TVs") == ("ESPN", TVS), "both TVs")
-check(split("ESPN on game day") == ("ESPN", [PJ, BAR]), "group by name")
+check(split("ESPN on movie night") == ("ESPN", [PJ, BAR]), "group by name")
 check(split("ESPN on the sports TVs") == ("ESPN", [PJ, BAR]), "group by other name, TV words dropped")
-check(split("ESPN on the basement TV") == ("ESPN on the basement TV", None), "singular: not several TVs")
-check(split("ESPN on the bar TV") == ("ESPN on the bar TV", None), "one TV: left for _split_on_tv")
+check(split("ESPN on the loft TV") == ("ESPN on the loft TV", None), "singular: not several TVs")
+check(split("ESPN on the lounge TV") == ("ESPN on the lounge TV", None), "one TV: left for _split_on_tv")
 check(split("ESPN on all the attic TVs") == ("ESPN on all the attic TVs", None), "no such area: not split")
 check(split("ESPN") == ("ESPN", None), "nothing named")
-check(split("Fox Sports 1 on all basement tvs") == ("Fox Sports 1", [PJ, BAR, ROKU]), "longer channel")
-exact["names"] = {"game day on game day"}
-check(split("Game Day on Game Day") == ("Game Day on Game Day", None), "a channel named exactly that wins")
+check(split("Fox Sports 1 on all loft tvs") == ("Fox Sports 1", [PJ, BAR, ROKU]), "longer channel")
+exact["names"] = {"movie night on movie night"}
+check(split("Movie Night on Movie Night") == ("Movie Night on Movie Night", None), "a channel named exactly that wins")
 exact["names"] = set()
 try:
-    g["_many_tvs"](None, en, [FR], [], ["all", "the", "basement", "TVs"]); check(False, "no TV in the area")
+    g["_many_tvs"](None, en, [FR], [], ["all", "the", "loft", "TVs"]); check(False, "no TV in the area")
 except HandleError as err:
-    check(str(err) == "There's no IPTV TV in the basement", str(err))
+    check(str(err) == "There's no IPTV TV in the loft", str(err))
 
 slot = lambda **s: g["_slot_tvs"](None, en, TVS, [BG], {k: {"value": v} for k, v in s.items()})
-check(slot(tvs="all") == TVS and slot(tvs="all", area="Basement") == [PJ, BAR, ROKU], "tvs slot")
-check(slot(tv_group="game day") == [PJ, BAR] and slot(tv_group="the bar TV") == [BAR], "tv_group slot: group or one TV")
-check(slot(area="Basement") is None and slot() is None, "plain area: not several")
+check(slot(tvs="all") == TVS and slot(tvs="all", area="Loft") == [PJ, BAR, ROKU], "tvs slot")
+check(slot(tv_group="movie night") == [PJ, BAR] and slot(tv_group="the lounge TV") == [BAR], "tv_group slot: group or one TV")
+check(slot(area="Loft") is None and slot() is None, "plain area: not several")
 try:
     slot(tv_group="the attic"); check(False, "unknown name")
 except HandleError as err:
@@ -195,13 +195,13 @@ except HandleError as err:
 
 O = groups.Outcome
 speech = lambda outs: g["_speech_many"](en, outs, "US: ESPN", "tuned", "tuned_some")
-check(speech([O("Bar", 1), O("Projector", 1)]) == "Switching Bar and Projector to US: ESPN", "all tuned")
-check(speech([O("Bar", 1), O("Roku", error=LookupError("no US: ESPN in Other"))])
-      == "Switching Bar to US: ESPN. Roku didn't change: no US: ESPN in Other", "partly")
+check(speech([O("Lounge", 1), O("Projector", 1)]) == "Switching Lounge and Projector to US: ESPN", "all tuned")
+check(speech([O("Lounge", 1), O("Roku", error=LookupError("no US: ESPN in Other"))])
+      == "Switching Lounge to US: ESPN. Roku didn't change: no US: ESPN in Other", "partly")
 try:
-    speech([O("Bar", error=RuntimeError("off"))]); check(False, "none tuned")
+    speech([O("Lounge", error=RuntimeError("off"))]); check(False, "none tuned")
 except HandleError as err:
-    check(str(err) == "None of the TVs changed: Bar: off", str(err))
+    check(str(err) == "None of the TVs changed: Lounge: off", str(err))
 
 # ------------------------------------------------------------------ actions: error summary
 ssrc = (PKG / "services.py").read_text()

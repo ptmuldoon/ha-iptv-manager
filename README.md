@@ -16,10 +16,10 @@ Change IPTV channels on your TVs from Home Assistant: from a dashboard remote, b
 ## Features
 
 - **Dashboard remote card** in eight styles (onn, Fire TV, Shield, Roku, Apple TV and more), with now playing, favorites, channel search and a number pad
-- **Voice**: "watch ESPN", "put on channel 205", "what's on ESPN?", "go back to the last channel", "watch ESPN on all the basement TVs"
+- **Voice**: "watch ESPN", "put on channel 205", "what's on ESPN?", "go back to the last channel", "watch ESPN on all the loft TVs"
 - **Several TVs at once**: tune a group of TVs to the same channel together
 - **What's on now and next**, from the provider's guide or an XMLTV guide
-- **Favorites** and a **channel filter** per playlist (hide categories or adult channels)
+- **Favorites** and a **channel filter** per playlist (hide categories or adult channels), plus an **IPTV Manager sidebar page**: sort, show and hide categories (drag and drop or sort numbers); order, add, remove and copy each TV's favorites; see each TV's status with quick channel controls; and a program guide timeline with search, also as a **guide card** for dashboards
 - **Per-user limits** for chosen Home Assistant users (not profiles on the TV or in the IPTV app): blocked groups, allowed hours or a daily time limit
 - **Watch time** sensors, a **channel changed** event, and actions for scripts
 - **Several providers** per TV, each switchable from the card, a select or voice
@@ -110,7 +110,7 @@ data:
 # Several TVs at once, using a TV group
 action: iptv_manager.play_channel
 data:
-  tv_group: Basement TVs
+  tv_group: Loft TVs
   channel: ESPN
 ```
 

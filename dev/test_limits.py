@@ -29,7 +29,7 @@ class Bus:
 class Auth:
     async def async_get_user(self, uid): return types.SimpleNamespace(name="Kid")
 class TV:
-    def __init__(self): self.player = "media_player.tv"; self.name = "Family Room TV"; self.watch_seconds_today = 0
+    def __init__(self): self.player = "media_player.tv"; self.name = "Living Room TV"; self.watch_seconds_today = 0
     hass = types.SimpleNamespace(bus=Bus(), auth=Auth())
 tv = TV()
 ch = lambda group: models.Channel(index=0, number=5, name="X", url="http://h/x.m3u8", group=group)

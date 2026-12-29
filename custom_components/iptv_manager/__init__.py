@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import inspect
 import logging
 import os
 from pathlib import Path
@@ -14,11 +15,12 @@ import re
 from types import MappingProxyType
 from typing import Any
 
+from homeassistant.components import frontend
 from homeassistant.components.frontend import add_extra_js_url
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry
 from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
@@ -27,8 +29,12 @@ from homeassistant.helpers.typing import ConfigType
 
 from .const import (
     CARD_URL,
+    GUIDE_CARD_URL,
     CARD_VERSION,
+    PANEL_PATH,
+    PANEL_URL,
     CONF_ABSORBED,
+    CONF_SHOW_PANEL,
     CONF_ANDROID_PACKAGE,
     CONF_APP_LAUNCH_DELAY,
     CONF_APP_NAMES,
@@ -61,6 +67,7 @@ from .limits import Limit
 from .coordinator import IPTVConfigEntry, IPTVData, PlaylistCoordinator, epg_store_key, store_key
 from .entity import tv_title
 from .services import async_setup_services
+from .logos import async_setup_logos
 from .share import async_setup_share
 from .tv import TV, TVStateStore
 from .websocket import async_setup_websocket
@@ -79,24 +86,88 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     async_setup_services(hass)
     async_setup_websocket(hass)
     async_setup_share(hass)
+    await async_setup_logos(hass)
     await _async_register_card(hass)
+    await _async_register_panel(hass)
     return True
 
 
 async def _async_register_card(hass: HomeAssistant) -> None:
-    """Serve the remote card and load it on every dashboard (no manual resource needed)."""
+    """Serve the remote card and the guide card and load them on every dashboard (no manual
+    resource needed). The guide card's file also gives the IPTV Manager page its Guide tab."""
     if hass.http is None:  # e.g. tests without the http component
         return
-    card = Path(__file__).parent / "frontend" / "iptv-remote-card.js"
+    folder = Path(__file__).parent / "frontend"
+    cards = [(CARD_URL, folder / "iptv-remote-card.js"), (GUIDE_CARD_URL, folder / "iptv-guide-card.js")]
     await hass.http.async_register_static_paths(
-        [StaticPathConfig(CARD_URL, str(card), cache_headers=False)]
+        [StaticPathConfig(url, str(path), cache_headers=False) for url, path in cards]
     )
-    # The version query makes browsers fetch the new file after an update; the content
-    # hash covers edits made without a version bump.
+    for url, path in cards:
+        # The version query makes browsers fetch the new file after an update; the content
+        # hash covers edits made without a version bump.
+        digest = await hass.async_add_executor_job(
+            lambda path=path: hashlib.sha256(path.read_bytes()).hexdigest()[:8]
+        )
+        add_extra_js_url(hass, f"{url}?v={CARD_VERSION}-{digest}")
+
+
+_PANEL_MODULE = f"{DOMAIN}_panel_module"
+
+
+async def _async_register_panel(hass: HomeAssistant) -> None:
+    """Serve the "IPTV Manager" page's file (admins only: sort, hide and show categories).
+    It's added to the sidebar per the hub option, in async_setup_entry."""
+    if hass.http is None:
+        return
+    page = Path(__file__).parent / "frontend" / "iptv-manager-panel.js"
+    await hass.http.async_register_static_paths(
+        [StaticPathConfig(PANEL_URL, str(page), cache_headers=False)]
+    )
     digest = await hass.async_add_executor_job(
-        lambda: hashlib.sha256(card.read_bytes()).hexdigest()[:8]
+        lambda: hashlib.sha256(page.read_bytes()).hexdigest()[:8]
     )
-    add_extra_js_url(hass, f"{CARD_URL}?v={CARD_VERSION}-{digest}")
+    hass.data[_PANEL_MODULE] = f"{PANEL_URL}?v={CARD_VERSION}-{digest}"
+
+
+@callback
+def _async_show_panel(hass: HomeAssistant, in_sidebar: bool) -> None:
+    """Register the page, in the sidebar or not (it still opens at /iptv-manager).
+    Home Assistant before show_in_sidebar: off removes the page."""
+    module = hass.data.get(_PANEL_MODULE)
+    if module is None:
+        return
+    params = inspect.signature(frontend.async_register_built_in_panel).parameters
+    registered = PANEL_PATH in hass.data.get(frontend.DATA_PANELS, {})
+    if not in_sidebar and "show_in_sidebar" not in params:
+        if registered:
+            frontend.async_remove_panel(hass, PANEL_PATH)
+        return
+    extra: dict[str, Any] = {}
+    if "show_in_sidebar" in params:
+        extra["show_in_sidebar"] = in_sidebar
+    if registered:
+        if "update" not in params:
+            frontend.async_remove_panel(hass, PANEL_PATH)
+        else:
+            extra["update"] = True
+    frontend.async_register_built_in_panel(
+        hass,
+        component_name="custom",
+        sidebar_title="IPTV Manager",
+        sidebar_icon="mdi:television-classic",
+        frontend_url_path=PANEL_PATH,
+        config={
+            "_panel_custom": {
+                "name": "iptv-manager-panel",
+                "embed_iframe": False,
+                "trust_external": False,
+                "handle_safe_area": False,
+                "module_url": module,
+            }
+        },
+        require_admin=True,
+        **extra,
+    )
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: IPTVConfigEntry) -> bool:
@@ -128,6 +199,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: IPTVConfigEntry) -> bool
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(_async_reload))
+    _async_show_panel(hass, bool(entry.options.get(CONF_SHOW_PANEL, True)))
 
     _async_remove_stale_devices(hass, entry, data)
     async_remove_stale_issues(hass, set(data.playlists))
@@ -157,6 +229,8 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
             await Store(hass, STORAGE_VERSION, epg_store_key(subentry.subentry_id)).async_remove()
     await Store(hass, STORAGE_VERSION, TV_STATE_STORE).async_remove()
     async_remove_stale_issues(hass, None)
+    if PANEL_PATH in hass.data.get(frontend.DATA_PANELS, {}):
+        frontend.async_remove_panel(hass, PANEL_PATH)
 
 
 async def _async_reload(hass: HomeAssistant, entry: IPTVConfigEntry) -> None:

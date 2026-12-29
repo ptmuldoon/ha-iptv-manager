@@ -316,15 +316,15 @@ check(discovery.KNOWN_APPS["ar.tvplayer.tv"].recall_key is None, "TiviMate has n
 def box(rid, bounds):
     return f'<node index="0" text="" resource-id="{IMP}:id/{rid}" class="android.widget.FrameLayout" package="{IMP}" focused="false" selected="false" bounds="{bounds}" /'
 check(player.screen_command(IMP).count("playerView") == 1, "dump keeps the player view")
-s = player.parse_screen("\n".join([node("groupName", "USA | Local NBC"), node("title", "WGRZ", selected=True), box("playerView", "[0,0][1920,1080]")]))
-check(s == player.AppScreen("guide", "USA | Local NBC", "WGRZ", True), s)
+s = player.parse_screen("\n".join([node("groupName", "USA | Local NBC"), node("title", "WNBX", selected=True), box("playerView", "[0,0][1920,1080]")]))
+check(s == player.AppScreen("guide", "USA | Local NBC", "WNBX", True), s)
 s = player.parse_screen("\n".join([node("groupName", "USA | Local NBC"), box("playerView", "[10,10][610,370]")]))
 check(s.view == "guide" and not s.full_screen, s)
 check(player.parse_screen(node("groupName", "X")).full_screen is False, "no player view: not full screen")
 # the list as dumped on the device (2026-12-12)
 s = player.parse_screen("\n".join([node("titleTextView", "Last Viewed Channels"), node("channelRowLayout", focused=True),
-    node("name", "NY | Buffalo | NBC WGRZ", selected=True), node("channelRowLayout"), node("name", "US: ESPN")]))
-check(s == player.AppScreen("channels", "Last Viewed Channels", "NY | Buffalo | NBC WGRZ"), s)
+    node("name", "US | Springfield | NBC WNBX", selected=True), node("channelRowLayout"), node("name", "US: ESPN")]))
+check(s == player.AppScreen("channels", "Last Viewed Channels", "US | Springfield | NBC WNBX"), s)
 
 class RecallIMPlayer(FakeIMPlayer):
     """Plays full screen (or with the guide showing). Holding RIGHT full screen the way a

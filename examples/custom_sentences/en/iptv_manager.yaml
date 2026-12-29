@@ -11,13 +11,13 @@
 # {iptv_playlist:playlist} is a playlist (provider) name as shown in IPTV Manager. The
 # word "playlist" is required in the playlist sentences, so they can't be mistaken for
 # a channel. "watch ESPN on <playlist name>" tunes ESPN from that playlist and makes it active.
-# Several TVs at once (tuned at the same time): "watch ESPN on all the basement TVs",
-# "on the basement TVs", "on every TV", or "on <TV group name>" for a TV group set up under
+# Several TVs at once (tuned at the same time): "watch ESPN on all the loft TVs",
+# "on the loft TVs", "on every TV", or "on <TV group name>" for a TV group set up under
 # IPTV Manager ({iptv_tv_group:tv_group}). "Go back on all the TVs" works the same way.
 # "Go back" / "last channel" returns to the channel watched before; saying it again
 # returns to where it was, like a remote's Last button (IPTVLastChannel).
 # "What's on ESPN" / "what's on the TV" answer from the program guide (IPTVWhatsOn).
-# "What channel is the Maple Leafs game on" / "when is Monday Night Football on" search the
+# "What channel is the Hawks game on" / "when is Monday Night Football on" search the
 # program guide and answer where and when, without changing the channel (IPTVFindProgram).
 language: "en"
 intents:

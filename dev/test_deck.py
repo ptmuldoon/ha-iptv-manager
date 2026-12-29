@@ -44,8 +44,8 @@ def ch(i, number, name, group):
     return models.Channel(index=i, number=number, name=name, url=f"http://x/live/u/p/{i}.ts", group=group)
 CH = [ch(0, 2, "JP: Nippon TV", "Japan"), ch(1, 5, "JP: TV Asahi", "Japan"),
       ch(2, 1234, "NFHS Network 1144", "USA | NFHS"), ch(3, 12135, "US: ESPN 4K", "USA | Sports"),
-      ch(4, 12200, "US: CNN", "USA | News"), ch(5, 16025, "US: CNN International", "USA | News"),
-      ch(6, 17132, "US: ESPN", "USA | Sports"), ch(7, 21536, "24/7: Star Wars Movies", "24/7"),
+      ch(4, 12200, "US: CNN", "USA | News"), ch(5, 35025, "US: CNN International", "USA | News"),
+      ch(6, 36132, "US: ESPN", "USA | Sports"), ch(7, 21536, "24/7: Star Wars Movies", "24/7"),
       ch(8, 30000, "US: ESPN & Friends", "USA | Other")]
 PL = models.Playlist(CH, [])
 
@@ -87,7 +87,7 @@ check(shlex.split(play(CH[5], playlist=None)[0])[-1] == CH[5].name, "by name wit
 odd = ch(9, 30001, "US: Tom & Jerry's \"Toons\" | $HOME `x`", "Kids")
 check(shlex.split(play(odd)[0])[-1] == odd.name, play(odd))
 # TvLok (no limit, by number) is unchanged
-check(play(CH[5], discovery.KNOWN_APPS["com.tvlok.app"]) == ["input keyevent KEYCODE_1 KEYCODE_6 KEYCODE_0 KEYCODE_2 KEYCODE_5"], "TvLok types")
+check(play(CH[5], discovery.KNOWN_APPS["com.tvlok.app"]) == ["input keyevent KEYCODE_3 KEYCODE_5 KEYCODE_0 KEYCODE_2 KEYCODE_5"], "TvLok types")
 # without ADB (Android TV Remote), IPTV Deck gets the number, as other apps do
 ENTRY.platform = "androidtv_remote"
 hass = Hass()

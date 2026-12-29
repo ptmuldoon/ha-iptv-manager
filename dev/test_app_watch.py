@@ -77,7 +77,7 @@ check(not aw.can_follow(Hass(), "media_player.adb", None), "no app")
 # the watcher
 U = "http://h:80/live/u/p/{}.ts"
 CH = {sid: models.Channel(name=name, url=U.format(sid), number=num, index=num) for sid, name, num in
-      [("83777", "NBC", 16025), ("58943", "ABC", 16268), ("934703", "ESPN", 17128)]}
+      [("83777", "NBC", 35025), ("58943", "ABC", 16268), ("934703", "ESPN", 36128)]}
 class Playlist:
     def __init__(s, chans): s.chans = chans
     def channel_by_stream_id(s, sid): return s.chans.get(sid)
@@ -99,7 +99,7 @@ class FakeHass:
     services = Services(); states = States()
 class TV:
     def __init__(s):
-        s.hass = FakeHass(); s.name = "Family Room TV"; s.player = "media_player.adb"; s.default_app = TVLOK
+        s.hass = FakeHass(); s.name = "Living Room TV"; s.player = "media_player.adb"; s.default_app = TVLOK
         s.follows_app = True; s.now_playing = None; s.main = Playlist(CH); s.other = Playlist({})
         s.active = s.main; s.playlists = [s.main, s.other]; s.changes = []
     async def async_app_changed(s, channel, playlist):
@@ -164,7 +164,7 @@ except ValueError:
     check(True, "")
 async def session():
     t = TV(); t.default_app = IMP; t.tuning = False
-    t.main.chans = {"1": models.Channel(name="US: ESPN FHD", url=U.format(1), number=17128, index=0)}
+    t.main.chans = {"1": models.Channel(name="US: ESPN FHD", url=U.format(1), number=36128, index=0)}
     t.main.channel_by_name = lambda n: next((c for c in t.main.chans.values() if c.name == n), None)
     t.other.channel_by_name = lambda n: None
     sw = aw.AppChannelWatcher(t)
@@ -185,7 +185,7 @@ async def session():
 asyncio.run(session())
 async def tivimate_session():
     t = TV(); t.default_app = "ar.tvplayer.tv"; t.tuning = False
-    t.main.chans = {"1": models.Channel(name="US: ESPN FHD", url=U.format(1), number=17128, index=0)}
+    t.main.chans = {"1": models.Channel(name="US: ESPN FHD", url=U.format(1), number=36128, index=0)}
     t.main.channel_by_name = lambda n: next((c for c in t.main.chans.values() if c.name == n), None)
     t.other.channel_by_name = lambda n: None
     sw = aw.AppChannelWatcher(t)
@@ -438,8 +438,9 @@ _g = {"xtream_stream_id": models.xtream_stream_id, "ID_LINK_WAIT": 20.0, "Channe
 exec("class LinkCheck:\n" + _tw2.indent(_ast2.get_source_segment(_tv_src, _m), "    "), _g)
 class LinkTV:
     _async_check_link_tune = _g["LinkCheck"]._async_check_link_tune
+    def _note_seen_stream(s, stream_id): return None  # app playlist: dev/test_app_playlist.py
     def __init__(s, seen, bump=False):
-        s.name = "Family Room TV"; s.default_app_name = "IPTV Deck"; s._tune_gen = 1; s.last_tune_check = None
+        s.name = "Living Room TV"; s.default_app_name = "IPTV Deck"; s._tune_gen = 1; s.last_tune_check = None
         s.active = Playlist(CH); s._seen = seen; s._bump = bump
         s.app_watch = types.SimpleNamespace(async_confirm_stream=s._confirm)
     async def _confirm(s, expected, wait):
@@ -448,9 +449,9 @@ class LinkTV:
 async def link_checks():
     nbc, abc = CH["83777"], CH["58943"]
     t = LinkTV("83777"); logged.clear(); await t._async_check_link_tune(nbc, None, 1)
-    check(t.last_tune_check == "16025 NBC: confirmed" and not any(l[0] == "warning" for l in logged), t.last_tune_check)
+    check(t.last_tune_check == "35025 NBC: confirmed" and not any(l[0] == "warning" for l in logged), t.last_tune_check)
     t = LinkTV("58943"); logged.clear(); await t._async_check_link_tune(nbc, None, 1)
-    check(t.last_tune_check == "16025 NBC: the app played 16268 ABC" and logged[-1][0] == "warning", t.last_tune_check)
+    check(t.last_tune_check == "35025 NBC: the app played 16268 ABC" and logged[-1][0] == "warning", t.last_tune_check)
     t = LinkTV(None); logged.clear(); await t._async_check_link_tune(nbc, None, 1)
     check("reported no channel" in t.last_tune_check and not any(l[0] == "warning" for l in logged), "nothing reported: no warning")
     t = LinkTV("58943", bump=True); logged.clear(); await t._async_check_link_tune(nbc, None, 1)

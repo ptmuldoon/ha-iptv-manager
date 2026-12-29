@@ -78,6 +78,11 @@ class FakeTV(g["Tune"]):
     def async_update_listeners(s): pass
     async def _async_fire_changed(s, ch, prev, source, ctx): s.fired.append(ch.number)
     def _checks_tune(s, app, method): return False
+    def _for_app_playlist(s, ch, pool, app, method): return ch, pool  # dev/test_app_playlist.py
+    def _note_seen_stream(s, stream_id): return None
+    def _pool_of_stream(s, stream_id): return None
+    def note_app_playlist(s, pool):  # the old behaviour: follow the app's playlist
+        if pool is not s.active: s.set_active(pool)
     def _checks_link_tune(s, app, method): return False
 
 async def main():
@@ -153,31 +158,31 @@ class CheckTV(FakeTV):
         while any(not t.done() for t in s.checks):
             await asyncio.gather(*s.checks)
 async def checks():
-    old = [xc(17132, 111, "US: ESPN"), xc(17133, 222, "US: ESPN 2")]
+    old = [xc(36132, 111, "US: ESPN"), xc(36133, 222, "US: ESPN 2")]
     new = [xc(17140, 111, "US: ESPN"), xc(17141, 222, "US: ESPN 2")]
     # The app opens the channel asked for: confirmed, nothing else happens.
     typed.clear(); clock[0] += 10
     tv = CheckTV(Pool(old), ["111"]); await tv.async_play(old[0]); await tv.settle()
-    check(typed == [17132] and tv.active.refreshes == 0 and tv.last_tune_check.endswith("confirmed"), (typed, tv.last_tune_check))
+    check(typed == [36132] and tv.active.refreshes == 0 and tv.last_tune_check.endswith("confirmed"), (typed, tv.last_tune_check))
     # The provider renumbered: the app opens another channel; a refresh gives the new number,
     # and the channel is tuned again by it (then confirmed).
     typed.clear(); clock[0] += 10
     tv = CheckTV(Pool(old, renumbered=new), ["222", "111"]); await tv.async_play(old[0]); await tv.settle()
-    check(typed == [17132, 17140] and tv.active.refreshes == 1, typed)
+    check(typed == [36132, 17140] and tv.active.refreshes == 1, typed)
     check(tv.now_playing.number == 17140 and tv.last_tune_check.endswith("confirmed"), (tv.now_playing, tv.last_tune_check))
     # Still wrong after the retune: one retune only, and a warning.
     typed.clear(); clock[0] += 10; LOG.clear()
     tv = CheckTV(Pool(old, renumbered=new), ["222", "222"]); await tv.async_play(old[0]); await tv.settle()
-    check(typed == [17132, 17140] and any(k == "warning" for k, _ in LOG), (typed, LOG))
+    check(typed == [36132, 17140] and any(k == "warning" for k, _ in LOG), (typed, LOG))
     # Same numbers after the refresh: the app's own playlist is the stale one; no retune.
     typed.clear(); clock[0] += 10; LOG.clear()
     tv = CheckTV(Pool(old), ["222"]); await tv.async_play(old[0]); await tv.settle()
-    check(typed == [17132] and tv.active.refreshes == 1, typed)
+    check(typed == [36132] and tv.active.refreshes == 1, typed)
     check(any(k == "warning" and "may be out of date" in str(a) for k, a in LOG), LOG)
     # The refresh fails: no retune, a warning that says so.
     typed.clear(); clock[0] += 10; LOG.clear()
     tv = CheckTV(Pool(old, fails=True), ["222"]); await tv.async_play(old[0]); await tv.settle()
-    check(typed == [17132] and any("couldn't be refreshed" in str(a) for k, a in LOG), (typed, LOG))
+    check(typed == [36132] and any("couldn't be refreshed" in str(a) for k, a in LOG), (typed, LOG))
     # A second wrong tune soon after doesn't refresh the provider again.
     typed.clear(); clock[0] += 10
     tv = CheckTV(Pool(old), ["222", "111"]); await tv.async_play(old[0]); await tv.settle()
@@ -186,12 +191,12 @@ async def checks():
     # The app showed nothing (a dead stream, a box on screen): noted, nothing else.
     typed.clear(); clock[0] += 10
     tv = CheckTV(Pool(old), []); await tv.async_play(old[0]); await tv.settle()
-    check(typed == [17132] and tv.active.refreshes == 0 and "no channel" in tv.last_tune_check, tv.last_tune_check)
+    check(typed == [36132] and tv.active.refreshes == 0 and "no channel" in tv.last_tune_check, tv.last_tune_check)
     # A newer tune while checking: the old check stops (no refresh, no retune of the old one).
     typed.clear(); clock[0] += 10
     tv = CheckTV(Pool(old, renumbered=new), ["222", "222"])
     await tv.async_play(old[0]); tv._tune_gen += 1; await tv.settle()
-    check(typed == [17132] and tv.active.refreshes == 0, typed)
+    check(typed == [36132] and tv.active.refreshes == 0, typed)
     # Already on the channel: the app logs nothing new, but its last stream is the one asked for.
     typed.clear(); clock[0] += 10
     tv = CheckTV(Pool(old), ["~111"]); await tv.async_play(old[0]); await tv.settle()
@@ -211,10 +216,10 @@ asyncio.run(checks())
 async def app_numbers():
     typed.clear(); clock[0] += 10
     tv = FakeTV(); tv.settings = {"app_numbers": {"ESPN": 206, "16268": 207}}
-    espn, espn2, cnn = Channel(17132, "ESPN", "u1"), Channel(16268, "ESPN 2", "u2"), Channel(15384, "CNN", "u3")
+    espn, espn2, cnn = Channel(36132, "ESPN", "u1"), Channel(16268, "ESPN 2", "u2"), Channel(34384, "CNN", "u3")
     for ch in (espn, espn2, cnn):
         clock[0] += 10; await tv.async_play(ch)
-    check(typed == [206, 207, 15384], typed)
+    check(typed == [206, 207, 34384], typed)
     check(tv.now_playing == cnn, tv.now_playing)
     clock[0] += 10; await tv.async_play(espn); check(tv.now_playing == espn, "now playing keeps the playlist number")
     # iMPlayer / IPTV Deck aren't tuned by typed numbers: left alone

@@ -2,7 +2,7 @@
 <playlist name>"), IPTVLastChannel ("go back", "last channel": the channel watched before),
 IPTVSetPlaylist ("use the <playlist name> playlist", "switch to the next playlist") and
 IPTVWhatsOn ("what's on ESPN", "what's on the TV") and IPTVFindProgram ("what channel is the
-Maple Leafs game on": answers from the program guide, never tunes).
+Hawks game on": answers from the program guide, never tunes).
 
 Home Assistant loads this file itself (intent platform). The handler also becomes a tool
 for AI conversation agents. Sentences for the built-in Assist agent ship separately as
@@ -50,7 +50,7 @@ INTENT_WHATS_ON = "IPTVWhatsOn"
 INTENT_FIND_PROGRAM = "IPTVFindProgram"
 INTENT_LAST_CHANNEL = "IPTVLastChannel"
 NEXT_PLAYLIST = "next"  # playlist slot value of "switch to the next / other playlist" (any language)
-ALL_TVS = "all"  # tvs slot value of "on all the TVs" / "on the basement TVs" (any language)
+ALL_TVS = "all"  # tvs slot value of "on all the TVs" / "on the loft TVs" (any language)
 
 
 async def async_setup_intents(hass: HomeAssistant) -> None:
@@ -134,14 +134,14 @@ def _one_tv(voice: Voice, tvs: list[TV], area: str) -> TV:
 
 
 def _name_words(text: str, voice: Voice) -> list[str]:
-    """'the Bar TV' -> ['bar']: lower case, no leading article, no "TV" words."""
+    """'the Lounge TV' -> ['lounge']: lower case, no leading article, no "TV" words."""
     words = voice.strip_leading([w for w in re.split(r"[^\w']+", text.casefold()) if w])
     return [w for w in words if w not in voice.words("tv_words")]
 
 
 def _tv_by_name(tvs: list[TV], spoken: str, voice: Voice) -> TV | None:
-    """The one TV whose name has every spoken word ("bar TV" -> Basement Bar TV), else None
-    (no TV, or several: "basement TV")."""
+    """The one TV whose name has every spoken word ("lounge TV" -> Loft Lounge TV), else None
+    (no TV, or several: "loft TV")."""
     said = set(_name_words(spoken, voice))
     if not said:
         return None
@@ -162,7 +162,7 @@ def _channel_named(tv: TV, text: str, voice: Voice) -> bool:
 
 
 def _split_on_tv(tvs: list[TV], query: str, voice: Voice) -> tuple[str, TV | None]:
-    """'ESPN on the bar TV' -> ('ESPN', Basement Bar TV), unless the whole request is a
+    """'ESPN on the lounge TV' -> ('ESPN', Loft Lounge TV), unless the whole request is a
     channel's exact name."""
     words = query.split()
     joiners = voice.words("tv_joiners")
@@ -185,7 +185,7 @@ def _find(playlist, query: str, voice: Voice):
     if len(words) > 1 and (shorter := voice.strip_trailing(words, "channel_words")) != words:
         tries.append(" ".join(shorter))
     if len(words) > 1 and (shorter := voice.strip_trailing(words, "event_words")) != words:
-        tries.append(" ".join(shorter))  # "toronto maple leafs game" -> "toronto maple leafs"
+        tries.append(" ".join(shorter))  # "harbor city hawks game" -> "harbor city hawks"
     for text in tries:
         if not text:
             continue
@@ -201,7 +201,7 @@ def _find(playlist, query: str, voice: Voice):
 
 def _request_words(query: str, voice: Voice) -> list[str]:
     """A spoken request without a leading article or a trailing channel / event word
-    ("the Toronto Maple Leafs game" -> ["Toronto", "Maple", "Leafs"])."""
+    ("the Harbor City Hawks game" -> ["Harbor", "City", "Hawks"])."""
     words = voice.strip_leading(query.split())
     if len(words) > 1:
         words = voice.strip_trailing(voice.strip_trailing(words, "event_words"), "channel_words")
@@ -308,8 +308,8 @@ def _many_tvs(
     hass: HomeAssistant, voice: Voice, tvs: list[TV], groups: list[TVGroup], words: list[str]
 ) -> list[TV] | None:
     """Several TVs named in a request, else None:
-    a TV group's name or other name ("the basement TVs" when a group is called that), "all /
-    every / both TVs" (all of them), "all the basement TVs" / "the basement TVs" (the TVs in
+    a TV group's name or other name ("the loft TVs" when a group is called that), "all /
+    every / both TVs" (all of them), "all the loft TVs" / "the loft TVs" (the TVs in
     that area)."""
     words = voice.strip_leading(words)
     if not words:
@@ -335,7 +335,7 @@ def _many_tvs(
 def _split_on_many(
     hass: HomeAssistant, voice: Voice, tvs: list[TV], groups: list[TVGroup], query: str
 ) -> tuple[str, list[TV] | None]:
-    """'ESPN on all the basement TVs' -> ('ESPN', [the basement TVs]), unless the whole
+    """'ESPN on all the loft TVs' -> ('ESPN', [the loft TVs]), unless the whole
     request is a channel's exact name."""
     words = query.split()
     joiners = voice.words("tv_joiners")
@@ -493,13 +493,13 @@ class PlayChannelIntent(intent.IntentHandler):
 
         data = _hub_data(hass, voice)
         tvs = list(data.tvs.values())
-        # Several TVs: "on all the basement TVs", "on every TV", "on <TV group name>".
+        # Several TVs: "on all the loft TVs", "on every TV", "on <TV group name>".
         many = _slot_tvs(hass, voice, tvs, data.groups, slots)
         if many is None and not area_name:
             query, many = _split_on_many(hass, voice, tvs, data.groups, query)
         named_tv = None
         if many is None and not area_name:
-            # "watch ESPN on the bar TV": a TV named in the request.
+            # "watch ESPN on the lounge TV": a TV named in the request.
             query, named_tv = _split_on_tv(tvs, query, voice)
         if many is not None and len(many) == 1:
             named_tv, many = many[0], None
@@ -689,7 +689,7 @@ class SetPlaylistIntent(intent.IntentHandler):
         if playlist is tv.active:
             response.async_set_speech(voice.say("playlist_already", tv=tv.name, playlist=playlist.title))
         else:
-            tv.set_active(playlist)
+            tv.set_active(playlist, by_user=True)
             response.async_set_speech(voice.say("playlist_now", tv=tv.name, playlist=playlist.title))
         return response
 
@@ -728,7 +728,7 @@ class WhatsOnIntent(intent.IntentHandler):
         area_name = slots.get("area", {}).get("value")
         spoken_playlist = slots.get("playlist", {}).get("value")
         tvs = _hub_tvs(hass, voice)
-        # "what's on the bar TV": a TV's name instead of a channel (a channel with exactly
+        # "what's on the lounge TV": a TV's name instead of a channel (a channel with exactly
         # that name wins unless "TV" was said).
         named_tv = _tv_by_name(tvs, query, voice) if query and not area_name else None
         if named_tv is not None and not _said_tv(query, voice) and _channel_named(named_tv, query, voice):
@@ -800,7 +800,7 @@ class FindProgramIntent(intent.IntentHandler):
     description = (
         "Tells which channel a show or sports event is on and when, by searching the IPTV "
         "program guide (on now or within the next day). Only answers; it doesn't change the "
-        "channel. Give the show or event (for example the Toronto Maple Leafs game), optionally "
+        "channel. Give the show or event (for example the Harbor City Hawks game), optionally "
         "the room the TV is in."
     )
 
@@ -865,7 +865,7 @@ class FindProgramIntent(intent.IntentHandler):
                 response.async_set_speech(voice.say("program_not_found", title=spoken))
             return response
 
-        # A team or event channel's guide often just repeats its name ("US: TORONTO MAPLE LEAFS"):
+        # A team or event channel's guide often just repeats its name ("US: HARBOR CITY HAWKS"):
         # prefer a real program title, else say the channel.
         def placeholder(hit) -> bool:
             return loose_name(hit[1]["title"]) == loose_name(hit[0].name)

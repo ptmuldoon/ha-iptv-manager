@@ -26,12 +26,12 @@ if TYPE_CHECKING:
 
 
 def fold(text: str) -> str:
-    """'Basement TVs!' -> 'basement tvs': lower case, letters and digits, single spaces."""
+    """'Loft TVs!' -> 'loft tvs': lower case, letters and digits, single spaces."""
     return " ".join(re.split(r"[^\w]+", text.casefold())).strip()
 
 
 def parse_aliases(text: str | Iterable[str] | None) -> list[str]:
-    """'Downstairs, basement screens' -> ['Downstairs', 'basement screens'] (no repeats)."""
+    """'Upstairs, loft screens' -> ['Upstairs', 'loft screens'] (no repeats)."""
     if not text:
         return []
     parts = text.split(",") if isinstance(text, str) else list(text)
@@ -66,7 +66,7 @@ class TVGroup:
 
     def matches(self, wanted: str, drop: Iterable[str] = ()) -> bool:
         """The group's id, name or an alias (case, punctuation and the `drop` words such as
-        "tv"/"tvs" ignored, so "the basement TVs" finds "Basement")."""
+        "tv"/"tvs" ignored, so "the loft TVs" finds "Loft")."""
         if wanted == self.group_id:
             return True
         dropped = {w.casefold() for w in drop}
@@ -219,5 +219,5 @@ def join_names(names: list[str], and_word: str = "and") -> str:
 
 
 def summary(outcomes: list[Outcome]) -> str:
-    """'Basement Roku TV: <reason>; Basement Bar TV: <reason>' for the TVs that failed."""
+    """'Loft Roku TV: <reason>; Loft Lounge TV: <reason>' for the TVs that failed."""
     return "; ".join(f"{o.name}: {o.error}" for o in outcomes if not o.ok)
