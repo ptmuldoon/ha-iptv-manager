@@ -13,7 +13,7 @@
  *   title: Guide
  * Plain JS, no build step; keep it ASCII.
  */
-const GUIDE_VERSION = "0.6.5";
+const GUIDE_VERSION = "0.7.0";
 const GUIDE_PAGE = 50;
 const GUIDE_TICK_MS = 60000;       // move the "now" line
 const GUIDE_RELOAD_MS = 300000;    // reload the window while it shows "now"
