@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.1 (2026-12-29)
+
+- **Tune a TV group from the guide** (Guide tab and guide card): the TV picker lists the TV groups too; *Play on <group>* changes all its TVs (`play_channel` with `tv_group`). New card option `tv_group` to start on a group. See [Guide card](docs/playlists.md#guide-card-dashboards).
+- **Favorites from the guide** (Guide tab and guide card): a star by each channel adds it to the TV's favorites or removes it, and the Play pop-up has *Add to favorites*. Card option `show_favorites` (default on).
+- **All channels and Find a channel in the guide:** an *All channels* category, and a *Find a channel* box (name or number) that shows matching channels from every category. Card option `show_channel_search` (default on).
+
 ## 0.7.0 (2026-12-29)
 
 - **IPTV Manager sidebar page** (admins only): every category of a playlist in one table with a drag handle, a *Visible* checkbox (the playlist's category checklist; hidden categories move to the bottom) and a *Sort* number. Search, filters, show/hide everything listed, reset order. The category dropdown, remote card, search, voice and media browser follow the order; tuning still counts categories in the provider's order, so no IPTV app tunes differently. See [Sorting and hiding categories](docs/playlists.md#sorting-and-hiding-categories-iptv-manager-page).

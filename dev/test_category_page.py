@@ -172,7 +172,7 @@ import ast as _ast, sys as _sys, types as _types
 _sys.path.insert(0, str(PKG))
 from epg import Guide  # noqa: E402  (no HA imports)
 _wtree = _ast.parse(ws)
-_fns = [n for n in _wtree.body if isinstance(n, _ast.FunctionDef) and n.name in ("guide_rows", "_channel_row", "user_filter")]
+_fns = [n for n in _wtree.body if isinstance(n, _ast.FunctionDef) and n.name in ("guide_rows", "_channel_row", "user_filter", "_group_list", "guide_search")]
 _ns = {"Any": object, "logo_link": lambda url: f"/api/iptv_manager/logo/x/{url}" if url else None}
 exec(compile(_ast.Module(body=_fns, type_ignores=[]), "ws", "exec"), _ns)
 _g = Guide(programmes={"cnn.us": [(100.0, 200.0, "Early"), (200.0, 400.0, "Mid"), (400.0, 900.0, "Late")]},
@@ -208,4 +208,28 @@ check(_uf(_lims, _tv, "parent") is None and _uf(_lims, _tv, None) is None and _u
 check(ws.count("user_filter(entry.runtime_data.limits") == 2 and "connection.user.id" in ws, "guide + search filter by the signed-in user")
 
 
+# TV groups for the guide's TV picker: 2+ TVs that are set up, in the group's order
+_G = lambda gid, name, players: _types.SimpleNamespace(group_id=gid, name=name, players=players)
+_T = lambda p: _types.SimpleNamespace(player=p)
+_gl = _ns["_group_list"]([_G("a", "Loft", ["mp.b", "gone", "mp.a"]), _G("b", "Solo", ["mp.a", "gone"]), _G("c", "Empty", [])],
+                         [_T("mp.a"), _T("mp.b")])
+check(_gl == [{"id": "a", "name": "Loft", "players": ["mp.b", "mp.a"]}], f"guide TV groups: {_gl}")
+check('"tv_groups": _group_list(entry.runtime_data.groups, tvs)' in ws, "guide sends the TV groups")
+_card = gcard.decode()
+check("body.tv_group = tg.id" in _card and "tv_group:" in _card.split("*/")[0], "card tunes the group; tv_group documented")
+check("favorites=tv.favorite_names(pool)" in ws and '"favorites": [],' in ws, "guide sends the TV's favorites (stars)")
+check('"remove_favorite" : "add_favorite"' in _card and "show_favorites" in _card.split("*/")[0], "card stars use the favorite services; option documented")
+# Find a channel: number first (exact, then starting with it), then names; limits apply
+from models import search_channels as _sc  # noqa: E402
+_ns["search_channels"] = _sc
+_ns["GUIDE_SEARCH_MAX"] = 200
+_C = lambda num, name: _types.SimpleNamespace(number=num, name=name, group="G")
+_all = [_C(5, "US: ESPN"), _C(50, "US: ESPN 2"), _C(505, "Local 505"), _C(7, "Movies 5"), _C(8, "Blocked ESPN")]
+_gs = _ns["guide_search"]
+check([c.number for c in _gs(_all, "5")] == [5, 50, 505, 7], f"number search: {[c.number for c in _gs(_all, '5')]}")
+check([c.name for c in _gs(_all, "espn")][:2] == ["US: ESPN", "US: ESPN 2"], "name search ranked")
+check("Blocked ESPN" not in [c.name for c in _gs(_all, "espn", lambda c: c.number != 8)], "limits apply to the search")
+check(_gs(_all, "zzz") == [], "no match")
+check("[ALL_GROUPS] + visible" in ws and 'vol.Optional("query")' in ws and "guide_search(pool.channels_in_group(ALL_GROUPS), query, allowed)" in ws, "All channels listed; query searches every allowed channel")
+check("show_channel_search" in _card.split("*/")[0] and "msg.query = this.query" in _card, "card: Find a channel")
 print(f"test_category_page: {ok} checks passed")

@@ -4,7 +4,7 @@
 
 <p align="center"><img src="../images/remote-styles.png" alt="The remote card's eight styles side by side: onn 4K, onn 4K Pro, Fire TV, Google TV Streamer, NVIDIA Shield, Roku, Apple TV 4K and Classic grid" width="100%"></p>
 
-The integration includes a remote-control card. It loads automatically, so you don't need to add a dashboard resource. After installing or updating, refresh your browser (or restart the Companion app).
+The integration includes a remote-control card. It loads automatically, so you don't need to add a dashboard resource. For a program guide on a dashboard there's also the [guide card](playlists.md#guide-card-dashboards); the remote card's now playing strip sits well above it. After installing or updating, refresh your browser (or restart the Companion app).
 
 **Setting up the card:**
 

@@ -18,14 +18,17 @@ Change IPTV channels on your TVs from Home Assistant: from a dashboard remote, b
 - **Dashboard remote card** in eight styles (onn, Fire TV, Shield, Roku, Apple TV and more), with now playing, favorites, channel search and a number pad
 - **Voice**: "watch ESPN", "put on channel 205", "what's on ESPN?", "go back to the last channel", "watch ESPN on all the loft TVs"
 - **Several TVs at once**: tune a group of TVs to the same channel together
+- **Program guide** with channel logos, as a **guide card** for dashboards and a tab on the IPTV Manager page: a timeline of what's on per category or across all channels, find a channel or a program, tap to play on a TV or a whole TV group, and star channels to add them to favorites ([Guide](docs/playlists.md#guide-tab-iptv-manager-page))
 - **What's on now and next**, from the provider's guide or an XMLTV guide
-- **Favorites** and a **channel filter** per playlist (hide categories or adult channels), plus an **IPTV Manager sidebar page**: sort, show and hide categories (drag and drop or sort numbers); order, add, remove and copy each TV's favorites; see each TV's status with quick channel controls; and a program guide timeline with search, also as a **guide card** for dashboards
+- **Favorites** and a **channel filter** per playlist (hide categories or adult channels), plus an **IPTV Manager sidebar page**: sort, show and hide categories (drag and drop or sort numbers); order, add, remove and copy each TV's favorites; see each TV's status with quick channel controls; and the program guide
 - **Per-user limits** for chosen Home Assistant users (not profiles on the TV or in the IPTV app): blocked groups, allowed hours or a daily time limit
 - **Watch time** sensors, a **channel changed** event, and actions for scripts
 - **Several providers** per TV, each switchable from the card, a select or voice
 - **Saved channel list**: dropdowns, search and voice keep working after a restart or a failed refresh (the video itself always comes from your provider)
 - **Subscription and login warnings** in Repairs
 - **Media browser**: *Media → IPTV → playlist → group → channel* plays on any player that accepts stream links
+
+<p align="center"><img src="images/guide.png" alt="The guide card on a dashboard: what's playing on the TV above a timeline of ESPN channels found with Find a channel, with channel logos, favorite stars and a red line at the current time" width="100%"></p>
 
 ## Supported devices
 
@@ -120,11 +123,11 @@ Also available: `next_channel`, `previous_channel`, `last_channel`, `search_chan
 
 | Page | What's in it |
 |---|---|
-| [Playlists](docs/playlists.md) | M3U and Xtream setup, channel filter, program guide, login errors, playlist links for your apps, changing provider |
+| [Playlists](docs/playlists.md) | M3U and Xtream setup, channel filter, program guide, the guide card and Guide tab, login errors, playlist links for your apps, changing provider |
 | [TVs](docs/tvs.md) | Adding a TV, Wake-on-LAN, several playlists, TV groups, favorites, per-user limits, upgrading |
 | [Connecting devices](docs/devices.md) | Android TV, Shield, Fire TV, Roku and Apple TV setup, and how each one is tuned |
 | [IPTV apps](docs/apps.md) | Each app in detail, following channel changes made in the app, app channel numbers |
-| [Remote card](docs/remote-card.md) | Card options, styles, voice button, custom app buttons, a now playing card |
+| [Remote card](docs/remote-card.md) | Card options, styles, voice button, custom app buttons, a now playing card (for the guide card, see [Playlists](docs/playlists.md#guide-card-dashboards)) |
 | [Voice](docs/voice.md) | What you can say, how the TV is picked, voice speakers, other languages |
 | [Entities, actions and events](docs/automations.md) | Entities, the channel changed event, action examples, notes and debug logging |
 

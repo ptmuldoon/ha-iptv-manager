@@ -13,7 +13,7 @@ from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import config_validation as cv
 
-from .const import CONF_ABSORBED, CONF_HIDE_ADULT, DOMAIN, FAVORITES_GROUP
+from .const import ALL_GROUPS, CONF_ABSORBED, CONF_HIDE_ADULT, DOMAIN, FAVORITES_GROUP
 from .discovery import async_installed_packages
 from .logos import logo_link
 from .player import player_platform
@@ -351,6 +351,18 @@ def _tv_list(tvs) -> list[dict[str, Any]]:
     ]
 
 
+def _group_list(groups, tvs) -> list[dict[str, Any]]:
+    """TV groups with 2+ TVs that are set up, for the guide's TV picker (players in order;
+    the first one leads)."""
+    known = {t.player for t in tvs}
+    rows = []
+    for g in groups:
+        players = [p for p in g.players if p in known]
+        if len(players) >= 2:
+            rows.append({"id": g.group_id, "name": g.name, "players": players})
+    return rows
+
+
 def _in_window(programmes, start: float, end: float) -> list[dict[str, Any]]:
     return [
         {"title": p["title"], "start": p["start"], "end": p["end"]}
@@ -366,6 +378,25 @@ def user_filter(limits, tv, user_id: str | None):
     if not mine:
         return None
     return lambda channel: all(lim.channel_reason(channel) is None for lim in mine)
+
+
+GUIDE_SEARCH_MAX = 200
+
+
+def guide_search(channels, query: str, allowed=None) -> list:
+    """Channels for the guide's "Find a channel": a number = that channel first (then
+    numbers starting with it), then name matches (search_channels' ranking), at most 200."""
+    if allowed is not None:
+        channels = [c for c in channels if allowed(c)]
+    found = []
+    if query.isdigit():
+        exact = [c for c in channels if str(c.number) == query]
+        starts = [c for c in channels if str(c.number).startswith(query) and str(c.number) != query]
+        starts.sort(key=lambda c: c.number)
+        found = exact + starts
+    seen = {id(c) for c in found}
+    found += [c for c in search_channels(channels, query, GUIDE_SEARCH_MAX) if id(c) not in seen]
+    return found[:GUIDE_SEARCH_MAX]
 
 
 def guide_rows(pool, channels, start: float, end: float) -> list[dict[str, Any]] | None:
@@ -391,6 +422,7 @@ def guide_rows(pool, channels, start: float, end: float) -> list[dict[str, Any]]
         vol.Optional("player"): str,
         vol.Optional("playlist_id"): str,
         vol.Optional("group"): str,
+        vol.Optional("query"): vol.All(str, vol.Length(max=100)),
         vol.Optional("start"): vol.Coerce(float),
         vol.Optional("hours", default=3): vol.All(int, vol.Range(min=1, max=6)),
         vol.Optional("offset", default=0): vol.All(int, vol.Range(min=0)),
@@ -418,6 +450,7 @@ async def ws_guide(
     end = start + msg["hours"] * 3600
     result: dict[str, Any] = {
         "tvs": _tv_list(tvs),
+        "tv_groups": _group_list(entry.runtime_data.groups, tvs),
         "player": tv.player if tv else None,
         "playlist_id": pool.playlist_id if pool else None,
         "loaded": bool(pool and pool.data is not None),
@@ -434,6 +467,8 @@ async def ws_guide(
         "total": 0,
         "offset": msg["offset"],
         "channels": [],
+        "favorites": [],
+        "query": "",
     }
     if tv is None or pool is None or pool.data is None:
         connection.send_result(msg["id"], result)
@@ -445,14 +480,19 @@ async def ws_guide(
         favorites = [c for c in favorites if allowed(c)]
         open_groups = {c.group for c in pool.visible_channels if allowed(c)}
         visible = [g for g in visible if g in open_groups]
-    groups = ([FAVORITES_GROUP] if favorites else []) + visible
+    groups = ([FAVORITES_GROUP] if favorites else []) + [ALL_GROUPS] + visible
     group = msg.get("group")
     if group not in groups:
         current = tv.group if tv.active is pool else None
-        group = current if current in groups else (groups[0] if groups else None)
-    channels = favorites if group == FAVORITES_GROUP else (pool.channels_in_group(group) if group else [])
-    if allowed is not None:
-        channels = [c for c in channels if allowed(c)]
+        # the TV's category, else Favorites, else the first category (All channels last resort)
+        group = current if current in groups else next((g for g in groups if g != ALL_GROUPS), ALL_GROUPS)
+    query = " ".join((msg.get("query") or "").split())
+    if query:  # find a channel: every channel this user may see, whatever the category
+        channels = guide_search(pool.channels_in_group(ALL_GROUPS), query, allowed)
+    else:
+        channels = favorites if group == FAVORITES_GROUP else pool.channels_in_group(group)
+        if allowed is not None:
+            channels = [c for c in channels if allowed(c)]
     page = channels[msg["offset"] : msg["offset"] + msg["limit"]]
     rows = guide_rows(pool, page, start, end)
     if rows is None:
@@ -474,7 +514,10 @@ async def ws_guide(
         ]
     if tv.active is pool and tv.now_playing is not None:
         result["playing"] = tv.now_playing.name
-    result.update(groups=groups, group=group, total=len(channels), channels=rows)
+    result.update(
+        groups=groups, group=group, query=query, total=len(channels), channels=rows,
+        favorites=tv.favorite_names(pool),  # the guide's stars (this TV, this playlist)
+    )
     connection.send_result(msg["id"], result)
 
 
