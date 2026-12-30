@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.2 (2026-12-29)
+
+- **Find a channel** and **Find a program** in the guide now search the category picked (*All channels* searches everything, *★ Favorites* your favorites); changing the category runs the search again there. Voice search is unchanged.
+- **Docs:** [TV control dashboard](docs/dashboard.md): a ready-made dashboard (what's playing, the guide and folding remotes per room, a full-screen guide) with the YAML to copy.
+
 ## 0.7.1 (2026-12-29)
 
 - **Tune a TV group from the guide** (Guide tab and guide card): the TV picker lists the TV groups too; *Play on <group>* changes all its TVs (`play_channel` with `tv_group`). New card option `tv_group` to start on a group. See [Guide card](docs/playlists.md#guide-card-dashboards).

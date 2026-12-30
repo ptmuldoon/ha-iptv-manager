@@ -172,7 +172,7 @@ import ast as _ast, sys as _sys, types as _types
 _sys.path.insert(0, str(PKG))
 from epg import Guide  # noqa: E402  (no HA imports)
 _wtree = _ast.parse(ws)
-_fns = [n for n in _wtree.body if isinstance(n, _ast.FunctionDef) and n.name in ("guide_rows", "_channel_row", "user_filter", "_group_list", "guide_search")]
+_fns = [n for n in _wtree.body if isinstance(n, _ast.FunctionDef) and n.name in ("guide_rows", "_channel_row", "user_filter", "_group_list", "guide_search", "program_group_filter")]
 _ns = {"Any": object, "logo_link": lambda url: f"/api/iptv_manager/logo/x/{url}" if url else None}
 exec(compile(_ast.Module(body=_fns, type_ignores=[]), "ws", "exec"), _ns)
 _g = Guide(programmes={"cnn.us": [(100.0, 200.0, "Early"), (200.0, 400.0, "Mid"), (400.0, 900.0, "Late")]},
@@ -230,6 +230,17 @@ check([c.number for c in _gs(_all, "5")] == [5, 50, 505, 7], f"number search: {[
 check([c.name for c in _gs(_all, "espn")][:2] == ["US: ESPN", "US: ESPN 2"], "name search ranked")
 check("Blocked ESPN" not in [c.name for c in _gs(_all, "espn", lambda c: c.number != 8)], "limits apply to the search")
 check(_gs(_all, "zzz") == [], "no match")
-check("[ALL_GROUPS] + visible" in ws and 'vol.Optional("query")' in ws and "guide_search(pool.channels_in_group(ALL_GROUPS), query, allowed)" in ws, "All channels listed; query searches every allowed channel")
+check("[ALL_GROUPS] + visible" in ws and 'vol.Optional("query")' in ws and "channels = guide_search(channels, query)" in ws, "All channels listed; query searches the category shown (after the limits)")
+_body = ws.split("async def ws_guide(")[1].split("\ndef ")[0]
+check(_body.index("allowed(c)]") < _body.index("guide_search(channels, query)"), "limits filter before the search")
 check("show_channel_search" in _card.split("*/")[0] and "msg.query = this.query" in _card, "card: Find a channel")
+# Find a program in the category shown (★ Favorites = the TV's favorites; All channels = every one)
+_ns["ALL_GROUPS"], _ns["FAVORITES_GROUP"] = "All channels", "\u2605 Favorites"
+_pg = _ns["program_group_filter"]
+_a, _b = _types.SimpleNamespace(name="A", group="News"), _types.SimpleNamespace(name="B", group="Sports")
+check(_pg(None, []) is None and _pg("All channels", ["A"]) is None, "program search: no category / All channels = every channel")
+check(_pg("Sports", [])(_b) and not _pg("Sports", [])(_a), "program search: one category")
+check(_pg("\u2605 Favorites", ["A"])(_a) and not _pg("\u2605 Favorites", ["A"])(_b), "program search: favorites")
+check('vol.Optional("group"): str,' in ws.split('"iptv_manager/guide/search"')[1][:300] and "in_group(ch)" in ws, "guide/search takes the category")
+check("def find_programs(self, text: str, ahead" in open(PKG / "coordinator.py").read(), "voice search (find_programs) unchanged")
 print(f"test_category_page: {ok} checks passed")

@@ -127,6 +127,7 @@ Also available: `next_channel`, `previous_channel`, `last_channel`, `search_chan
 | [TVs](docs/tvs.md) | Adding a TV, Wake-on-LAN, several playlists, TV groups, favorites, per-user limits, upgrading |
 | [Connecting devices](docs/devices.md) | Android TV, Shield, Fire TV, Roku and Apple TV setup, and how each one is tuned |
 | [IPTV apps](docs/apps.md) | Each app in detail, following channel changes made in the app, app channel numbers |
+| [TV control dashboard](docs/dashboard.md) | A ready-made dashboard to copy: what's playing, the guide and folding remotes per room, plus a full-screen guide |
 | [Remote card](docs/remote-card.md) | Card options, styles, voice button, custom app buttons, a now playing card (for the guide card, see [Playlists](docs/playlists.md#guide-card-dashboards)) |
 | [Voice](docs/voice.md) | What you can say, how the TV is picked, voice speakers, other languages |
 | [Entities, actions and events](docs/automations.md) | Entities, the channel changed event, action examples, notes and debug logging |

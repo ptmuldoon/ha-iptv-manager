@@ -61,8 +61,8 @@ The **Guide** tab of the IPTV Manager page in the sidebar (admins only) shows wh
 - **Earlier / Now / Later** move the timeline in 3-hour steps, from 3 hours back to about 30 hours ahead (as far as the guide goes). 50 channels load at a time; *Show more channels* loads the next 50.
 - **Click a program** (or a channel name, for what's on it now, or a search result): a small pop-up asks *Play this now?* with the title, times, minutes left and channel. **Play on <TV>** runs `play_channel` on that TV (limits and wake-up apply as usual) and the pop-up closes; *Cancel*, Esc or a click outside closes it without changing anything. For a program that starts later it asks *Not on yet. Play its channel now?*. If the TV can't be changed, the error stays in the pop-up.
 - **Favorites:** tap the star (☆) by a channel to add it to the TV's favorites for that playlist (★, tap again to remove), or use *Add to favorites* in the Play pop-up. It's the same list as the [Favorites tab](tvs.md#favorites), the remote card's favorites and the *★ Favorites* category (which appears or updates right away). With a TV group picked, the stars are the lead TV's.
-- **All channels and Find a channel:** the category list has *All channels* (every visible channel, after ★ Favorites). *Find a channel* (name or number) shows the matching channels from every visible category as guide rows, best match first (a number: that channel first); the category picker waits until the box is cleared. Click one to play it, or star it.
-- **Find a program:** searches titles on now or in the next 26 hours, like the voice search ("what channel is the Hawks game on?"): visible categories only, 24/7 channels left out, on now first.
+- **All channels and Find a channel:** the category list has *All channels* (every visible channel, after ★ Favorites). *Find a channel* (name or number) shows the matching channels of the category picked as guide rows, best match first (a number: that channel first); pick *All channels* to search them all. Changing the category keeps the search. Click a channel to play it, or star it.
+- **Find a program:** searches titles on now or in the next 26 hours on the channels of the category picked (*All channels*: every visible category; *★ Favorites*: your favorites), 24/7 channels left out, on now first. Changing the category, TV or playlist runs the search again there. Voice ("what channel is the Hawks game on?") always searches every visible category.
 - **Logos:** the channel column shows each channel's logo from the playlist (its number when there's none or it doesn't load). Home Assistant fetches the logos and keeps them, so your browser only talks to Home Assistant, never to the logo sites:
   - Kept in `<config>/.cache/iptv_manager/logos` (at most 40 MB, oldest dropped first), fetched again after 7 days; if that fails the old copy is shown. A logo that couldn't be fetched isn't tried again for 6 hours.
   - Only images (PNG, JPEG, GIF, WebP, AVIF, ICO, BMP; not SVG) up to 512 KB, only from public internet addresses (never your own network, also after redirects), and never links that carry a login or token.
@@ -89,8 +89,8 @@ title: Guide                              # optional
 | `tv_group` | none | A [TV group](tvs.md#tv-groups-several-tvs-at-once) (its name) to start on: *Play* changes all its TVs. With `entity` or `tvs` in the group, that TV leads; otherwise its first TV. |
 | `category` | the TV's category | Category to start on, e.g. `"★ Favorites"`, `"All channels"` or `"USA | News"`. |
 | `hours` | `3` | Hours across, 1 to 6. |
-| `show_search` | `true` | The *Find a program* box. |
-| `show_channel_search` | `true` | The *Find a channel* box (name or number, every category). |
+| `show_search` | `true` | The *Find a program* box (in the category picked; *All channels* searches them all). |
+| `show_channel_search` | `true` | The *Find a channel* box (name or number, in the category picked; *All channels* searches them all). |
 | `show_pickers` | `true` | `false` hides the TV and category pickers (time buttons stay). |
 | `height` | none | e.g. `520px`: the channel list scrolls inside the card, with the time row kept on top. |
 | `show_logos` | `true` | Channel logos in the channel column (from the playlist: Xtream `stream_icon`, M3U `tvg-logo`); the number is in the hover text and the Play pop-up. A channel without a logo, or whose logo doesn't load, shows its number. `false`: numbers only. |
@@ -99,6 +99,7 @@ title: Guide                              # optional
 
 - **Who can use it:** everyone signed in, not only admins. A person's [limits](tvs.md#limits-per-user) apply: categories and adult channels their limits block on that TV don't appear in the guide or in its search, and *Play* goes through `play_channel`, so time limits and daily minutes still refuse when they should.
 - **Where it fits:** a **panel** view (one card filling the screen) for a full-screen guide on a tablet; in a **sections** view it takes the full width; inside a Bubble Card pop-up next to the [remote card](remote-card.md). The *Play* pop-up covers the screen (or the pop-up it's in).
+- **A whole dashboard:** the [TV control dashboard](dashboard.md) puts what's playing, this card and folding remotes in each room, with YAML to copy.
 - **Several TVs at once:** pick the TV group in the TV picker, or set `tv_group` to start on it:
 
   ```yaml

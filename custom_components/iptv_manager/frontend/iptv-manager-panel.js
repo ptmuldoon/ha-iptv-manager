@@ -14,7 +14,7 @@
  * The order is for display (dropdowns, remote card, media browser, search). Tuning keeps
  * counting categories in the provider's order, so no app tunes differently.
  */
-const PANEL_VERSION = "0.7.1";
+const PANEL_VERSION = "0.7.2";
 const STEP = 10;
 const RELOAD_TRIES = 30;
 const PENDING = "Unsaved changes: Save to apply them and re-sort the list.";

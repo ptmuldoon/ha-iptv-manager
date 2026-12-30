@@ -10,8 +10,8 @@
  *     channels; the other TVs get the same channel (by name on another playlist).
  *   category: "USA | News"                # starting category (default: the TV's); "All channels" = every one
  *   hours: 3                              # 1 to 6
- *   show_search: true                     # program search box
- *   show_channel_search: true             # "Find a channel" box (name or number, every category)
+ *   show_search: true                     # program search box (in the category shown)
+ *   show_channel_search: true             # "Find a channel" box (name or number, in the category shown)
  *   show_pickers: true                    # TV and category pickers
  *   height: 520px                         # scroll the channel list inside the card
  *   show_logos: true                      # channel logos (false: channel numbers)
@@ -20,7 +20,7 @@
  *   title: Guide
  * Plain JS, no build step; keep it ASCII.
  */
-const GUIDE_VERSION = "0.7.1";
+const GUIDE_VERSION = "0.7.2";
 const GUIDE_PAGE = 50;
 const GUIDE_TICK_MS = 60000;       // move the "now" line
 const GUIDE_RELOAD_MS = 300000;    // reload the window while it shows "now"
@@ -119,7 +119,7 @@ const GUIDE_HTML = `
     <button class="gprev" title="Earlier">&lsaquo; Earlier</button>
     <button class="gnow" title="Back to now">Now</button>
     <button class="gnext" title="Later">Later &rsaquo;</button>
-    <input type="search" class="gfind" placeholder="Find a program (on now or in the next 26 hours)">
+    <input type="search" class="gfind" placeholder="Find a program (on now or in the next 26 hours)" aria-label="Find a program">
   </div>
   <div class="gresults" hidden></div>
   <div class="gdetail" hidden></div>
@@ -152,7 +152,7 @@ class GuideView {
     this.playlistId = this.cfg.playlist || null;
     this.group = this.cfg.category || null;
     this.tvGroup = null;     // a TV group's id: Play tunes all its TVs
-    this.query = "";         // "Find a channel": filters the rows, every category
+    this.query = "";         // "Find a channel": filters the category's rows
     this.wantGroup = typeof this.cfg.tv_group === "string" ? this.cfg.tv_group.trim() : "";
     this.start = null;       // null = now
     this.hours = Math.min(Math.max(Number(this.cfg.hours) || 3, 1), 6);
@@ -320,6 +320,9 @@ class GuideView {
     this.paintTools();
     this.paintGrid();
     this.paintDetail();
+    // Find a program follows the category (and TV / playlist): search again where it moved
+    const box = this.root.querySelector(".gfind");
+    if (!more && box && box.value.trim() && this._where() !== this.findWhere) this.find(box.value);
   }
 
   paintTools() {
@@ -340,8 +343,6 @@ class GuideView {
     $(".gpl").value = d.playlist_id || "";
     $(".ggroup").innerHTML = d.groups.map((g) => `<option>${esc(g)}</option>`).join("");
     $(".ggroup").value = d.group || "";
-    $(".ggroup").disabled = !!d.query;  // a channel search looks in every category
-    $(".ggw").title = d.query ? "Clear Find a channel to pick a category" : "";
     $(".gnow").disabled = this.start === null;
     $(".gprev").disabled = d.earlier === false;
     $(".gnext").disabled = d.later === false;
@@ -351,7 +352,7 @@ class GuideView {
     else if (!d.has_epg) notes.push("This playlist has no program guide (add a guide link under its Settings).");
     else if (!d.full_guide) notes.push("Showing the provider's short guide (now and next) for up to 30 channels. Turn on the full guide in the playlist's Settings for the whole timeline.");
     const shown = this.channels.length;
-    const what = d.query ? `${d.total} channel${d.total === 1 ? "" : "s"} matching "${d.query}"` : `${d.group}: ${d.total} channel${d.total === 1 ? "" : "s"}`;
+    const what = d.query ? `${d.group}: ${d.total} channel${d.total === 1 ? "" : "s"} matching "${d.query}"` : `${d.group}: ${d.total} channel${d.total === 1 ? "" : "s"}`;
     if (d.total) notes.push(`${what}${shown < d.total ? `, showing ${shown}` : ""}. ${dayClock(d.start, d.now)} to ${clock(d.end)}.`);
     this.note.textContent = notes.join(" ");
     $(".gmore").hidden = !(d.full_guide && shown < d.total);
@@ -391,7 +392,7 @@ class GuideView {
       const tip = `${num ? num + " " : ""}${ch.name}${ch.group ? " (" + ch.group + ")" : ""}`;
       return `<div class="grow${playing}"><div class="gch${logo ? " haslogo" : ""}" data-i="${i}" title="${esc(tip)}">${this._star(ch.name, i)}${mark}<span class="gname">${esc(ch.name)}</span></div><div class="glane">${progs}${none}${nowLine}</div></div>`;
     }).join("");
-    const empty = this.channels.length ? "" : `<div class="grow"><div class="gch"></div><div class="glane"><div class="gnone">${esc(this.data && this.data.query ? `No channel matches "${this.data.query}".` : "No channels here.")}</div></div></div>`;
+    const empty = this.channels.length ? "" : `<div class="grow"><div class="gch"></div><div class="glane"><div class="gnone">${esc(this.data && this.data.query ? `No channel in ${this.data.group} matches "${this.data.query}".${this.data.group !== "All channels" ? " Pick All channels to search them all." : ""}` : "No channels here.")}</div></div></div>`;
     this.grid.innerHTML = `<div class="ghead"><div class="gch">Channel</div><div class="glane">${ticks}${nowLine}</div></div>${rows}${empty}`;
   }
 
@@ -549,11 +550,16 @@ class GuideView {
     this.paintDetail();
   }
 
+  /** Where Find a program looks: category, TV and playlist. */
+  _where() { return [this.group, this.player, this.playlistId].join("|"); }
+
   async find(query) {
     const q = query.trim();
     if (!q) { this.found = []; this.results.hidden = true; this.results.innerHTML = ""; return; }
     const seq = ++this.findSeq;
+    this.findWhere = this._where();
     const msg = { type: "iptv_manager/guide/search", query: q, limit: 30 };
+    if (this.group) msg.group = this.group;  // the category shown (All channels = every one)
     if (this.player) msg.player = this.player;
     if (this.playlistId) msg.playlist_id = this.playlistId;
     let res;
@@ -566,7 +572,9 @@ class GuideView {
     this.found = res.programs || [];
     this.results.hidden = false;
     if (!res.full_guide) { this.results.textContent = "Program search needs the playlist's full guide (turn it on under the playlist's Settings)."; return; }
-    if (!this.found.length) { this.results.textContent = `No program matches "${q}" on now or in the next 26 hours (visible categories, 24/7 channels left out).`; return; }
+    const where = res.group && res.group !== "All channels" ? `in ${res.group}` : "in the visible categories";
+    const hint = res.group && res.group !== "All channels" ? " Pick All channels to search them all." : "";
+    if (!this.found.length) { this.results.textContent = `No program ${where} matches "${q}" on now or in the next 26 hours (24/7 channels left out).${hint}`; return; }
     const now = Date.now() / 1000;
     this.results.innerHTML = this.found.map((p, i) => {
       const on = p.start <= now && now < p.end;

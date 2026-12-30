@@ -380,6 +380,16 @@ def user_filter(limits, tv, user_id: str | None):
     return lambda channel: all(lim.channel_reason(channel) is None for lim in mine)
 
 
+def program_group_filter(group: str | None, favorite_names: list[str]):
+    """A test for the guide's program search in one category, or None for every channel."""
+    if not group or group == ALL_GROUPS:
+        return None
+    if group == FAVORITES_GROUP:
+        names = set(favorite_names)
+        return lambda channel: channel.name in names
+    return lambda channel: channel.group == group
+
+
 GUIDE_SEARCH_MAX = 200
 
 
@@ -486,13 +496,12 @@ async def ws_guide(
         current = tv.group if tv.active is pool else None
         # the TV's category, else Favorites, else the first category (All channels last resort)
         group = current if current in groups else next((g for g in groups if g != ALL_GROUPS), ALL_GROUPS)
+    channels = favorites if group == FAVORITES_GROUP else pool.channels_in_group(group)
+    if allowed is not None:
+        channels = [c for c in channels if allowed(c)]
     query = " ".join((msg.get("query") or "").split())
-    if query:  # find a channel: every channel this user may see, whatever the category
-        channels = guide_search(pool.channels_in_group(ALL_GROUPS), query, allowed)
-    else:
-        channels = favorites if group == FAVORITES_GROUP else pool.channels_in_group(group)
-        if allowed is not None:
-            channels = [c for c in channels if allowed(c)]
+    if query:  # find a channel in the category shown (All channels = every one)
+        channels = guide_search(channels, query)
     page = channels[msg["offset"] : msg["offset"] + msg["limit"]]
     rows = guide_rows(pool, page, start, end)
     if rows is None:
@@ -527,6 +536,7 @@ async def ws_guide(
         vol.Optional("player"): str,
         vol.Optional("playlist_id"): str,
         vol.Required("query"): str,
+        vol.Optional("group"): str,
         vol.Optional("limit", default=30): vol.All(int, vol.Range(min=1, max=100)),
     }
 )
@@ -536,20 +546,30 @@ def ws_guide_search(
 ) -> None:
     """Programs whose title has every word of the query, on now or within 26 h, on visible
     channels (24/7 channels left out), on now first: the same search voice uses. Any user;
-    channels their limits block are left out."""
+    channels their limits block are left out. With `group`: only that category's channels
+    (★ Favorites = the TV's favorites; All channels or none = every visible one)."""
     found = _tv_and_pool(hass, connection, msg)
     if found is None:
         return
     entry, _tvs, tv, pool = found
     query = msg["query"].strip()
     if pool is None or pool.data is None or not query:
-        connection.send_result(msg["id"], {"programs": [], "full_guide": bool(pool and pool.guide)})
+        connection.send_result(
+            msg["id"], {"programs": [], "group": msg.get("group"), "full_guide": bool(pool and pool.guide)}
+        )
         return
     visible = set(pool.visible_groups)
     allowed = user_filter(entry.runtime_data.limits, tv, connection.user.id) if tv else None
-    hits = [(ch, p) for ch, p in pool.find_programs(query) if allowed is None or allowed(ch)]
+    in_group = program_group_filter(msg.get("group"), tv.favorite_names(pool) if tv else [])
+    hits = [
+        (ch, p)
+        for ch, p in pool.find_programs(query)
+        if (allowed is None or allowed(ch)) and (in_group is None or in_group(ch))
+    ]
     programs = [
         {**_channel_row(ch, visible), "title": p["title"], "start": p["start"], "end": p["end"]}
         for ch, p in hits[: msg["limit"]]
     ]
-    connection.send_result(msg["id"], {"programs": programs, "full_guide": pool.guide is not None})
+    connection.send_result(
+        msg["id"], {"programs": programs, "group": msg.get("group"), "full_guide": pool.guide is not None}
+    )
