@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.8.0 (2027-01-01)
 
 - **Now playing survives a restart**: the channel playing (name, number and playlist, never its link) is saved per TV and shown again after a Home Assistant restart, once the TV is on with the IPTV app in front. Before, the card stayed empty until the next channel change, unless the app still reported its last one.
 - **Follow a team**: every live game of a team in the guide becomes a reminder for you or a tune at start on a TV (or TV group), as the games show up in the guide (checked every 30 minutes; replays skipped). Set it by voice ("remind me whenever the Hawks play", "put the Hawks on whenever they play", "stop following the Hawks", "which teams am I following") or in the Scheduled tab's new *Teams followed* section. New WebSocket commands `iptv_manager/follow/add` and `follow/remove` (admin); `schedule/list` also returns `follows`. See [Voice](docs/voice.md) and [Scheduled tab](docs/playlists.md#scheduled-tab-iptv-manager-page).

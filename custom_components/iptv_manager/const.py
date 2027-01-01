@@ -122,4 +122,4 @@ GUIDE_CARD_URL = "/iptv_manager/iptv-guide-card.js"  # custom:iptv-guide-card (+
 PANEL_URL = "/iptv_manager/iptv-manager-panel.js"  # sidebar page: category order and shown
 PANEL_PATH = "iptv-manager"  # its address: /iptv-manager
 CONF_SHOW_PANEL = "show_panel"  # hub option: the page in the sidebar (default on; off = address only)
-CARD_VERSION = "0.7.2"  # keep in step with manifest.json and the CARD_VERSION / GUIDE_VERSION / PANEL_VERSION in frontend/
+CARD_VERSION = "0.8.0"  # keep in step with manifest.json and the CARD_VERSION / GUIDE_VERSION / PANEL_VERSION in frontend/

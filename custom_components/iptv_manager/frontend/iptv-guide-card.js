@@ -34,7 +34,7 @@
  *   title: Guide
  * Plain JS, no build step; keep it ASCII.
  */
-const GUIDE_VERSION = "0.7.2";
+const GUIDE_VERSION = "0.8.0";
 const GUIDE_PAGE = 50;
 const GUIDE_TICK_MS = 60000;       // move the "now" line
 const GUIDE_RELOAD_MS = 300000;    // reload the programs while "now" is in view
