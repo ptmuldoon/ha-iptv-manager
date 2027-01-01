@@ -14,7 +14,7 @@ tree = ast.parse(src)
 cls = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "TV")
 wanted = {"async_play", "_follow_group", "screen", "_tune_key", "_is_repeat", "_async_play_locked", "async_step", "_async_step_locked",
           "_async_check_tune", "async_app_changed", "_with_app_number",
-          "_remember_last", "last_channel", "async_play_last"}
+          "_remember_last", "_saved_channel", "_find_saved", "last_channel", "async_play_last"}
 methods = [f for f in cls.body if getattr(f, "name", None) in wanted]
 assert {f.name for f in methods} == wanted, {f.name for f in methods}
 lines = src.splitlines()

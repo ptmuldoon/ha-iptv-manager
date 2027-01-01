@@ -302,7 +302,8 @@ async def fetch_xtream_epg(
 ) -> list[dict[str, Any]]:
     """The current and next programmes of one live channel (get_short_epg).
 
-    Returns [{"title", "start", "end"}] with unix times, sorted by start.
+    Returns [{"title", "start", "end", "desc"}] with unix times, sorted by start (desc may
+    be empty; at most 1000 characters).
     """
     data = await _xtream_get(
         session, server, username, password, "get_short_epg",
@@ -321,5 +322,6 @@ async def fetch_xtream_epg(
             continue
         title = _decode_epg_text(item.get("title"))
         if title and start and end > start:
-            programmes.append({"title": title, "start": start, "end": end})
+            desc = " ".join(_decode_epg_text(item.get("description")).split())[:1000]
+            programmes.append({"title": title, "start": start, "end": end, "desc": desc})
     return sorted(programmes, key=lambda p: p["start"])

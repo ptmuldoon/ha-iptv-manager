@@ -158,7 +158,10 @@ check(cf(["US: ESPN", "US: CNN", "US: ESPN", "", "  ", None, 5, "US: CNN "]) == 
 check(len(cf([f"c{i}" for i in range(900)])) == models.FAVORITES_MAX == 500, "favorites capped")
 tvsrc = (PKG / "tv.py").read_text(encoding="utf-8")
 check("def set_favorites(" in tvsrc and "clean_favorites(names)" in tvsrc, "TV.set_favorites cleans the list")
-check(ws.count("@websocket_api.require_admin") == 6, "page commands admin only (the guide's two are for every user)")
+check(ws.count("@websocket_api.require_admin") == 9 and "def ws_follow_add" in ws and "def ws_follow_remove" in ws, "page commands admin only, follow/add + follow/remove included (the guide's are for every user)")
+_head = ws[: ws.index("async def ws_schedule_list(")].rsplit("@websocket_api.websocket_command", 1)[1]
+check('"iptv_manager/schedule/list"' in _head and "require_admin" in _head and "async_register_command(hass, ws_schedule_list)" in ws, "Scheduled tab command: registered, admins only")
+check(b'data-tab="sched"' in panel and b"ScheduledView" in panel and b'"iptv_manager/schedule/remove"' in panel, "Scheduled tab cancels with schedule/remove")
 for _name in ("ws_guide(", "ws_guide_search("):
     _head = ws[: ws.index("def " + _name if _name != "ws_guide(" else "async def ws_guide(")].rsplit("@websocket_api.websocket_command", 1)[1]
     check("require_admin" not in _head, f"{_name} open to every user")
@@ -205,7 +208,7 @@ _uf = _ns["user_filter"]
 _ok = _uf(_lims, _tv, "kid")
 check(_ok is not None and not _ok(_types.SimpleNamespace(group="Adult")) and _ok(_types.SimpleNamespace(group="News")), "kid: own limits on this TV only")
 check(_uf(_lims, _tv, "parent") is None and _uf(_lims, _tv, None) is None and _uf([], _tv, "kid") is None, "no limit = no filter")
-check(ws.count("user_filter(entry.runtime_data.limits") == 2 and "connection.user.id" in ws, "guide + search filter by the signed-in user")
+check(ws.count("user_filter(entry.runtime_data.limits") == 4 and "connection.user.id" in ws, "guide, search, details and tune at start filter by the signed-in user")
 
 
 # TV groups for the guide's TV picker: 2+ TVs that are set up, in the group's order
@@ -243,4 +246,26 @@ check(_pg("Sports", [])(_b) and not _pg("Sports", [])(_a), "program search: one 
 check(_pg("\u2605 Favorites", ["A"])(_a) and not _pg("\u2605 Favorites", ["A"])(_b), "program search: favorites")
 check('vol.Optional("group"): str,' in ws.split('"iptv_manager/guide/search"')[1][:300] and "in_group(ch)" in ws, "guide/search takes the category")
 check("def find_programs(self, text: str, ahead" in open(PKG / "coordinator.py").read(), "voice search (find_programs) unchanged")
+check("until - 3600" in ws and '"first": first' in ws and '"last": last' in ws, "guide sends the window bounds (Jump to list)")
+check('"limit_end": limit_end' in ws and 'vol.Optional("end")' in ws, "guide takes an end and sends where the timeline ends")
+
+# guide_window: the arithmetic, run for real
+_wg = {"GUIDE_BACK": 3 * 3600, "GUIDE_AHEAD": 30 * 3600, "GUIDE_SPAN_MAX": 33 * 3600}
+_wsrc = [n for n in ast.parse(ws).body if isinstance(n, ast.FunctionDef) and n.name == "guide_window"]
+check(len(_wsrc) == 1, "guide_window is a plain function")
+exec("from __future__ import annotations\n" + ast.get_source_segment(ws, _wsrc[0]), _wg)
+gw = _wg["guide_window"]
+N = 1_800_000_000 + 600  # 10 minutes past a half hour
+H = N - N % 1800
+check(gw(N, None, None, 3, None) == (H, H + 3 * 3600, N - 3 * 3600, N + 27 * 3600, N + 30 * 3600), "no start: this half hour, 3 h")
+check(gw(N, N + 40 * 3600, None, 3, None)[0] == (N + 27 * 3600) - (N + 27 * 3600) % 1800, "window start capped at the last one")
+s1, e1, *_ = gw(N, H - 2 * 3600, H + 9 * 3600, 3, None)
+check((s1, e1) == (H - 2 * 3600, H + 9 * 3600), "end: any stretch (2 h back to 9 h ahead)")
+s2, e2, f2, l2, le2 = gw(N, H - 9 * 3600, H + 40 * 3600, 3, N + 20 * 3600)
+check(l2 == N + 19 * 3600 and le2 == N + 22 * 3600 and e2 == le2, "end capped where the guide's data runs out (+ the last window)")
+check(s2 == (N - 3 * 3600) - (N - 3 * 3600) % 1800 and s2 % 1800 == 0, "start no earlier than 3 h back, on the half hour")
+s3, e3, *_ = gw(N, H + 50 * 3600, H + 60 * 3600, 3, None)
+check(e3 - s3 >= 1800 and e3 == N + 30 * 3600, "past the end: still a half hour at the end")
+s4, e4, *_ = gw(N, H + 3600, H, 3, None)
+check(e4 == s4 + 1800, "end before start: a half hour")
 print(f"test_category_page: {ok} checks passed")

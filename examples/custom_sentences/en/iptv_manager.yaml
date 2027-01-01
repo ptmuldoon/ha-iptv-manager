@@ -19,6 +19,19 @@
 # "What's on ESPN" / "what's on the TV" answer from the program guide (IPTVWhatsOn).
 # "What channel is the Hawks game on" / "when is Monday Night Football on" search the
 # program guide and answer where and when, without changing the channel (IPTVFindProgram).
+# Teams work too: "when do the Hawks play", "are the Hawks playing tonight", "what channel
+# are the Hawks on", "is there a Hawks game today".
+# "Put the Hawks game on when it starts" sets a tune at start (as in the guide); after a
+# "when is ... on" answer, "put it on when it starts" means that program (IPTVTuneAtStart).
+# "What's set to come on" lists the tunes at start (and your own reminders: "what are my
+# TV reminders") (IPTVListScheduled). "Cancel the tune at start for the Hawks game",
+# "don't put the Hawks game on when it starts", "cancel the tune at start" (the program just
+# asked about, or the only one set), "cancel all tunes at start in the loft" and "cancel
+# my reminder for ..." cancel them (IPTVCancelScheduled).
+# "Remind me when the Hawks game starts", "remind me 10 minutes before the Tonight Show
+# starts", "remind me to watch it" (after asking about a program) send you a reminder like
+# the guide's Remind me (IPTVRemindMe). It needs to know who's asking, so it works from the
+# Home Assistant app, not from a voice speaker.
 language: "en"
 intents:
   IPTVPlayChannel:
@@ -100,6 +113,141 @@ intents:
           - "what time is {iptv_channel:program} on"
           - "where can i watch {iptv_channel:program}"
           - "is {iptv_channel:program} on (tonight|today|now)"
+      - sentences:
+          - "when (do|does) [the] {iptv_channel:program} play [next] [(today|tonight|tomorrow)] (in|on) [the] {area} [tv]"
+          - "when (do|does) [the] {iptv_channel:program} play [next] [(today|tonight|tomorrow)]"
+          - "when (are|is) [the] {iptv_channel:program} playing [next] [(today|tonight|tomorrow)] (in|on) [the] {area} [tv]"
+          - "when (are|is) [the] {iptv_channel:program} playing [next] [(today|tonight|tomorrow)]"
+          - "what time (do|does) [the] {iptv_channel:program} play [(today|tonight|tomorrow)]"
+          - "what time (are|is) [the] {iptv_channel:program} playing [(today|tonight|tomorrow)]"
+          - "(are|is) [the] {iptv_channel:program} playing (today|tonight|tomorrow|now)"
+          - "(do|does) [the] {iptv_channel:program} play (today|tonight|tomorrow)"
+          - "(what|which) channel (are|is) [the] {iptv_channel:program} (on|playing on)"
+          - "where (are|is) [the] {iptv_channel:program} playing"
+          - "is there [a|an] {iptv_channel:program} (game|match|race|fight) (today|tonight|tomorrow|on)"
+  IPTVTuneAtStart:
+    data:
+      - sentences:
+          - "(put|turn) [on] {iptv_channel:program} [on] (when|once|as soon as) it (starts|begins|comes on) (in|on) [the] {area} [tv]"
+          - "(put|turn) [on] {iptv_channel:program} [on] (when|once|as soon as) it (starts|begins|comes on)"
+          - "(switch|change|tune) to {iptv_channel:program} (when|once|as soon as) it (starts|begins|comes on)"
+      - sentences:
+          - "(put|turn) [on] {iptv_channel:program} [on] (when|once|as soon as) it (starts|begins|comes on) (in|on) (all|every|both) [of] [the] [{area}] (tv|tvs|televisions)"
+          - "(put|turn) [on] {iptv_channel:program} [on] (when|once|as soon as) it (starts|begins|comes on) (in|on) [the] {area} (tvs|televisions)"
+        slots:
+          tvs: "all"
+      - sentences:
+          - "(put|turn) [on] {iptv_channel:program} [on] (when|once|as soon as) it (starts|begins|comes on) (in|on) [the] {iptv_tv_group:tv_group}"
+  IPTVListScheduled:
+    data:
+      - sentences:
+          - "(what's|what is|whats) (set|scheduled) to (come on|tune|switch|play) [when it starts] (in|on) [the] {area} [tv]"
+          - "(what's|what is|whats) (set|scheduled) to (come on|tune|switch|play) [when it starts]"
+          - "(what|which) (shows|programs|games) are (set|scheduled) to come on [when they start]"
+          - "is anything (set|scheduled) to (come on|tune|switch|play) [when it starts] [(in|on) [the] {area} [tv]]"
+          - "(what are|list|tell me) [the] (tunes at start|scheduled tunes|tune at starts) [(in|on) [the] {area} [tv]]"
+      - sentences:
+          - "(what are|list|tell me) my (tv|show|program|iptv) reminders"
+          - "what (tv|show|program) reminders do i have"
+        slots:
+          kind: "remind"
+  IPTVCancelScheduled:
+    data:
+      - sentences:
+          - "(cancel|remove|delete|clear) [the] (tune at start|scheduled tune) (for|of) {iptv_channel:program} (in|on) [the] {area} [tv]"
+          - "(cancel|remove|delete|clear) [the] (tune at start|scheduled tune) (for|of) {iptv_channel:program}"
+          - "(cancel|remove|delete|clear) [the] {iptv_channel:program} (tune at start|scheduled tune)"
+          - "(don't|do not|dont) (put|turn) [on] {iptv_channel:program} [on] (when|once|as soon as) it (starts|begins|comes on)"
+          - "(don't|do not|dont) (switch|change|tune) to {iptv_channel:program} (when|once|as soon as) it (starts|begins|comes on)"
+          - "(cancel|remove|delete|clear) [the] (tune at start|scheduled tune) (in|on) [the] {area} [tv]"
+          - "(cancel|remove|delete|clear) [the|that] (tune at start|scheduled tune)"
+        slots:
+          kind: "tune"
+      - sentences:
+          - "(cancel|remove|delete|clear) (all|every) [of] [the] (tunes at start|tune at starts|scheduled tunes|tune at start) (in|on) [the] {area} [tv]"
+          - "(cancel|remove|delete|clear) (all|every) [of] [the] (tunes at start|tune at starts|scheduled tunes|tune at start)"
+        slots:
+          kind: "tune"
+          all: "all"
+      - sentences:
+          - "(cancel|remove|delete) [the|my] reminder (for|of|about) {iptv_channel:program}"
+          - "(cancel|remove|delete) [the|my|that] reminder"
+        slots:
+          kind: "remind"
+      - sentences:
+          - "(cancel|remove|delete) (all|every) [of] my (tv|show|program|iptv) reminders"
+        slots:
+          kind: "remind"
+          all: "all"
+  IPTVRemindMe:
+    data:
+      - sentences:
+          - "remind me (when|once|as soon as) {iptv_channel:program} (starts|begins|comes on|is on)"
+          - "remind me [about] {iptv_channel:program} (before|when) it (starts|begins|comes on)"
+          - "remind me {iptv_minutes:minutes} (minute|minutes) before {iptv_channel:program} (starts|begins|comes on)"
+          - "remind me about {iptv_channel:program} {iptv_minutes:minutes} (minute|minutes) before [it (starts|begins|comes on)]"
+          - "remind me to watch {iptv_channel:program}"
+          - "(set|add) a (tv|show|program|game) reminder for {iptv_channel:program}"
+      - sentences:
+          - "remind me (before|when) (it|that) (starts|begins|comes on)"
+          - "remind me {iptv_minutes:minutes} (minute|minutes) before (it|that) (starts|begins|comes on)"
+          - "remind me to watch (it|that)"
+        slots:
+          program: "it"
+  # Following a team: every live game becomes a reminder (kind remind) or is put on when it
+  # starts (kind tune). "whenever"/"every" keeps these apart from one-off reminders and tunes.
+  IPTVFollowTeam:
+    data:
+      - sentences:
+          - "(remind|notify|alert|tell) me (when|whenever|every time|each time|if) [the] {iptv_channel:team} (play|plays|are playing|is playing|have a game|has a game|are on|is on) [live]"
+          - "remind me {iptv_minutes:minutes} (minute|minutes) before (every|each) [the] {iptv_channel:team} (game|match) [starts]"
+          - "remind me (about|of|before) (every|each|all) [the] {iptv_channel:team} (game|games|match|matches)"
+          - "let me know (when|whenever|every time|each time|if) [the] {iptv_channel:team} (play|plays|are playing|is playing|have a game|has a game|are on|is on) [live]"
+          - "(follow|track) [the] {iptv_channel:team} [games] for me"
+          - "(start following|follow) [the] {iptv_channel:team}"
+        slots:
+          kind: "remind"
+      - sentences:
+          - "(put|turn) [on] [the] {iptv_channel:team} [game|games] on (whenever|every time|each time) (they|it|he|she) (play|plays|are on|is on|come on|comes on|are playing|is playing) [live] (in|on) [the] {area} [tv]"
+          - "(put|turn) [on] [the] {iptv_channel:team} [game|games] on (whenever|every time|each time) (they|it|he|she) (play|plays|are on|is on|come on|comes on|are playing|is playing) [live]"
+          - "(put|turn) (every|each|all) [the] {iptv_channel:team} (game|games) on [automatically] (in|on) [the] {area} [tv]"
+          - "(put|turn) (every|each|all) [the] {iptv_channel:team} (game|games) on [automatically]"
+          - "(switch|change|tune) to [the] {iptv_channel:team} [game|games] (whenever|every time|each time) (they|it) (play|plays|are on|is on|come on|comes on) [(in|on) [the] {area} [tv]]"
+          - "(whenever|every time) [the] {iptv_channel:team} (play|plays) (put|turn) (it|them|the game) on [(in|on) [the] {area} [tv]]"
+        slots:
+          kind: "tune"
+      - sentences:
+          - "(put|turn) [on] [the] {iptv_channel:team} [game|games] on (whenever|every time|each time) (they|it|he|she) (play|plays|are on|is on|come on|comes on) [live] (in|on) (all|every|both) [of] [the] [{area}] (tv|tvs|televisions)"
+          - "(put|turn) (every|each|all) [the] {iptv_channel:team} (game|games) on [automatically] (in|on) (all|every|both) [of] [the] [{area}] (tv|tvs|televisions)"
+        slots:
+          kind: "tune"
+          tvs: "all"
+      - sentences:
+          - "(put|turn) [on] [the] {iptv_channel:team} [game|games] on (whenever|every time|each time) (they|it|he|she) (play|plays|are on|is on|come on|comes on) [live] (in|on) [the] {iptv_tv_group:tv_group}"
+        slots:
+          kind: "tune"
+  IPTVUnfollowTeam:
+    data:
+      - sentences:
+          - "(stop|quit) following [the] {iptv_channel:team}"
+          - "unfollow [the] {iptv_channel:team}"
+          - "(don't|do not|dont) follow [the] {iptv_channel:team} (anymore|any more)"
+      - sentences:
+          - "(stop|quit) reminding me (about|of|when) [the] {iptv_channel:team} [(game|games|play|plays|are playing)]"
+          - "(don't|do not|dont) remind me (about|of|when) [the] {iptv_channel:team} [(game|games|play|plays|are playing)] (anymore|any more)"
+        slots:
+          kind: "remind"
+      - sentences:
+          - "(stop|quit) (putting|turning) [on] [the] {iptv_channel:team} [game|games] on [automatically]"
+          - "(don't|do not|dont) (put|turn) [on] [the] {iptv_channel:team} [game|games] on (anymore|any more)"
+        slots:
+          kind: "tune"
+  IPTVListFollows:
+    data:
+      - sentences:
+          - "(which|what) teams (am i|are we|are you|do i|do we|do you) (following|follow)"
+          - "(who|what) (am i|are we|are you) following"
+          - "(list|tell me) [the|my] (followed teams|teams i follow|teams we follow|teams you follow)"
 lists:
   iptv_channel:
     wildcard: true
@@ -111,3 +259,7 @@ lists:
     range:
       from: 1
       to: 99999
+  iptv_minutes:
+    range:
+      from: 0
+      to: 120

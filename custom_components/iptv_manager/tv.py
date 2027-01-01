@@ -132,6 +132,8 @@ class TV:
         self._data = data
         self._states = states
         self._now_playing: Channel | None = None
+        # What played before a restart, until it can be shown again (see _restore_playing).
+        self._to_restore: dict[str, Any] | None = states.get(self.player).get("playing")
         # Current and next programmes of the channel playing ([{"title", "start", "end"}]).
         self.programmes: list[dict[str, Any]] = []
         self._programme_timer: CALLBACK_TYPE | None = None
@@ -177,6 +179,9 @@ class TV:
 
     @now_playing.setter
     def now_playing(self, channel: Channel | None) -> None:
+        self._to_restore = None  # known now (or cleared): what was saved is out of date
+        if channel is None and self._states.get(self.player).pop("playing", None) is not None:
+            self._states.save()
         if channel is self._now_playing:
             return
         self._account_watch_time()  # the old channel's time ends here
@@ -185,8 +190,30 @@ class TV:
         self._watch_since = dt_util.utcnow().timestamp() if self.watching else None
         self.programmes = []
         self._cancel_programme_timer()
+        if channel is not None and self.active is not None:
+            self._states.get(self.player)["playing"] = self._saved_channel(channel, self.active)
+            self._states.save()
         if channel is not None and self.active is not None and self.active.has_epg:
             self.hass.async_create_task(self._async_load_programmes(channel))
+
+    @callback
+    def _restore_playing(self) -> bool:
+        """After a restart: show the channel that was playing again, once the TV is on with
+        the IPTV app in front and its playlist is loaded. True if it was restored. No channel
+        change is reported; if the app plays something else, following it corrects this."""
+        saved, active = self._to_restore, self.active
+        if saved is None or active is None or active.data is None:
+            return False
+        if saved.get("playlist") != active.playlist_id or not self._in_front:
+            return False
+        # Not by number alone: providers renumber, and a wrong channel is worse than none.
+        channel = self._find_saved(saved, active)
+        if channel is None:
+            self._to_restore = None
+            return False
+        self.now_playing = channel
+        _LOGGER.debug("%s: still on %s %s after the restart", self.name, channel.number, channel.name)
+        return True
 
     @callback
     def async_reload_programmes(self) -> None:
@@ -228,13 +255,17 @@ class TV:
             async_track_time_interval(self.hass, self._on_tick, timedelta(minutes=1))
         )
         self._watch_unsubs.append(self.app_watch.async_start())
+        self._restore_playing()
         self._account_watch_time()
 
     @property
     def watching(self) -> bool:
         """The TV is on, IPTV Manager knows the channel, and the IPTV app is in front."""
-        if self._now_playing is None:
-            return False
+        return self._now_playing is not None and self._in_front
+
+    @property
+    def _in_front(self) -> bool:
+        """The TV is on, with the IPTV app in front (as far as the player reports its app)."""
         state = self.hass.states.get(self.player)
         if state is None or state.state in ("off", "standby", "unavailable", "unknown"):
             return False
@@ -283,29 +314,40 @@ class TV:
     @callback
     def _on_player_change(self, _event: Any) -> None:
         was = self._watch_since is not None
+        restored = self._restore_playing()
         self._account_watch_time()
-        if was != (self._watch_since is not None):
+        if restored or was != (self._watch_since is not None):
             self.async_update_listeners()
 
     @callback
     def _on_tick(self, _now: Any) -> None:
+        self._restore_playing()
         self._account_watch_time()
         self.async_update_listeners()
 
     # ----------------------------------------------------------- last channel
+    @staticmethod
+    def _saved_channel(channel: Channel, pool: PlaylistCoordinator) -> dict[str, Any]:
+        """A channel as kept in the store: its name, number and playlist, never its link."""
+        return {"playlist": pool.playlist_id, "name": channel.name, "number": channel.number}
+
+    @staticmethod
+    def _find_saved(saved: dict[str, Any], pool: PlaylistCoordinator) -> Channel | None:
+        """The saved channel in its playlist, by name."""
+        name, number = saved.get("name") or "", saved.get("number")
+        # The saved number first: a playlist can have the same name twice (two
+        # "24/7: Game of Thrones", in different groups).
+        channel = next((ch for ch in pool.data.channels if ch.number == number and ch.name == name), None)
+        return channel if channel is not None else pool.channel_by_name(name)
+
     @callback
     def _remember_last(
         self, previous: Channel | None, pool: PlaylistCoordinator | None, channel: Channel
     ) -> None:
-        """Keep the channel being left, for "go back to the last channel". Only its name,
-        number and playlist are stored (never its link)."""
+        """Keep the channel being left, for "go back to the last channel"."""
         if previous is None or pool is None or self._tune_key(previous) == self._tune_key(channel):
             return
-        self._states.get(self.player)["last"] = {
-            "playlist": pool.playlist_id,
-            "name": previous.name,
-            "number": previous.number,
-        }
+        self._states.get(self.player)["last"] = self._saved_channel(previous, pool)
         self._states.save()
 
     @property
@@ -317,12 +359,8 @@ class TV:
         pool = next((p for p in self.playlists if p.playlist_id == last.get("playlist")), None)
         if pool is None or pool.data is None:
             return None
-        name, number = last.get("name") or "", last.get("number")
-        # The saved number first: a playlist can have the same name twice (two
-        # "24/7: Game of Thrones", in different groups).
-        channel = next((ch for ch in pool.data.channels if ch.number == number and ch.name == name), None)
-        if channel is None:
-            channel = pool.channel_by_name(name)
+        number = last.get("number")
+        channel = self._find_saved(last, pool)
         if channel is None and number:
             channel = next((ch for ch in pool.data.channels if ch.number == number), None)
         return (channel, pool) if channel is not None else None

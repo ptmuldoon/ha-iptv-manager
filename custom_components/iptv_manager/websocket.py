@@ -17,6 +17,19 @@ from .const import ALL_GROUPS, CONF_ABSORBED, CONF_HIDE_ADULT, DOMAIN, FAVORITES
 from .discovery import async_installed_packages
 from .logos import logo_link
 from .player import player_platform
+from .scheduled import (
+    KIND_REMIND,
+    KIND_TUNE,
+    REMIND_BEFORE,
+    REMIND_BEFORE_MAX,
+    SCHEDULE_MAX,
+    check_follow,
+    check_new,
+    follow_rows,
+    get_scheduler,
+    schedule_rows,
+)
+from .follows import FOLLOW_MAX
 from .models import category_rows, checklist_update, search_channels
 
 
@@ -31,6 +44,12 @@ def async_setup_websocket(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_tvs)
     websocket_api.async_register_command(hass, ws_guide)
     websocket_api.async_register_command(hass, ws_guide_search)
+    websocket_api.async_register_command(hass, ws_guide_details)
+    websocket_api.async_register_command(hass, ws_schedule_add)
+    websocket_api.async_register_command(hass, ws_schedule_remove)
+    websocket_api.async_register_command(hass, ws_schedule_list)
+    websocket_api.async_register_command(hass, ws_follow_add)
+    websocket_api.async_register_command(hass, ws_follow_remove)
 
 
 @websocket_api.websocket_command(
@@ -337,6 +356,7 @@ GUIDE_FETCH_MAX = 30     # without a downloaded guide: channels asked from the p
 GUIDE_FETCH_PARALLEL = 6
 GUIDE_BACK = 3 * 3600    # how far back the guide goes
 GUIDE_AHEAD = 30 * 3600  # and ahead
+GUIDE_SPAN_MAX = GUIDE_BACK + GUIDE_AHEAD  # the longest stretch one request may ask for (`end`)
 
 
 def _tv_list(tvs) -> list[dict[str, Any]]:
@@ -419,11 +439,33 @@ def guide_rows(pool, channels, start: float, end: float) -> list[dict[str, Any]]
     for ch in channels:
         key = guide.channel_key(ch.tvg_id, ch.name)
         items = guide.programmes.get(key, []) if key is not None else []
-        progs = [
-            {"title": title, "start": s, "end": e} for s, e, title in items if e > start and s < end
-        ]
+        progs = [guide.programme(key, s, e, title) for s, e, title in items if e > start and s < end]
         rows.append({**_channel_row(ch, visible), "programmes": progs, "guide": key is not None})
     return rows
+
+
+def guide_window(
+    now: float, start: float | None, end: float | None, hours: int, until: float | None
+) -> tuple[float, float, float, float, float]:
+    """(start, end, first, last, limit_end) of a guide request. first / last = the earliest and
+    latest window starts (3 h back; ahead until the guide runs out, the window's first hour
+    still with data); limit_end = where the timeline ends. Without `end`, a window of `hours`;
+    with it (the card's scrolling timeline), any stretch inside the timeline."""
+    first, last = now - GUIDE_BACK, now + GUIDE_AHEAD - hours * 3600
+    if until is not None:
+        last = max(min(last, until - 3600), now - now % 1800)
+    limit_end = last + hours * 3600
+    if start is None:
+        start = now - now % 1800  # this half hour
+    if end is not None:
+        start = min(max(start, first), limit_end - 1800)
+        start -= start % 1800  # whole half hours
+        end = min(max(end, start + 1800), limit_end, start + GUIDE_SPAN_MAX)
+    else:
+        start = min(max(start, first), last)
+        start -= start % 1800
+        end = start + hours * 3600
+    return start, end, first, last, limit_end
 
 
 @websocket_api.websocket_command(
@@ -434,6 +476,8 @@ def guide_rows(pool, channels, start: float, end: float) -> list[dict[str, Any]]
         vol.Optional("group"): str,
         vol.Optional("query"): vol.All(str, vol.Length(max=100)),
         vol.Optional("start"): vol.Coerce(float),
+        # the card's scrolling timeline: any stretch from start to end (hours = the width shown)
+        vol.Optional("end"): vol.Coerce(float),
         vol.Optional("hours", default=3): vol.All(int, vol.Range(min=1, max=6)),
         vol.Optional("offset", default=0): vol.All(int, vol.Range(min=0)),
         vol.Optional("limit", default=50): vol.All(int, vol.Range(min=1, max=GUIDE_PAGE_MAX)),
@@ -451,13 +495,8 @@ async def ws_guide(
         return
     entry, tvs, tv, pool = found
     now = time.time()
-    start = msg.get("start")
-    if start is None:
-        start = now - now % 1800  # this half hour
-    first, last = now - GUIDE_BACK, now + GUIDE_AHEAD - msg["hours"] * 3600
-    start = min(max(start, first), last)
-    start -= start % 1800  # whole half hours
-    end = start + msg["hours"] * 3600
+    until = pool.guide.until() if pool is not None and pool.guide is not None else None
+    start, end, first, last, limit_end = guide_window(now, msg.get("start"), msg.get("end"), msg["hours"], until)
     result: dict[str, Any] = {
         "tvs": _tv_list(tvs),
         "tv_groups": _group_list(entry.runtime_data.groups, tvs),
@@ -469,6 +508,9 @@ async def ws_guide(
         "now": now,
         "start": start,
         "end": end,
+        "first": first,  # the earliest and latest window starts (the guide's Jump to list)
+        "last": last,
+        "limit_end": limit_end,  # where the timeline ends
         "earlier": start - 1800 >= first,
         "later": start + 1800 <= last,
         "has_epg": bool(pool and pool.has_epg),
@@ -479,6 +521,7 @@ async def ws_guide(
         "channels": [],
         "favorites": [],
         "query": "",
+        "scheduled": _scheduled_for(hass, tv, connection.user.id),
     }
     if tv is None or pool is None or pool.data is None:
         connection.send_result(msg["id"], result)
@@ -567,9 +610,262 @@ def ws_guide_search(
         if (allowed is None or allowed(ch)) and (in_group is None or in_group(ch))
     ]
     programs = [
-        {**_channel_row(ch, visible), "title": p["title"], "start": p["start"], "end": p["end"]}
+        {**_channel_row(ch, visible), "title": p["title"], "start": p["start"], "end": p["end"], **({"air": p["air"]} if p.get("air") else {})}
         for ch, p in hits[: msg["limit"]]
     ]
     connection.send_result(
         msg["id"], {"programs": programs, "group": msg.get("group"), "full_guide": pool.guide is not None}
     )
+
+
+# ------------------------------------------------------------------ tune at start
+def _scheduled_for(hass: HomeAssistant, tv, user_id: str | None = None) -> list[dict]:
+    """Waiting tunes at start that touch this TV (alone or in a group) and this user's
+    reminders for it, soonest first."""
+    scheduler = get_scheduler(hass)
+    if scheduler is None or tv is None:
+        return []
+    return scheduler.for_players({tv.player}, user_id)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "iptv_manager/schedule/add",
+        vol.Required("player"): str,
+        vol.Optional("tv_group"): str,
+        vol.Required("playlist_id"): str,
+        vol.Required("channel"): vol.All(str, vol.Length(min=1, max=300)),
+        vol.Required("title"): vol.All(str, vol.Length(max=300)),
+        vol.Required("start"): vol.Coerce(float),
+        vol.Required("end"): vol.Coerce(float),
+        vol.Optional("kind", default=KIND_TUNE): vol.In([KIND_TUNE, KIND_REMIND]),
+        vol.Optional("before", default=REMIND_BEFORE): vol.All(vol.Coerce(int), vol.Range(min=0, max=REMIND_BEFORE_MAX)),
+    }
+)
+@callback
+def ws_schedule_add(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Tune at start (kind "tune"): play the channel on the TV (or its TV group) when the
+    program begins. Remind me (kind "remind"): notify this user `before` minutes ahead, with
+    a Play button for that TV. Any user; a channel their limits hide can't be set (and
+    limits apply again when it plays)."""
+    found = _tv_and_pool(hass, connection, msg)
+    if found is None:
+        return
+    entry, _tvs, tv, pool = found
+    scheduler = get_scheduler(hass)
+    if tv is None or pool is None or pool.data is None or scheduler is None:
+        connection.send_error(msg["id"], "not_ready", "The TV or its playlist isn't ready")
+        return
+    channel = pool.channel_by_name(msg["channel"])
+    allowed = user_filter(entry.runtime_data.limits, tv, connection.user.id)
+    if channel is None or (allowed is not None and not allowed(channel)):
+        connection.send_error(msg["id"], "not_found", f"No channel {msg['channel']} in {pool.title}")
+        return
+    players, target, group_id = [tv.player], tv.name, None
+    if wanted := msg.get("tv_group"):
+        group = entry.runtime_data.tv_group(wanted)
+        if group is None or tv.player not in group.players:
+            connection.send_error(msg["id"], "not_found", "That TV group is gone or doesn't have this TV")
+            return
+        players = list(dict.fromkeys([tv.player, *(t.player for t in group.tvs(entry.runtime_data.tvs))]))
+        target, group_id = group.name, group.group_id
+    new = {
+        "player": tv.player,
+        "tv_group": group_id,
+        "players": players,
+        "target_name": target,
+        "playlist_id": pool.playlist_id,
+        "channel": channel.name,
+        "number": channel.number,
+        "title": " ".join(msg["title"].split()) or channel.name,
+        "start": msg["start"],
+        "end": msg["end"],
+        "user_id": connection.user.id,
+        "kind": msg["kind"],
+    }
+    if msg["kind"] == KIND_REMIND:
+        new["before"] = msg["before"]
+    if (why := check_new(scheduler.entries, new, time.time())) is not None:
+        connection.send_error(msg["id"], "invalid", why)
+        return
+    added = scheduler.add(new)
+    result = {"id": added["id"], "scheduled": _scheduled_for(hass, tv, connection.user.id)}
+    if msg["kind"] == KIND_REMIND:  # where it will go: their phones, else Home Assistant
+        result["notify"] = "phone" if scheduler.phones_of(connection.user.id) else "home_assistant"
+    connection.send_result(msg["id"], result)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "iptv_manager/schedule/remove",
+        vol.Required("schedule_id"): str,
+        vol.Optional("player"): str,
+    }
+)
+@callback
+def ws_schedule_remove(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Cancel a tune at start (whoever set it, or an admin)."""
+    scheduler = get_scheduler(hass)
+    item = scheduler.get(msg["schedule_id"]) if scheduler is not None else None
+    if item is not None:
+        if not connection.user.is_admin and item.get("user_id") != connection.user.id:
+            connection.send_error(msg["id"], "unauthorized", "Only the person who set it (or an admin) can cancel it")
+            return
+        scheduler.remove(item["id"])
+    tv = None
+    if (entry := _hub(hass)) is not None and msg.get("player"):
+        tv = entry.runtime_data.tvs.get(msg["player"])
+    connection.send_result(msg["id"], {"removed": item is not None, "scheduled": _scheduled_for(hass, tv, connection.user.id)})
+
+
+@websocket_api.websocket_command({vol.Required("type"): "iptv_manager/schedule/list"})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_schedule_list(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Every waiting tune at start and reminder, on every TV and for everyone (the
+    Scheduled tab; admin). Cancel with iptv_manager/schedule/remove."""
+    scheduler = get_scheduler(hass)
+    entry = _hub(hass)
+    tvs = entry.runtime_data.tvs if entry is not None else {}
+    playlists = entry.runtime_data.playlists if entry is not None else {}
+    users = {u.id: u.name or "" for u in await hass.auth.async_get_users()}
+    names = {player: tv.name for player, tv in tvs.items()}
+    rows = schedule_rows(
+        scheduler.entries if scheduler is not None else [],
+        names,
+        users,
+        {pid: pool.title for pid, pool in playlists.items()},
+        connection.user.id,
+    )
+    connection.send_result(msg["id"], {
+        "entries": rows,
+        "follows": follow_rows(
+            scheduler.follows, scheduler.entries, names, users, connection.user.id
+        ) if scheduler is not None else [],
+        "follow_max": FOLLOW_MAX,
+        "tv_groups": [
+            {"id": g.group_id, "name": g.name} for g in (entry.runtime_data.groups if entry is not None else [])
+            if len(g.tvs(tvs)) >= 2
+        ],
+        "tvs": sorted(({"player": p, "name": tv.name} for p, tv in tvs.items()), key=lambda t: t["name"].casefold()),
+        "max": SCHEDULE_MAX,
+        "ready": scheduler is not None,
+    })
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "iptv_manager/follow/add",
+        vol.Required("team"): vol.All(str, vol.Length(min=1, max=100)),
+        vol.Required("kind"): vol.In([KIND_TUNE, KIND_REMIND]),
+        vol.Required("player"): str,
+        vol.Optional("tv_group"): str,
+        vol.Optional("before", default=REMIND_BEFORE): vol.All(vol.Coerce(int), vol.Range(min=0, max=REMIND_BEFORE_MAX)),
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_follow_add(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Follow a team (the Scheduled tab; admin): its live games in the guide become
+    reminders for this user, or tunes at start on the TV (group). Scans the guides at once."""
+    scheduler = get_scheduler(hass)
+    entry = _hub(hass)
+    if scheduler is None or entry is None:
+        connection.send_error(msg["id"], "not_ready", "IPTV Manager is still starting")
+        return
+    tv = entry.runtime_data.tvs.get(msg["player"])
+    if tv is None:
+        connection.send_error(msg["id"], "not_found", "No such TV")
+        return
+    players, target, group_id = [tv.player], tv.name, None
+    if msg["kind"] == KIND_TUNE and (wanted := msg.get("tv_group")):
+        group = entry.runtime_data.tv_group(wanted)
+        if group is None:
+            connection.send_error(msg["id"], "not_found", "That TV group is gone")
+            return
+        members = [t.player for t in group.tvs(entry.runtime_data.tvs)]
+        lead = tv.player if tv.player in members else (members[0] if members else tv.player)
+        players = list(dict.fromkeys([lead, *members]))
+        target, group_id = group.name, group.group_id
+    new = {
+        "team": msg["team"].strip(),
+        "kind": msg["kind"],
+        "player": players[0],
+        "players": players,
+        "tv_group": group_id,
+        "target_name": target,
+        "user_id": connection.user.id,
+        "live_only": True,
+        "source": "page",
+    }
+    if msg["kind"] == KIND_REMIND:
+        new["before"] = msg["before"]
+    if (why := check_follow(scheduler.follows, new)) is not None:
+        connection.send_error(msg["id"], "refused", why)
+        return
+    follow = scheduler.add_follow(new)
+    added = await scheduler.async_scan([follow["id"]])
+    nxt = scheduler.next_of(follow["id"])
+    connection.send_result(msg["id"], {
+        "follow_id": follow["id"],
+        "team": follow["team"],
+        "added": added,
+        "next": {k: nxt[k] for k in ("title", "channel", "number", "start")} if nxt else None,
+    })
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): "iptv_manager/follow/remove", vol.Required("follow_id"): str}
+)
+@websocket_api.require_admin
+@callback
+def ws_follow_remove(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Stop following a team; its waiting tunes and reminders are cancelled too."""
+    scheduler = get_scheduler(hass)
+    removed = scheduler.remove_follow(msg["follow_id"]) if scheduler is not None else None
+    connection.send_result(msg["id"], {"removed": removed is not None, "cancelled": removed or 0})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "iptv_manager/guide/details",
+        vol.Optional("player"): str,
+        vol.Optional("playlist_id"): str,
+        vol.Required("channel"): vol.All(str, vol.Length(min=1, max=300)),
+        vol.Required("start"): vol.Coerce(float),
+    }
+)
+@websocket_api.async_response
+async def ws_guide_details(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """One program's details for the guide's pop-up: description, episode title, episode
+    (S1 E5), categories, new. From the full guide's details file, else the provider's short
+    guide (description only). {"details": null} when there are none. Any user; channels
+    their limits hide answer nothing."""
+    found = _tv_and_pool(hass, connection, msg)
+    if found is None:
+        return
+    entry, _tvs, tv, pool = found
+    channel = pool.channel_by_name(msg["channel"]) if pool is not None and pool.data is not None else None
+    allowed = user_filter(entry.runtime_data.limits, tv, connection.user.id) if tv else None
+    details = None
+    if channel is not None and (allowed is None or allowed(channel)):
+        if pool.guide is not None:
+            details = await pool.async_details(channel, msg["start"])
+        elif pool.has_epg:
+            for p in await pool.async_programmes(channel):
+                if int(p["start"]) == int(msg["start"]) and p.get("desc"):
+                    details = {"desc": p["desc"], "subtitle": "", "episode": "", "category": "", "new": False}
+                    break
+    connection.send_result(msg["id"], {"details": details})

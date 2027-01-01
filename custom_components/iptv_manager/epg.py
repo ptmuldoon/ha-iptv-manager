@@ -68,6 +68,106 @@ def title_matches(query_words: list[str], title: str) -> bool:
     return bool(query_words) and all(any(w.startswith(q) for w in words) for q in query_words)
 
 
+# Live and replays. Providers mark live airings in the title: a superscript tag ("ᴸᶦᵛᵉ"), a
+# "Live:" prefix, "(Live)" / "[Live]", or LIVE in capitals in a title that isn't all
+# capitals. A game (a matchup after a label: "NHL Hockey: Hawks at Kings", "MLS | A vs B")
+# without that mark, on a guide channel that does mark its live airings, is a replay; so is one called
+# a classic, replay, encore, rewind or re-air.
+_LIVE_TAG_RE = re.compile(r"\u1d38\u1da6\u1d5b\u1d49")
+_LIVE_WORD_RE = re.compile(r"^\W*live\s*[:|]|[(\[]\s*live\s*[)\]]", re.IGNORECASE)
+_LIVE_CAPS_RE = re.compile(r"\bLIVE\b")
+_SPLIT_RE = re.compile(r"\s*(?::|\||--|\s-\s|\u2013|\u2014)\s*")
+_VERSUS_RE = re.compile(r"\S\s+(?:vs\.?|v\.|@)\s+[^\W\d_]", re.IGNORECASE)
+_AT_RE = re.compile(r"\S\s+at\s+[A-Z][a-z]")
+# "A at B" counts only under a sport or league label ("Cooking: Dinner at Eight" isn't a game)
+_SPORT_RE = re.compile(
+    r"\b(?:hockey|football|basketball|baseball|soccer|futbol|f\u00fatbol|rugby|cricket|lacrosse|softball|volleyball"
+    r"|tennis|golf|nhl|nba|nfl|mlb|wnba|mls|pwhl|ahl|ncaa[a-z]*|cfl|nascar|indycar|ufc|mma|boxing|wrestling"
+    r"|league|liga|cup|bowl|championship|playoffs?|series|sports?)\b",
+    re.IGNORECASE,
+)
+# Not a game airing: news ("News at Noon"), a concert ("Live at ..."), an event channel's
+# listing with its start time ("TNF 8:15pm Ravens at Bengals": live when it starts), a
+# countdown placeholder ("Live in 3 hours: BOS @ CHI", "Next Game: ...").
+_NOT_GAME_RE = re.compile(
+    r"\bnews\b|\blive at\b|\b\d{1,2}(?::\d{2})?\s*[ap]\.?m\b|\b\d{1,2}:\d{2}\b"
+    r"|^\W*(?:live in\b|next game\b|upcoming\b|coming up\b)",
+    re.IGNORECASE,
+)
+_REPLAY_RE = re.compile(r"\b(?:classic|replay|encore|rewind|re-?airs?|rebroadcast|condensed)\b", re.IGNORECASE)
+AIR_LIVE = "live"
+AIR_REPLAY = "replay"
+
+
+def is_live(title: str) -> bool:
+    """The title marks a live airing."""
+    if _LIVE_TAG_RE.search(title) or _LIVE_WORD_RE.search(title):
+        return True
+    return bool(_LIVE_CAPS_RE.search(title)) and any(c.islower() for c in title)
+
+
+def live_title(title: str) -> str:
+    """The title with a live mark written as a plain "Live: " in front: the superscript
+    tag, "(Live)" and "[Live]" are dropped ("Hawks at Kings \u1d38\u1da6\u1d5b\u1d49" -> "Live: Hawks at
+    Kings"). A title already starting "Live:" or with LIVE in capitals stays; an
+    unmarked title comes back unchanged."""
+    if _LIVE_WORD_RE.match(title) or not is_live(title):
+        return title
+    if not (_LIVE_TAG_RE.search(title) or _LIVE_WORD_RE.search(title)):
+        return title  # LIVE in capitals: already plain
+    rest = _LIVE_WORD_RE.sub(" ", _LIVE_TAG_RE.sub(" ", title))
+    rest = re.sub(r"\s{2,}", " ", rest).strip(" -:|")
+    if not rest:
+        return title
+    return rest if re.match(r"live\b", rest, re.IGNORECASE) else f"Live: {rest}"  # "Live From Studio 6B": no "Live: Live"
+
+
+def is_game(title: str) -> bool:
+    """A matchup: "NHL Hockey: Hawks at Kings", "Hawks vs. Kings"."""
+    if _NOT_GAME_RE.search(title):
+        return False
+    # the matchup comes after a label ("NHL Hockey: ...", "Lacrosse -- ..."): "Pro vs. Joe"
+    # and "Batman Ninja vs. Yakuza League" aren't games
+    parts = _SPLIT_RE.split(title, maxsplit=1)
+    if len(parts) < 2:
+        return False
+    label, rest = parts
+    return bool(_VERSUS_RE.search(rest) or (_SPORT_RE.search(label) and _AT_RE.search(rest)))
+
+
+def matchup(title: str) -> str:
+    """The part after the label ("NHL Hockey: Hawks at Kings" -> "Hawks at Kings"), "" without one."""
+    parts = _SPLIT_RE.split(title, maxsplit=1)
+    return parts[1] if len(parts) == 2 else ""
+
+
+def is_sport_word(word: str) -> bool:
+    """A sport or league word ("nhl", "hockey", "cup"): it names the competition, not a team."""
+    return bool(_SPORT_RE.fullmatch(word))
+
+
+def airing(title: str, live_tagged: bool) -> str | None:
+    """AIR_LIVE, AIR_REPLAY or None (not a game, or no way to tell). On a channel without
+    live marks (`live_tagged` False), only a title that says so is a replay."""
+    if is_live(title):
+        return AIR_LIVE
+    if not is_game(title):
+        return None
+    if live_tagged or _REPLAY_RE.search(title):
+        return AIR_REPLAY
+    return None
+
+
+def game_rank(programme: dict[str, Any]) -> int:
+    """Search order: 0 a live game, 1 a game not marked either way, 2 anything else (a
+    replay, a show). "When do the Hawks play" means the next live game, not the post-game
+    show on now; "watch SportsCenter" still finds the one on now (not a game)."""
+    if not is_game(programme["title"]):
+        return 2
+    air = programme.get("air")
+    return 0 if air == AIR_LIVE else 2 if air == AIR_REPLAY else 1
+
+
 def norm_id(tvg_id: str) -> str:
     return tvg_id.strip().casefold()
 
@@ -107,6 +207,58 @@ def parse_time(value: str | None) -> float | None:
     return when.replace(tzinfo=offset).timestamp()
 
 
+# ------------------------------------------------------------------ program details
+DESC_MAX = 1000       # characters kept of a description
+CATEGORIES_MAX = 3
+
+_SPACE_RE = re.compile(r"\s+")
+
+
+def _text(elem: ET.Element | None, limit: int = 300) -> str:
+    if elem is None or not elem.text:
+        return ""
+    return _SPACE_RE.sub(" ", elem.text).strip()[:limit]
+
+
+def episode_label(elem: ET.Element) -> str:
+    """'S1 E5' (or 'E5') from <episode-num>: onscreen as written, else xmltv_ns
+    ('0.4.0/1' = season 1, episode 5; numbers count from 0)."""
+    onscreen = ""
+    for num in elem.findall("episode-num"):
+        system = (num.get("system") or "").lower()
+        value = (num.text or "").strip()
+        if not value:
+            continue
+        if system == "xmltv_ns":
+            parts = (value.split(".") + ["", ""])[:3]
+
+            def first(part: str) -> int | None:
+                head = part.split("/")[0].strip()
+                return int(head) + 1 if head.isdigit() else None
+
+            season, episode = first(parts[0]), first(parts[1])
+            if episode is not None:
+                return f"S{season} E{episode}" if season is not None else f"E{episode}"
+        elif system == "onscreen" and not onscreen:
+            onscreen = value[:40]
+    return onscreen
+
+
+def details_of(elem: ET.Element) -> tuple[str, str, str, str, int] | None:
+    """(description, episode title, episode, categories, new) of a <programme>, or None
+    when it has none of them."""
+    desc = _text(elem.find("desc"), DESC_MAX)
+    subtitle = _text(elem.find("sub-title"), 200)
+    episode = episode_label(elem)
+    cats = list(dict.fromkeys(c for c in (_text(e, 60) for e in elem.findall("category")) if c))
+    category = ", ".join(cats[:CATEGORIES_MAX])
+    new = 1 if elem.find("new") is not None else 0
+    if not (desc or subtitle or episode or category or new):
+        return None
+    return desc, subtitle, episode, category, new
+
+
+
 @dataclass
 class Guide:
     """The part of one or more XMLTV files that matters for a playlist."""
@@ -116,6 +268,21 @@ class Guide:
     by_id: dict[str, str] = field(default_factory=dict)  # norm_id(id) -> id
     by_name: dict[str, str] = field(default_factory=dict)  # norm_name(display name) -> id
     by_loose: dict[str, str] = field(default_factory=dict)  # loose_name(display name) -> id
+    _live_keys: set[str] | None = field(default=None, repr=False, compare=False)
+
+    @property
+    def live_keys(self) -> set[str]:
+        """Guide channels that mark their live airings (at least one live mark): on these,
+        an unmarked game is a replay. Worked out once."""
+        if self._live_keys is None:
+            self._live_keys = {
+                key for key, items in self.programmes.items() if any(is_live(title) for _s, _e, title in items)
+            }
+        return self._live_keys
+
+    def air(self, key: str | None, title: str) -> str | None:
+        """AIR_LIVE, AIR_REPLAY or None for a programme of guide channel `key`."""
+        return airing(title, key is not None and key in self.live_keys)
 
     def channel_key(self, tvg_id: str | None, name: str) -> str | None:
         """The guide channel for a playlist channel: by tvg-id, else by name."""
@@ -126,16 +293,29 @@ class Guide:
         loose = loose_name(name)
         return self.by_loose.get(loose) if loose else None
 
+    def until(self) -> float | None:
+        """Where the guide runs out for most channels (median of each channel's last end),
+        or None when it's empty. A few channels with a longer guide don't count."""
+        ends = sorted(items[-1][1] for items in self.programmes.values() if items)
+        return ends[len(ends) // 2] if ends else None
+
     def upcoming(self, tvg_id: str | None, name: str, now: float, limit: int = 3) -> list[dict[str, Any]]:
-        """Current and next programmes ([{title, start, end}]) of a playlist channel."""
+        """Current and next programmes ([{title, start, end, air?}]) of a playlist channel."""
         key = self.channel_key(tvg_id, name)
         if key is None:
             return []
         return [
-            {"title": title, "start": start, "end": end}
+            self.programme(key, start, end, title)
             for start, end, title in self.programmes.get(key, [])
             if end > now
         ][:limit]
+
+    def programme(self, key: str | None, start: float, end: float, title: str) -> dict[str, Any]:
+        """{title, start, end}, with air ("live" / "replay") when it's known."""
+        found: dict[str, Any] = {"title": title, "start": start, "end": end}
+        if (air := self.air(key, title)) is not None:
+            found["air"] = air
+        return found
 
     def search(self, query_words: list[str], now: float, ahead: float) -> list[tuple[str, float, float, str]]:
         """Programs whose title has every query word, on now or starting within `ahead`
@@ -153,6 +333,7 @@ class Guide:
 
     def merge(self, other: Guide) -> None:
         """Add another file's channels (the first file wins for a channel both have)."""
+        self._live_keys = None
         for key, items in other.programmes.items():
             self.programmes.setdefault(key, items)
         for k, v in other.by_id.items():
@@ -193,7 +374,11 @@ class XmltvReader:
         wanted_names: Iterable[str],
         start: float,
         end: float,
+        details: Any = None,
     ) -> None:
+        # details(guide channel, start, (desc, sub-title, episode, categories, new)):
+        # program details go there (guide_details.DetailsWriter.add), not into memory.
+        self._details = details
         self._ids = {norm_id(i) for i in wanted_ids if i}
         wanted_names = [n for n in wanted_names if n]
         self._names = {norm_name(n) for n in wanted_names} - {""}
@@ -285,3 +470,5 @@ class XmltvReader:
         title_el = elem.find("title")
         title = (title_el.text or "").strip() if title_el is not None else ""
         self.guide.programmes.setdefault(key, []).append((start, end, title or "Unknown"))
+        if self._details is not None and (extra := details_of(elem)) is not None:
+            self._details(key, start, extra)

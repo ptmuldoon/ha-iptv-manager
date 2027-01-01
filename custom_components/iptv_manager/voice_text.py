@@ -46,6 +46,17 @@ VOICE: dict[str, dict[str, Any]] = {
         "all_fillers": ["of", "the"],
         # Plural TV words: "the loft TVs" means every TV in the loft.
         "many_tv_words": ["tvs", "televisions", "teles", "tellies"],
+        # Endings that ask for a tune at start ("put the Hawks game on when it starts").
+        # Must cover every ending the sentences allow: a missed one would tune at once.
+        "start_words": [f"{a} it {b}" for a in ("when", "once", "as soon as") for b in ("starts", "begins", "comes on")]
+        + ["when it's on", "when it is on", "at the start"],
+        # A program meant as "the one I just asked about" ("put it on when it starts").
+        "it_words": ["it", "that", "this", "that one", "this one", "the show", "show", "the game", "game"],
+        # Where a reminder goes, in "I'll remind you {where} ...".
+        "remind_where_phone": "on your phone",
+        "remind_where_ha": "in Home Assistant",
+        # Items read out before "and N more" when listing what's set to come on.
+        "scheduled_spoken": 4,
         # Joins the last two names in a list ("Lounge TV and Projector TV").
         "and_word": "and",
         # strftime format for times in replies ("8:30 PM").
@@ -80,6 +91,12 @@ VOICE: dict[str, dict[str, Any]] = {
             "program_on_now_no_end": "{title} is on {channel} now",
             "program_channel": "The guide has no program for it, but there's a channel: {channel}",
             "loop_channel": "That's on {channel}",
+            # Live and replays of games (from the guide's live marks).
+            "air_live": "{text}. It's live",
+            "air_replay": "{text}. It's a replay",
+            "title_live": "{title} live",
+            "title_replay": "a replay of {title}",
+            "replay_on_now": "A replay is on {channel} now",
             "program_not_found": "I couldn't find {title} in the program guide for the next day",
             "no_guide": "{playlist} has no program guide to search",
             "whats_on": "{channel} is showing {title} until {end}, then {next}",
@@ -89,6 +106,55 @@ VOICE: dict[str, dict[str, Any]] = {
             "nothing_playing": "I don't know what {tv} is playing. Ask about a channel, for example what's on ESPN",
             "tv_off": "{tv} is off",
             "tv_on_app": "{tv} is on {app}",
+            "tune_at_start_set": "OK. {tv} will switch to {channel} at {time} for {title}",
+            "tune_at_start_set_day": "OK. {tv} will switch to {channel} {day} at {time} for {title}",
+            "tune_at_start_already": "{tv} is already set to put on {title} when it starts",
+            "tune_at_start_clash": "{tv} is already set to put on {title} at {time}. Cancel that in the guide first",
+            "tune_at_start_blocked": "{channel} isn't allowed on {tv}",
+            "tune_at_start_on_now": "{title} is already on, on {channel}. I didn't change the channel",
+            "tune_at_start_what": "Which program? For example, put the Hawks game on when it starts",
+            "tune_at_start_refused": "I couldn't set that: {reason}",
+            # What's set (IPTVListScheduled) and cancelling it (IPTVCancelScheduled).
+            "when_today": "at {time}",
+            "when_day": "{day} at {time}",
+            "scheduled_tune": "{title} {when} on {tv}",
+            "scheduled_remind": "a reminder for {title} {when}",
+            "and_more": "and {more} more",
+            "scheduled_none": "Nothing is set to come on when it starts",
+            "scheduled_none_tv": "Nothing is set to come on when it starts on {tv}",
+            "reminders_none": "You have no TV reminders",
+            "scheduled_one": "One thing is set: {items}",
+            "scheduled_many": "{count} things are set: {items}",
+            "cancelled": "OK, cancelled {items}",
+            "cancel_no_match": "Nothing set matches {title}. Set: {items}",
+            "cancel_which": "Which one? {items}",
+            "cancel_not_yours": "Only the person who set {title}, or an admin, can cancel it",
+            # Remind me by voice (IPTVRemindMe).
+            "remind_set": "OK. I'll remind you {where} {minutes} minutes before {title} starts, {when} on {channel}",
+            "remind_set_one": "OK. I'll remind you {where} 1 minute before {title} starts, {when} on {channel}",
+            "remind_set_at_start": "OK. I'll remind you {where} when {title} starts, {when} on {channel}",
+            "remind_no_user": "I don't know who's asking, so I can't send you a reminder. Ask from the Home Assistant app, or use Remind me in the guide",
+            "remind_on_now": "{title} is already on, on {channel}",
+            "remind_what": "Which program? For example, remind me when the Hawks game starts",
+            # Following a team (IPTVFollowTeam, IPTVUnfollowTeam, IPTVListFollows).
+            "follow_remind": "OK. I'll remind you {where} {minutes} minutes before every live {team} game",
+            "follow_remind_one": "OK. I'll remind you {where} 1 minute before every live {team} game",
+            "follow_remind_at_start": "OK. I'll remind you {where} when every live {team} game starts",
+            "follow_tune": "OK. I'll put every live {team} game on {tv} when it starts",
+            "follow_next": "The next one is {title}, {when} on {channel}",
+            "follow_none_yet": "There's no live {team} game in the guide yet. I'll keep checking",
+            "follow_what": "Which team? For example, remind me whenever the Hawks play",
+            "follow_no_user": "I don't know who's asking, so I can't send you reminders. Ask from the Home Assistant app, or follow the team on the IPTV Manager page",
+            "follow_already": "I'm already following {team} like that",
+            "follow_full": "I'm already following {max} teams. Stop following one first",
+            "unfollowed": "OK. I've stopped following {team}",
+            "unfollowed_cancelled": "OK. I've stopped following {team} and cancelled {count} waiting",
+            "unfollow_none": "I'm not following {team}",
+            "unfollow_not_yours": "Only the person who followed {team}, or an admin, can stop it",
+            "follows_none": "I'm not following any teams",
+            "follows_list": "I'm following {items}",
+            "follow_item_remind": "{team} with reminders for you",
+            "follow_item_tune": "{team} on {tv}",
         },
     },
 }

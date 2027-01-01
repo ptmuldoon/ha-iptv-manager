@@ -96,6 +96,62 @@ actions:
         {{ ('by ' ~ trigger.event.data.user_name) if trigger.event.data.user_name else '' }}
 ```
 
+## Event: tune at start
+
+When a [tune at start](playlists.md#guide-tab-iptv-manager-page) set in the guide comes due, IPTV Manager fires **`iptv_manager_tune_at_start`** after trying it (the channel change itself also fires `iptv_manager_channel_changed`, with `source: action`).
+
+| Field | Example | Meaning |
+|---|---|---|
+| `entity_id` | `media_player.living_room_tv` | The TV (with a TV group: its lead TV) |
+| `tv_group` | `01JX...` | The TV group's id, or empty |
+| `target` | `Loft TVs` | The TV's or the TV group's name |
+| `channel`, `title`, `start` | `US: Sports Net Metro`, `Hawks Hockey`, `1767225600` | The channel, the program and its start (Unix time) |
+| `ok` | `true` | Whether the channel changed |
+| `error` | `Living Room TV is off ...` | Why not (empty when `ok`) |
+
+```yaml
+# Tell me when a tune at start didn't work
+triggers:
+  - trigger: event
+    event_type: iptv_manager_tune_at_start
+    event_data:
+      ok: false
+actions:
+  - action: notify.mobile_app_your_phone
+    data:
+      message: >-
+        {{ trigger.event.data.target }} didn't change to {{ trigger.event.data.channel }}
+        for {{ trigger.event.data.title }}: {{ trigger.event.data.error }}
+```
+
+## Event: reminder
+
+When a [Remind me](playlists.md#guide-tab-iptv-manager-page) set in the guide comes due, IPTV Manager sends the notification and fires **`iptv_manager_reminder`**.
+
+| Field | Example | Meaning |
+|---|---|---|
+| `entity_id`, `tv_group`, `target` | `media_player.living_room_tv`, empty, `Living Room TV` | The TV (or TV group) it was set from: where the phone's *Play* button tunes |
+| `channel`, `number`, `title`, `start` | `US: Sports Net Metro`, `36130`, `Hawks Hockey`, `1767225600` | The program |
+| `before` | `5` | Minutes before the start |
+| `sent_to` | `["mobile_app_pats_phone"]` | Where it went (`persistent_notification` when there's no phone) |
+| `error` | | Why it couldn't be sent, if so |
+
+The event's context carries the user who set it.
+
+```yaml
+# Also say it on the living room speaker
+triggers:
+  - trigger: event
+    event_type: iptv_manager_reminder
+actions:
+  - action: tts.speak
+    target:
+      entity_id: tts.home_assistant_cloud
+    data:
+      media_player_entity_id: media_player.living_room_speaker
+      message: "{{ trigger.event.data.title }} starts soon on {{ trigger.event.data.channel }}."
+```
+
 ## Examples
 
 **Tune by name or number**

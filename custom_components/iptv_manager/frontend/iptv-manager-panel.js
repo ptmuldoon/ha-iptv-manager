@@ -19,8 +19,9 @@ const STEP = 10;
 const RELOAD_TRIES = 30;
 const PENDING = "Unsaved changes: Save to apply them and re-sort the list.";
 const TAB_KEY = "iptv_manager_panel_tab";
-const TABS = ["cats", "favs", "tvs", "guide"];
+const TABS = ["cats", "favs", "tvs", "guide", "sched"];
 const TV_POLL_MS = 10000;
+const SCHED_POLL_MS = 30000;
 const GUIDE_URL = "/iptv_manager/iptv-guide-card.js";  // <iptv-guide-view> (the Guide tab)
 
 function esc(text) {
@@ -212,8 +213,40 @@ button:disabled { opacity: .45; cursor: default; }
 .tvres button { padding: 3px 10px; font-size: 13px; }
 .tvmsg { font-size: 13px; color: var(--secondary-text-color); min-height: 1em; }
 .tvmsg.error { color: var(--error-color, #db4437); }
+.stools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 12px 16px;
+  border-top: 1px solid var(--divider-color, #e0e0e0); }
+.stools select { font: inherit; font-size: 14px; padding: 6px 8px; border-radius: 6px; max-width: 60vw;
+  border: 1px solid var(--divider-color, #ccc); background: var(--card-background-color, #fff); color: var(--primary-text-color); }
+.stools .grow { flex: 1; }
+.srow { display: grid; grid-template-columns: 84px 1fr auto; gap: 4px 12px; align-items: center; padding: 10px 16px;
+  border-top: 1px solid var(--divider-color, #eee); font-size: 14px; }
+.stime { font-variant-numeric: tabular-nums; font-weight: 500; }
+.stime .muted, .sinfo .muted { display: block; font-weight: 400; font-size: 12px; color: var(--secondary-text-color); }
+.stitle { font-size: 15px; overflow-wrap: anywhere; }
+.skind { font-size: 12px; font-weight: 500; padding: 1px 6px; border-radius: 8px; margin-right: 6px; white-space: nowrap;
+  background: rgba(3,169,244,.14); color: var(--primary-text-color); }
+.skind.remind { background: rgba(255,152,0,.18); }
+.sinfo { font-size: 13px; color: var(--secondary-text-color); overflow-wrap: anywhere; margin-top: 2px; }
+.srow button { padding: 3px 10px; font-size: 13px; }
+.srow.going { opacity: .45; }
+.smsg { padding: 8px 16px 12px; }
+.fcard { margin-top: 16px; }
+.fhead { font-size: 16px; font-weight: 500; padding: 12px 16px 0; }
+.fadd input.fteam { flex: 1 1 200px; font: inherit; font-size: 14px; padding: 6px 8px; border-radius: 6px;
+  border: 1px solid var(--divider-color, #ccc); background: var(--card-background-color, #fff); color: var(--primary-text-color); }
+.fadd .fmin { width: 3em; font: inherit; font-size: 14px; padding: 6px 4px; border-radius: 6px; text-align: right;
+  border: 1px solid var(--divider-color, #ccc); background: var(--card-background-color, #fff); color: var(--primary-text-color); }
+.fminl { font-size: 14px; white-space: nowrap; }
+.frow { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; align-items: center; padding: 10px 16px;
+  border-top: 1px solid var(--divider-color, #e0e0e0); }
+.frow .fteamname { font-weight: 500; }
+.frow button { padding: 3px 10px; font-size: 13px; }
+.frow.going { opacity: .45; }
+.fmsg { padding: 8px 16px 12px; }
 @media (max-width: 600px) {
   .tvgrid { grid-template-columns: 1fr; }
+  .srow { grid-template-columns: 64px 1fr; }
+  .srow > div:last-child { grid-column: 2; }
   .fhead, .frow { grid-template-columns: 34px 30px 1fr 60px 44px; }
   .fhead .fgroup, .frow .fgroup { display: none; }
   .fres { grid-template-columns: 52px 1fr auto; }
@@ -389,6 +422,7 @@ class IPTVManagerPanel extends HTMLElement {
           <button data-tab="favs">Favorites</button>
           <button data-tab="tvs">TVs</button>
           <button data-tab="guide">Guide</button>
+          <button data-tab="sched">Scheduled</button>
         </nav>
         <div class="scroll">
           <div class="wrap">
@@ -436,6 +470,7 @@ class IPTVManagerPanel extends HTMLElement {
            <div class="view favs" hidden>${FAVORITES_HTML}</div>
            <div class="view tvs" hidden><div class="tvgrid"></div></div>
            <div class="view guide" hidden><iptv-guide-view></iptv-guide-view></div>
+           <div class="view sched" hidden>${SCHED_HTML}</div>
           </div>
         </div>
       </div>`;
@@ -479,6 +514,7 @@ class IPTVManagerPanel extends HTMLElement {
 
     this._favs = new FavoritesView(this, root.querySelector(".view.favs"));
     this._tvs = new TVsView(this, root.querySelector(".view.tvs"));
+    this._sched = new ScheduledView(this, root.querySelector(".view.sched"));
     // The guide is shared with the dashboard card (iptv-guide-card.js, loaded on every page;
     // fetched here too in case it isn't yet).
     if (!customElements.get("iptv-guide-view")) {
@@ -508,6 +544,8 @@ class IPTVManagerPanel extends HTMLElement {
     if (tab === "favs") this._favs.show();
     if (tab === "tvs") this._tvs.show();
     else this._tvs.hide();
+    if (tab === "sched") this._sched.show();
+    else this._sched.hide();
     if (this._guide) {
       if (tab === "guide") this._guide.show();
       else this._guide.hide();
@@ -1150,6 +1188,337 @@ function minutes(seconds) {
   const m = Math.round(seconds / 60);
   if (m < 60) return `${m} min`;
   return `${Math.floor(m / 60)} h ${m % 60} min`;
+}
+
+const SCHED_HTML = `
+  <div class="card">
+    <div class="intro">
+      Everything set to happen later, on every TV and for everyone: <b>tunes at start</b> (the TV changes
+      to the channel when the program begins) and <b>reminders</b> (a notification on the person's phone,
+      or in Home Assistant, before it starts). Set them with <i>Tune at start</i> or <i>Remind me</i> in the
+      guide, or by voice ("put the game on when it starts", "remind me when it starts").
+    </div>
+    <div class="stools">
+      <select class="skindsel" title="Show">
+        <option value="">Tunes and reminders</option>
+        <option value="tune">Tunes at start</option>
+        <option value="remind">Reminders</option>
+      </select>
+      <select class="stvsel" title="TV"><option value="">All TVs</option></select>
+      <span class="grow"></span>
+      <button class="scancelall" disabled>Cancel all shown</button>
+    </div>
+    <div class="slist"><div class="empty">Loading...</div></div>
+    <div class="tvmsg smsg"></div>
+  </div>
+  <div class="card fcard">
+    <div class="fhead">Teams followed</div>
+    <div class="intro">
+      Follow a team and every <b>live</b> game of theirs in the guide gets a reminder or is put on a TV when it
+      starts. Replays are skipped. The guide is checked every 30 minutes; games show up in the list above
+      as they appear (the guide covers about a day). Also by voice: "remind me whenever the Hawks play",
+      "put the Hawks on whenever they play", "stop following the Hawks".
+    </div>
+    <div class="stools fadd">
+      <input class="fteam" type="text" maxlength="100" placeholder="Team, e.g. Harbor City Hawks" aria-label="Team">
+      <select class="fkind" aria-label="How">
+        <option value="remind">Remind me</option>
+        <option value="tune">Put it on a TV</option>
+      </select>
+      <select class="ftv" aria-label="TV"></select>
+      <label class="fminl"><input class="fmin" type="text" inputmode="numeric" maxlength="3" value="5" aria-label="Minutes before"> min before</label>
+      <button class="fgo">Follow</button>
+    </div>
+    <div class="flist"></div>
+    <div class="tvmsg fmsg"></div>
+  </div>`;
+
+/** The Scheduled tab: every waiting tune at start and reminder (iptv_manager/schedule/list),
+ * by day, with Cancel (iptv_manager/schedule/remove). */
+class ScheduledView {
+  constructor(panel, root) {
+    this.panel = panel;
+    this.root = root;
+    this.list = root.querySelector(".slist");
+    this.msg = root.querySelector(".smsg");
+    this.entries = null;
+    this.tvs = [];
+    this.kind = "";
+    this.tv = "";
+    this.going = new Set();
+    this.visible = false;
+    this.timer = null;
+    root.querySelector(".skindsel").addEventListener("change", (ev) => { this.kind = ev.target.value; this.paint(); });
+    root.querySelector(".stvsel").addEventListener("change", (ev) => { this.tv = ev.target.value; this.paint(); });
+    root.querySelector(".scancelall").addEventListener("click", () => this.cancelAll());
+    this.follows = [];
+    this.groups = [];
+    this.followMax = 20;
+    this.fq = (sel) => root.querySelector(sel);
+    this.fq(".fkind").addEventListener("change", () => this.paintFollowForm());
+    this.fq(".fgo").addEventListener("click", () => this.follow());
+    this.fq(".fteam").addEventListener("keydown", (ev) => { if (ev.key === "Enter") this.follow(); });
+    this.fq(".fmin").addEventListener("input", (ev) => { ev.target.value = ev.target.value.replace(/\D/g, ""); });
+    this.fq(".flist").addEventListener("click", (ev) => {
+      const b = ev.target.closest("button[data-fid]");
+      if (b) this.unfollow(b.dataset.fid);
+    });
+    this.list.addEventListener("click", (ev) => {
+      const b = ev.target.closest("button[data-id]");
+      if (b) this.cancel([b.dataset.id]);
+    });
+  }
+
+  get hass() { return this.panel._hass; }
+
+  show() {
+    this.visible = true;
+    this.refresh();
+    clearInterval(this.timer);
+    this.timer = setInterval(() => this.refresh(), SCHED_POLL_MS);
+  }
+
+  hide() {
+    this.visible = false;
+    clearInterval(this.timer);
+    this.timer = null;
+  }
+
+  async refresh() {
+    if (!this.hass) return;
+    try {
+      const res = await this.hass.callWS({ type: "iptv_manager/schedule/list" });
+      this.entries = res.entries || [];
+      this.tvs = res.tvs || [];
+      this.follows = res.follows || [];
+      this.groups = res.tv_groups || [];
+      if (res.follow_max) this.followMax = res.follow_max;
+      this.paintTvs();
+      this.paint();
+      this.paintFollowForm();
+      this.paintFollows();
+    } catch (err) {
+      if (this.entries === null) this.list.innerHTML = `<div class="empty">${esc((err && err.message) || "Couldn't load what's scheduled.")}</div>`;
+      else this.say((err && err.message) || "Couldn't refresh.", true);
+    }
+  }
+
+  say(text, error = false) {
+    this.msg.textContent = text;
+    this.msg.classList.toggle("error", error);
+  }
+
+  paintTvs() {
+    const sel = this.root.querySelector(".stvsel");
+    if (this.tv && !this.tvs.some((t) => t.player === this.tv)) this.tv = "";
+    sel.innerHTML = '<option value="">All TVs</option>'
+      + this.tvs.map((t) => `<option value="${esc(t.player)}">${esc(t.name)}</option>`).join("");
+    sel.value = this.tv;
+    sel.hidden = this.tvs.length < 2;
+  }
+
+  shown() {
+    return (this.entries || []).filter((e) => (!this.kind || e.kind === this.kind)
+      && (!this.tv || (e.players || [e.player]).includes(this.tv)));
+  }
+
+  paint() {
+    if (!this.visible || this.entries === null) return;
+    const rows = this.shown();
+    const all = this.root.querySelector(".scancelall");
+    const live = rows.filter((e) => !this.going.has(e.id));
+    all.disabled = !live.length;
+    all.textContent = live.length > 1 ? `Cancel all ${live.length} shown` : "Cancel all shown";
+    if (!rows.length) {
+      const what = this.kind === "tune" ? "No tunes at start" : this.kind === "remind" ? "No reminders" : "Nothing";
+      const where = this.tv ? ` for ${(this.tvs.find((t) => t.player === this.tv) || {}).name || "this TV"}` : "";
+      this.list.innerHTML = `<div class="empty">${esc(what + where)} set.</div>`;
+      return;
+    }
+    let html = "";
+    let day = null;
+    const now = Date.now();
+    for (const e of rows) {
+      const label = dayLabel(e.start * 1000, now);
+      if (label !== day) {
+        html += `<div class="divider">${esc(label)}</div>`;
+        day = label;
+      }
+      html += this.rowHtml(e, now);
+    }
+    this.list.innerHTML = html;
+  }
+
+  rowHtml(e, now) {
+    const remind = e.kind === "remind";
+    const number = e.number !== null && e.number !== undefined ? ` #${e.number}` : "";
+    const on = e.start * 1000 <= now ? '<span class="muted">started</span>' : `<span class="muted">${esc(fromNow(e.start * 1000, now))}</span>`;
+    const by = !e.set_by ? "a voice speaker" : e.mine ? "you" : e.set_by;
+    const how = e.follow ? ` (following ${esc(e.follow)})` : e.set_by && e.source === "voice" ? " by voice" : "";
+    const info = remind
+      ? `${e.before ? `${e.before} min before` : "When it starts"}, for ${esc(by)}${how} \u00B7 Play button: ${esc(e.target_name)}`
+      : `${esc(e.target_name)} \u00B7 set by ${esc(by)}${how}`;
+    return `<div class="srow${this.going.has(e.id) ? " going" : ""}">
+      <div class="stime">${esc(clockText(e.start * 1000))}${on}</div>
+      <div>
+        <div class="stitle"><span class="skind ${remind ? "remind" : "tune"}">${remind ? "\uD83D\uDD14 Reminder" : "\u23F0 Tune at start"}</span>${esc(e.title)}</div>
+        <div class="sinfo">${esc(e.channel)}${number}${e.playlist ? " \u00B7 " + esc(e.playlist) : ""}</div>
+        <div class="sinfo">${info}</div>
+      </div>
+      <div><button data-id="${esc(e.id)}"${this.going.has(e.id) ? " disabled" : ""}>Cancel</button></div>
+    </div>`;
+  }
+
+  async cancel(ids) {
+    ids = ids.filter((id) => !this.going.has(id));
+    if (!ids.length) return;
+    ids.forEach((id) => this.going.add(id));
+    this.paint();
+    let failed = 0;
+    let error = "";
+    for (const id of ids) {
+      try {
+        await this.hass.callWS({ type: "iptv_manager/schedule/remove", schedule_id: id });
+        this.entries = (this.entries || []).filter((e) => e.id !== id);
+      } catch (err) {
+        failed++;
+        error = (err && err.message) || "That didn't work.";
+      }
+      this.going.delete(id);
+    }
+    if (failed) this.say(failed === ids.length && ids.length === 1 ? error : `${failed} of ${ids.length} couldn't be cancelled: ${error}`, true);
+    else this.say(ids.length === 1 ? "Cancelled." : `Cancelled ${ids.length}.`);
+    this.paint();
+    this.refresh();
+  }
+
+  paintFollowForm() {
+    const sel = this.fq(".ftv");
+    const tune = this.fq(".fkind").value === "tune";
+    const was = sel.value;
+    const tvs = this.tvs.map((t) => `<option value="${esc(t.player)}">${esc(t.name)}</option>`).join("");
+    const groups = tune && this.groups.length
+      ? `<optgroup label="TV groups">${this.groups.map((g) => `<option value="g:${esc(g.id)}">${esc(g.name)}</option>`).join("")}</optgroup>`
+      : "";
+    sel.innerHTML = groups ? `<optgroup label="TVs">${tvs}</optgroup>${groups}` : tvs;
+    if ([...sel.options].some((o) => o.value === was)) sel.value = was;
+    // a reminder goes to the person; the TV is only its Play button's
+    sel.title = tune ? "The TV (or TV group) to put the games on" : "The TV the reminder's Play button uses";
+    sel.hidden = !tune && this.tvs.length < 2;
+    this.fq(".fminl").hidden = tune;
+    this.fq(".fgo").disabled = this.busy || this.follows.length >= this.followMax || !this.tvs.length;
+  }
+
+  paintFollows() {
+    const list = this.fq(".flist");
+    if (!this.follows.length) {
+      list.innerHTML = '<div class="empty">No teams followed.</div>';
+      return;
+    }
+    const now = Date.now();
+    list.innerHTML = this.follows.map((f) => {
+      const by = !f.set_by ? "a voice speaker" : f.mine ? "you" : f.set_by;
+      const how = f.kind === "remind"
+        ? `\uD83D\uDD14 Reminders for ${esc(by)}, ${f.before ? `${f.before} min before` : "when it starts"}`
+        : `\u23F0 Put on ${esc(f.target_name)} at the start \u00B7 set by ${esc(by)}`;
+      const n = f.next;
+      const next = n
+        ? `Next: ${esc(n.title)}, ${esc(dayLabel(n.start * 1000, now))} ${esc(clockText(n.start * 1000))} on ${esc(n.channel)}${f.waiting > 1 ? ` (+${f.waiting - 1} more)` : ""}`
+        : "No live game in the guide yet";
+      const going = this.going.has("f:" + f.id);
+      return `<div class="frow${going ? " going" : ""}">
+        <div><div class="fteamname">${esc(f.team)}</div><div class="sinfo">${how}</div><div class="sinfo">${next}</div></div>
+        <div><button data-fid="${esc(f.id)}"${going ? " disabled" : ""}>Stop following</button></div>
+      </div>`;
+    }).join("");
+  }
+
+  async follow() {
+    const team = this.fq(".fteam").value.trim();
+    if (!team) { this.fsay("Type a team first.", true); this.fq(".fteam").focus(); return; }
+    if (this.busy) return;
+    const kind = this.fq(".fkind").value;
+    const where = this.fq(".ftv").value || (this.tvs[0] || {}).player;
+    const msg = { type: "iptv_manager/follow/add", team, kind };
+    if (where && where.startsWith("g:")) {
+      const g = this.groups.find((x) => x.id === where.slice(2));
+      msg.tv_group = where.slice(2);
+      msg.player = (this.tvs[0] || {}).player;
+      if (!g) return;
+    } else msg.player = where;
+    if (kind === "remind") msg.before = Math.min(120, parseInt(this.fq(".fmin").value || "5", 10) || 0);
+    this.busy = true;
+    this.paintFollowForm();
+    this.fsay("Following " + team + "...");
+    try {
+      const res = await this.hass.callWS(msg);
+      this.fq(".fteam").value = "";
+      this.fsay(res.next
+        ? `Following ${res.team}. Next live game: ${res.next.title}, ${dayLabel(res.next.start * 1000, Date.now())} ${clockText(res.next.start * 1000)}.`
+        : `Following ${res.team}. No live game in the guide yet; it's checked every 30 minutes.`);
+    } catch (err) {
+      this.fsay((err && err.message) || "That didn't work.", true);
+    }
+    this.busy = false;
+    this.paintFollowForm();
+    this.refresh();
+  }
+
+  async unfollow(id) {
+    const f = this.follows.find((x) => x.id === id);
+    if (!f || this.going.has("f:" + id)) return;
+    const waiting = f.waiting ? ` Its ${f.waiting === 1 ? "waiting game is" : f.waiting + " waiting games are"} cancelled too.` : "";
+    if (!window.confirm(`Stop following ${f.team}?${waiting}`)) return;
+    this.going.add("f:" + id);
+    this.paintFollows();
+    try {
+      await this.hass.callWS({ type: "iptv_manager/follow/remove", follow_id: id });
+      this.follows = this.follows.filter((x) => x.id !== id);
+      this.fsay(`Stopped following ${f.team}.`);
+    } catch (err) {
+      this.fsay((err && err.message) || "That didn't work.", true);
+    }
+    this.going.delete("f:" + id);
+    this.paintFollows();
+    this.refresh();
+  }
+
+  fsay(text, error = false) {
+    const m = this.fq(".fmsg");
+    m.textContent = text;
+    m.classList.toggle("error", error);
+  }
+
+  cancelAll() {
+    const ids = this.shown().filter((e) => !this.going.has(e.id)).map((e) => e.id);
+    if (!ids.length) return;
+    const what = ids.length === 1 ? "this one" : `all ${ids.length}`;
+    if (!window.confirm(`Cancel ${what}? This can't be undone.`)) return;
+    this.cancel(ids);
+  }
+}
+
+function clockText(ms) {
+  return new Date(ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+}
+
+function dayLabel(ms, now) {
+  const d = new Date(ms);
+  const start = (t) => { const x = new Date(t); x.setHours(0, 0, 0, 0); return x.getTime(); };
+  const days = Math.round((start(ms) - start(now)) / 86400000);
+  if (days === 0) return "Today";
+  if (days === 1) return "Tomorrow";
+  if (days === -1) return "Yesterday";
+  return d.toLocaleDateString([], { weekday: "long", month: "short", day: "numeric" });
+}
+
+function fromNow(ms, now) {
+  const mins = Math.max(0, Math.round((ms - now) / 60000));
+  if (mins < 1) return "now";
+  if (mins < 60) return `in ${mins} min`;
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  return `in ${h} h${m ? ` ${m} min` : ""}`;
 }
 
 class TVsView {

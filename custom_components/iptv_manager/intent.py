@@ -1,8 +1,13 @@
 """Voice: IPTVPlayChannel ("watch ESPN", "put on channel 205 in the bedroom", "watch ESPN on
 <playlist name>"), IPTVLastChannel ("go back", "last channel": the channel watched before),
 IPTVSetPlaylist ("use the <playlist name> playlist", "switch to the next playlist") and
-IPTVWhatsOn ("what's on ESPN", "what's on the TV") and IPTVFindProgram ("what channel is the
-Hawks game on": answers from the program guide, never tunes).
+IPTVWhatsOn ("what's on ESPN", "what's on the TV"), IPTVFindProgram ("what channel is the
+Hawks game on": answers from the program guide, never tunes) and IPTVTuneAtStart ("put the
+Hawks game on when it starts", or "put it on when it starts" after asking about a program:
+a tune at start, as in the guide), IPTVListScheduled ("what's set to come on": tunes at
+start and the asker's reminders) and IPTVCancelScheduled ("cancel the Hawks game tune at
+start", "cancel it", "cancel all tunes at start") and IPTVRemindMe ("remind me when the
+Hawks game starts", "remind me 10 minutes before it starts": the asker's phone).
 
 Home Assistant loads this file itself (intent platform). The handler also becomes a tool
 for AI conversation agents. Sentences for the built-in Assist agent ship separately as
@@ -13,6 +18,7 @@ sentences to the built-in agent.
 from __future__ import annotations
 
 import re
+import time
 from typing import TYPE_CHECKING
 
 from homeassistant.config_entries import ConfigEntryState
@@ -33,9 +39,12 @@ except ImportError:  # older versions
     import voluptuous as _schema
 
 from .const import CONF_ABSORBED, DOMAIN, SOURCE_VOICE
-from .epg import loop_channel_title, loose_name, norm_name, title_matches, title_words
+from .epg import AIR_LIVE, AIR_REPLAY, loop_channel_title, loose_name, norm_name, title_matches, title_words
 from .groups import Outcome, async_last_together, channel_for, find_group, join_names, run_together
+from .limits import channel_blocked
 from .models import search_channels
+from .scheduled import KIND_REMIND, KIND_TUNE, REMIND_BEFORE, REMIND_BEFORE_MAX, check_new, clash, get_scheduler
+from .follows import FOLLOW_MAX, find_follows, same_follow, search_word, team_name
 from .voice_text import Voice, speakable
 
 if TYPE_CHECKING:
@@ -49,6 +58,17 @@ INTENT_SET_PLAYLIST = "IPTVSetPlaylist"
 INTENT_WHATS_ON = "IPTVWhatsOn"
 INTENT_FIND_PROGRAM = "IPTVFindProgram"
 INTENT_LAST_CHANNEL = "IPTVLastChannel"
+INTENT_TUNE_AT_START = "IPTVTuneAtStart"
+INTENT_LIST_SCHEDULED = "IPTVListScheduled"
+INTENT_CANCEL_SCHEDULED = "IPTVCancelScheduled"
+INTENT_REMIND_ME = "IPTVRemindMe"
+INTENT_FOLLOW_TEAM = "IPTVFollowTeam"
+INTENT_UNFOLLOW_TEAM = "IPTVUnfollowTeam"
+INTENT_LIST_FOLLOWS = "IPTVListFollows"
+IT_MEMORY = f"{DOMAIN}_voice_it"  # the program last answered about, per voice device ("put it on...")
+IT_FOR = 600  # s it's remembered
+# Tune at start by voice never changes the channel at once: a program that's only on now
+# is answered ("already on"), so a loose match can't switch the TV unasked.
 NEXT_PLAYLIST = "next"  # playlist slot value of "switch to the next / other playlist" (any language)
 ALL_TVS = "all"  # tvs slot value of "on all the TVs" / "on the loft TVs" (any language)
 
@@ -60,6 +80,13 @@ async def async_setup_intents(hass: HomeAssistant) -> None:
     intent.async_register(hass, WhatsOnIntent())
     intent.async_register(hass, FindProgramIntent())
     intent.async_register(hass, LastChannelIntent())
+    intent.async_register(hass, TuneAtStartIntent())
+    intent.async_register(hass, ListScheduledIntent())
+    intent.async_register(hass, CancelScheduledIntent())
+    intent.async_register(hass, RemindMeIntent())
+    intent.async_register(hass, FollowTeamIntent())
+    intent.async_register(hass, UnfollowTeamIntent())
+    intent.async_register(hass, ListFollowsIntent())
 
 
 def _area_id(hass: HomeAssistant, name: str) -> str | None:
@@ -266,6 +293,37 @@ def _when(voice: Voice, timestamp: float) -> tuple[str, str | None]:
 
 
 GUIDE_SOON = 15 * 60  # a program starting within 15 minutes is tuned now
+
+
+def _air(voice: Voice, speech: str, program: dict) -> str:
+    """'... It's live' / '... It's a replay' for a game the guide marks (else unchanged)."""
+    air = program.get("air")
+    if air == AIR_LIVE:
+        return voice.say("air_live", text=speech)
+    if air == AIR_REPLAY:
+        return voice.say("air_replay", text=speech)
+    return speech
+
+
+def _air_title(voice: Voice, title: str, program: dict) -> str:
+    """'<title> live' / 'a replay of <title>' (else the title)."""
+    air = program.get("air")
+    if air == AIR_LIVE:
+        return voice.say("title_live", title=title)
+    if air == AIR_REPLAY:
+        return voice.say("title_replay", title=title)
+    return title
+
+
+def _replay_now(voice: Voice, speech: str, hits: list, best: dict, now: float) -> str:
+    """After a later live (or unmarked) airing, 'A replay is on <channel> now' when one is."""
+    if best.get("air") == AIR_REPLAY or best["start"] <= now:
+        return speech
+    replay = next((h for h in hits if h[1].get("air") == AIR_REPLAY and h[1]["start"] <= now), None)
+    if replay is None:
+        return speech
+    return f"{speech}. {voice.say('replay_on_now', channel=speakable(replay[0].name))}"
+
 
 
 def _spoken_error(intent_obj: intent.Intent, err: intent.IntentHandleError) -> intent.IntentResponse:
@@ -490,22 +548,13 @@ class PlayChannelIntent(intent.IntentHandler):
             query = query[:-2]  # number ranges can arrive as 205.0
         area_name = slots.get("area", {}).get("value")
         spoken_playlist = slots.get("playlist", {}).get("value")
+        # "put on the Hawks game when it starts" heard by a plain play sentence
+        query, at_start = _split_when_starts(query, voice)
 
         data = _hub_data(hass, voice)
-        tvs = list(data.tvs.values())
-        # Several TVs: "on all the loft TVs", "on every TV", "on <TV group name>".
-        many = _slot_tvs(hass, voice, tvs, data.groups, slots)
-        if many is None and not area_name:
-            query, many = _split_on_many(hass, voice, tvs, data.groups, query)
-        named_tv = None
-        if many is None and not area_name:
-            # "watch ESPN on the lounge TV": a TV named in the request.
-            query, named_tv = _split_on_tv(tvs, query, voice)
-        if many is not None and len(many) == 1:
-            named_tv, many = many[0], None
-        tv = (many[0] if many else None) or named_tv or _pick_tv(
-            hass, voice, tvs, area_name, intent_obj.device_id
-        )
+        query, tv, many = _voice_tvs(hass, voice, intent_obj, data, slots, query)
+        if at_start:
+            return await _async_tune_at_start(intent_obj, voice, data, tv, many, query)
 
         playlist = tv.active
         if (
@@ -546,21 +595,20 @@ class PlayChannelIntent(intent.IntentHandler):
                 now = dt_util.utcnow().timestamp()
                 if hits and hits[0][1]["start"] <= now + GUIDE_SOON:
                     channel, program = hits[0]
-                    speech = voice.say(
+                    speech = _air(voice, voice.say(
                         "guide_tuned", title=speakable(program["title"]), channel=speakable(channel.name)
-                    )
+                    ), program)
                 elif (channel := _loop_channel(playlist, show)) is None and hits:
                     # Later today or another day, and no 24/7 channel: say when and where.
                     later, program = hits[0]
+                    _remember(hass, intent_obj, later, program, playlist)
                     time, day = _when(voice, program["start"])
                     key = "guide_later_day" if day else "guide_later"
                     response.response_type = intent.IntentResponseType.QUERY_ANSWER
-                    response.async_set_speech(
-                        voice.say(
-                            key, title=speakable(program["title"]), time=time, day=day,
-                            channel=speakable(later.name),
-                        )
-                    )
+                    speech = _air(voice, voice.say(
+                        key, title=speakable(program["title"]), time=time, day=day, channel=speakable(later.name),
+                    ), program)
+                    response.async_set_speech(_replay_now(voice, speech, hits, program, now))
                     return response
         if channel is None and (channel := _find(playlist, query, voice)) is None:
             raise intent.IntentHandleError(voice.say("channel_not_found", channel=query, playlist=playlist.title))
@@ -779,7 +827,7 @@ class WhatsOnIntent(intent.IntentHandler):
             return _when(voice, timestamp)[0]
 
         current = programs[0]
-        name, title = speakable(channel.name), speakable(current["title"])
+        name, title = speakable(channel.name), _air_title(voice, speakable(current["title"]), current)
         if len(programs) > 1:
             speech = voice.say(
                 "whats_on", channel=name, title=title,
@@ -853,7 +901,7 @@ class FindProgramIntent(intent.IntentHandler):
         if not with_guide:
             raise intent.IntentHandleError(voice.say("no_guide", playlist=playlists[0].title))
 
-        hits = next((h for p in with_guide if (h := p.find_programs(spoken))), [])
+        found_in, hits = next(((p, h) for p in with_guide if (h := p.find_programs(spoken))), (None, []))
         response = intent_obj.create_response()
         response.response_type = intent.IntentResponseType.QUERY_ANSWER
         if not hits:
@@ -871,6 +919,7 @@ class FindProgramIntent(intent.IntentHandler):
             return loose_name(hit[1]["title"]) == loose_name(hit[0].name)
 
         channel, program = next((h for h in hits if not placeholder(h)), hits[0])
+        _remember(hass, intent_obj, channel, program, found_in)  # for "put it on when it starts"
         title, name = speakable(program["title"]), speakable(channel.name)
         now = dt_util.utcnow().timestamp()
         if placeholder((channel, program)):
@@ -880,9 +929,736 @@ class FindProgramIntent(intent.IntentHandler):
                 speech = voice.say("program_on_now", title=title, channel=name, end=_when(voice, program["end"])[0])
             else:
                 speech = voice.say("program_on_now_no_end", title=title, channel=name)
+            speech = _air(voice, speech, program)
         else:
             time, day = _when(voice, program["start"])
             key = "guide_later_day" if day else "guide_later"
-            speech = voice.say(key, title=title, time=time, day=day, channel=name)
+            speech = _replay_now(voice, _air(voice, voice.say(key, title=title, time=time, day=day, channel=name), program), hits, program, now)
         response.async_set_speech(speech)
+        return response
+
+
+# ------------------------------------------------------------------ tune at start by voice
+def _voice_tvs(
+    hass: HomeAssistant, voice: Voice, intent_obj: intent.Intent, data: IPTVData, slots: dict, query: str
+) -> tuple[str, TV, list[TV] | None]:
+    """(query without the TVs, lead TV, several TVs or None) from the slots and the request:
+    "on all the loft TVs", "on every TV", "on <TV group>", "on the lounge TV", the area, the
+    voice device's TV or area, the only TV."""
+    area_name = slots.get("area", {}).get("value")
+    tvs = list(data.tvs.values())
+    many = _slot_tvs(hass, voice, tvs, data.groups, slots)
+    if many is None and not area_name:
+        query, many = _split_on_many(hass, voice, tvs, data.groups, query)
+    named_tv = None
+    if many is None and not area_name:
+        # "watch ESPN on the lounge TV": a TV named in the request.
+        query, named_tv = _split_on_tv(tvs, query, voice)
+    if many is not None and len(many) == 1:
+        named_tv, many = many[0], None
+    tv = (many[0] if many else None) or named_tv or _pick_tv(hass, voice, tvs, area_name, intent_obj.device_id)
+    return query, tv, many
+
+
+def _split_when_starts(query: str, voice: Voice) -> tuple[str, bool]:
+    """'the Hawks game when it starts' -> ('the Hawks game', True)."""
+    folded = " ".join(query.casefold().split())
+    for phrase in sorted(voice.words("start_words"), key=len, reverse=True):
+        if folded == phrase:
+            return "", True
+        if folded.endswith(" " + phrase):
+            return " ".join(query.split()[: -len(phrase.split())]), True
+    return query, False
+
+
+def _remember(hass: HomeAssistant, intent_obj: intent.Intent, channel: Channel, program: dict, playlist) -> None:
+    """The program just answered about, for "put it on when it starts" from the same device."""
+    if playlist is None:
+        return
+    hass.data.setdefault(IT_MEMORY, {})[intent_obj.device_id or ""] = (
+        time.time(), channel.name, {k: program[k] for k in ("title", "start", "end") if k in program}, playlist.playlist_id,
+    )
+
+
+def _recall(hass: HomeAssistant, intent_obj: intent.Intent) -> tuple[str, dict, str] | None:
+    found = hass.data.get(IT_MEMORY, {}).get(intent_obj.device_id or "")
+    if found is None or time.time() - found[0] > IT_FOR or found[2].get("end", 0) <= time.time():
+        return None
+    return found[1], found[2], found[3]
+
+
+def _future_program(
+    intent_obj: intent.Intent, voice: Voice, tv: TV, query: str, what_key: str, on_now_key: str
+) -> tuple[PlaylistCoordinator, Channel, dict]:
+    """(playlist, channel, program) of the program's next airing in the TV's guides, or the
+    program just asked about for "it". A program only on now is answered (on_now_key)."""
+    hass = intent_obj.hass
+    raw = query.split()
+    if raw and raw[-1].casefold() in voice.words("tv_joiners"):
+        raw = raw[:-1]  # "put the Hawks game on when it starts"
+    words = _request_words(" ".join(raw), voice)
+    full = voice.strip_leading(raw)  # "the tonight show" -> "tonight show" (event word kept)
+    playlists = [p for p in [tv.active, *(p for p in tv.playlists if p is not tv.active)] if p is not None and p.data is not None]
+    if not playlists:
+        raise intent.IntentHandleError(voice.say("no_playlist_loaded", tv=tv.name))
+    if not words or set(w.casefold() for w in words) <= voice.words("it_words"):
+        # "put it on when it starts": the program just asked about
+        if (known := _recall(hass, intent_obj)) is None:
+            raise intent.IntentHandleError(voice.say(what_key))
+        name, program, pid = known
+        pool = next((p for p in playlists if p.playlist_id == pid), None) or playlists[0]
+        if (channel := pool.channel_by_name(name)) is None:
+            raise intent.IntentHandleError(voice.say("channel_not_found", channel=speakable(name), playlist=pool.title))
+    else:
+        with_guide = [p for p in playlists if p.guide is not None]
+        if not with_guide:
+            raise intent.IntentHandleError(voice.say("no_guide", playlist=playlists[0].title))
+        now = dt_util.utcnow().timestamp()
+        real = lambda h: loose_name(h[1]["title"]) != loose_name(h[0].name)  # not a team channel's placeholder
+        pool = hit = on_now = None
+        # every word said first ("tonight show"), then without a trailing event word ("tonight")
+        for text in dict.fromkeys(t for t in (" ".join(full), " ".join(words)) if t):
+            for p in with_guide:
+                hits = p.find_programs(text)
+                later = [h for h in hits if h[1]["start"] > now]
+                if later:
+                    pool, hit = p, next((h for h in later if real(h)), later[0])
+                    break
+                on_now = on_now or next((h for h in hits if real(h)), hits[0] if hits else None)
+            if hit is not None:
+                break
+        if hit is None:
+            if on_now is not None:
+                raise intent.IntentHandleError(
+                    voice.say(on_now_key, title=speakable(on_now[1]["title"]), channel=speakable(on_now[0].name))
+                )
+            raise intent.IntentHandleError(voice.say("program_not_found", title=" ".join(full or words)))
+        channel, program = hit
+    if program["start"] <= dt_util.utcnow().timestamp():  # "it" = a program that's on
+        raise intent.IntentHandleError(voice.say(on_now_key, title=speakable(program["title"]), channel=speakable(channel.name)))
+    return pool, channel, program
+
+
+async def _async_tune_at_start(
+    intent_obj: intent.Intent, voice: Voice, data: IPTVData, tv: TV, many: list[TV] | None, query: str
+) -> intent.IntentResponse:
+    """Find the program's next airing in the guide and set a tune at start for the TV (or
+    TVs). Never tunes now: a program only on now gets an answer."""
+    hass = intent_obj.hass
+    pool, channel, program = _future_program(intent_obj, voice, tv, query, "tune_at_start_what", "tune_at_start_on_now")
+    title, name = speakable(program["title"]), speakable(channel.name)
+    response = intent_obj.create_response()
+    now = dt_util.utcnow().timestamp()
+    if channel_blocked(tv, data.limits, channel, SOURCE_VOICE, intent_obj.context):
+        raise intent.IntentHandleError(voice.say("tune_at_start_blocked", channel=name, tv=tv.name))
+    scheduler = get_scheduler(hass)
+    if scheduler is None:
+        raise intent.IntentHandleError(voice.say("tune_at_start_refused", reason="IPTV Manager is still starting"))
+    targets = many or [tv]
+    target = join_names([t.name for t in targets], voice.text("and_word"))
+    new = {
+        "player": tv.player,
+        "tv_group": None,
+        "players": [t.player for t in targets],
+        "target_name": target,
+        "playlist_id": pool.playlist_id,
+        "channel": channel.name,
+        "number": channel.number,
+        "title": " ".join(str(program["title"]).split()) or channel.name,
+        "start": program["start"],
+        "end": program["end"],
+        "user_id": intent_obj.context.user_id if intent_obj.context else None,
+        "kind": KIND_TUNE,
+        "source": SOURCE_VOICE,
+    }
+    clock, day = _when(voice, program["start"])
+    if (other := clash(scheduler.entries, new)) is not None:
+        if other["channel"] == new["channel"]:
+            raise intent.IntentHandleError(voice.say("tune_at_start_already", tv=target, title=title))
+        raise intent.IntentHandleError(
+            voice.say("tune_at_start_clash", tv=other.get("target_name") or target, title=speakable(other["title"]), time=clock)
+        )
+    if (why := check_new(scheduler.entries, new, now)) is not None:
+        raise intent.IntentHandleError(voice.say("tune_at_start_refused", reason=why))
+    scheduler.add(new)
+    key = "tune_at_start_set_day" if day else "tune_at_start_set"
+    response.async_set_speech(_air(voice, voice.say(key, tv=target, channel=name, title=title, time=clock, day=day), program))
+    return response
+
+
+class TuneAtStartIntent(intent.IntentHandler):
+    """Put a program on when it starts (a tune at start, like the guide's)."""
+
+    intent_type = INTENT_TUNE_AT_START
+    description = (
+        "Sets a TV controlled by IPTV Manager to change to a show or sports event when it "
+        "starts, by finding it in the IPTV program guide (within the next day). If it's on "
+        "already, puts it on now. Give the show or event (for example the Harbor City Hawks "
+        "game), optionally the room or TV. 'it' means the program the user just asked about."
+    )
+
+    @property
+    def slot_schema(self) -> dict:
+        return {
+            _schema.Required("program"): intent.non_empty_string,
+            _schema.Optional("area"): cv.string,
+            _schema.Optional("tvs"): cv.string,
+            _schema.Optional("tv_group"): cv.string,
+        }
+
+    async def async_handle(self, intent_obj: intent.Intent) -> intent.IntentResponse:
+        try:
+            return await self._async_handle(intent_obj)
+        except intent.IntentHandleError as err:
+            return _spoken_error(intent_obj, err)
+
+    async def _async_handle(self, intent_obj: intent.Intent) -> intent.IntentResponse:
+        hass = intent_obj.hass
+        voice = Voice(intent_obj.language)
+        slots = self.async_validate_slots(intent_obj.slots)
+        query, _ = _split_when_starts(str(slots["program"]["value"]).strip(), voice)
+        data = _hub_data(hass, voice)
+        query, tv, many = _voice_tvs(hass, voice, intent_obj, data, slots, query)
+        return await _async_tune_at_start(intent_obj, voice, data, tv, many, query)
+
+
+
+# ------------------------------------------------------------------ remind me by voice
+def _remind_tv(
+    hass: HomeAssistant, voice: Voice, intent_obj: intent.Intent, data: IPTVData, slots: dict, query: str
+) -> tuple[str, TV]:
+    """(query without the TV, the TV whose Play button the reminder gets). Asked from a
+    phone with several TVs and none named: the only TV that's on, else the first one, rather
+    than asking which (the reminder is for the person; the TV only matters for Play)."""
+    named = any(slots.get(k, {}).get("value") for k in ("area", "tvs", "tv_group"))
+    try:
+        query, tv, _many = _voice_tvs(hass, voice, intent_obj, data, slots, query)
+        return query, tv
+    except intent.IntentHandleError:
+        if named:
+            raise
+    tvs = list(data.tvs.values())
+    awake = [tv for tv in tvs if not tv.is_asleep]
+    return query, (awake[0] if len(awake) == 1 else tvs[0])
+
+
+async def _async_remind_me(
+    intent_obj: intent.Intent, voice: Voice, data: IPTVData, tv: TV, query: str, before: int | None
+) -> intent.IntentResponse:
+    """Find the program's next airing and set a reminder for the person asking (their phones,
+    else a Home Assistant notification), `before` minutes ahead (default REMIND_BEFORE).
+    Needs a signed-in user: a voice speaker can't say whose phone."""
+    user_id = intent_obj.context.user_id if intent_obj.context else None
+    if user_id is None:
+        raise intent.IntentHandleError(voice.say("remind_no_user"))
+    pool, channel, program = _future_program(intent_obj, voice, tv, query, "remind_what", "remind_on_now")
+    title, name = speakable(program["title"]), speakable(channel.name)
+    if channel_blocked(tv, data.limits, channel, SOURCE_VOICE, intent_obj.context):
+        raise intent.IntentHandleError(voice.say("tune_at_start_blocked", channel=name, tv=tv.name))
+    if (scheduler := get_scheduler(intent_obj.hass)) is None:
+        raise intent.IntentHandleError(voice.say("tune_at_start_refused", reason="IPTV Manager is still starting"))
+    minutes = REMIND_BEFORE if before is None else max(0, min(REMIND_BEFORE_MAX, int(before)))
+    new = {
+        "player": tv.player,
+        "tv_group": None,
+        "players": [tv.player],
+        "target_name": tv.name,
+        "playlist_id": pool.playlist_id,
+        "channel": channel.name,
+        "number": channel.number,
+        "title": " ".join(str(program["title"]).split()) or channel.name,
+        "start": program["start"],
+        "end": program["end"],
+        "user_id": user_id,
+        "kind": KIND_REMIND,
+        "before": minutes,
+        "source": SOURCE_VOICE,
+    }
+    if (why := check_new(scheduler.entries, new, dt_util.utcnow().timestamp())) is not None:
+        raise intent.IntentHandleError(voice.say("tune_at_start_refused", reason=why))
+    scheduler.add(new)
+    clock, day = _when(voice, program["start"])
+    when = voice.say("when_day", day=day, time=clock) if day else voice.say("when_today", time=clock)
+    where = voice.text("remind_where_phone" if scheduler.phones_of(user_id) else "remind_where_ha")
+    key = "remind_set_at_start" if minutes == 0 else "remind_set_one" if minutes == 1 else "remind_set"
+    response = intent_obj.create_response()
+    response.async_set_speech(_air(voice, voice.say(key, where=where, minutes=minutes, title=title, channel=name, when=when), program))
+    return response
+
+
+class RemindMeIntent(intent.IntentHandler):
+    """Remind me before a program starts (a reminder, like the guide's Remind me)."""
+
+    intent_type = INTENT_REMIND_ME
+    description = (
+        "Reminds the user before a show or sports event in the IPTV program guide starts "
+        "(within the next day): a notification on their phone with a button to play it on the "
+        "TV. Give the show or event, optionally minutes before (default 5) and the TV. 'it' "
+        "means the program the user just asked about. Needs a signed-in user."
+    )
+
+    @property
+    def slot_schema(self) -> dict:
+        return {
+            _schema.Required("program"): intent.non_empty_string,
+            _schema.Optional("minutes"): cv.string,  # a number range: "10" or "10.0"
+            _schema.Optional("area"): cv.string,
+            _schema.Optional("tvs"): cv.string,
+            _schema.Optional("tv_group"): cv.string,
+        }
+
+    async def async_handle(self, intent_obj: intent.Intent) -> intent.IntentResponse:
+        try:
+            return await self._async_handle(intent_obj)
+        except intent.IntentHandleError as err:
+            return _spoken_error(intent_obj, err)
+
+    async def _async_handle(self, intent_obj: intent.Intent) -> intent.IntentResponse:
+        hass = intent_obj.hass
+        voice = Voice(intent_obj.language)
+        slots = self.async_validate_slots(intent_obj.slots)
+        query, _ = _split_when_starts(str(slots["program"]["value"]).strip(), voice)
+        data = _hub_data(hass, voice)
+        query, tv = _remind_tv(hass, voice, intent_obj, data, slots, query)
+        spoken = str(slots.get("minutes", {}).get("value") or "").strip()
+        before = int(float(spoken)) if re.fullmatch(r"\d+(\.0+)?", spoken) else None
+        return await _async_remind_me(intent_obj, voice, data, tv, query, before)
+
+# ------------------------------------------------------------------ what's set, and cancelling it
+def _scope_tvs(
+    hass: HomeAssistant, voice: Voice, data: IPTVData, slots: dict, query: str
+) -> tuple[str, list[TV] | None]:
+    """(query without the TVs, the TVs named) for listing or cancelling: the area's TVs, a
+    TV group, "all the loft TVs", "the lounge TV". None = every TV (nothing named: what's set
+    is the household's, wherever it was asked)."""
+    tvs = list(data.tvs.values())
+    if (many := _slot_tvs(hass, voice, tvs, data.groups, slots)) is not None:
+        return query, many
+    if area_name := slots.get("area", {}).get("value"):
+        return query, _area_tvs(hass, voice, tvs, area_name)
+    if query:
+        query, many = _split_on_many(hass, voice, tvs, data.groups, query)
+        if many:
+            return query, many
+        query, tv = _split_on_tv(tvs, query, voice)
+        if tv is not None:
+            return query, [tv]
+    return query, None
+
+
+def _visible_scheduled(entries: list[dict], players: set[str] | None, user_id: str | None, kind: str | None) -> list[dict]:
+    """What voice can see, soonest first: tunes at start on these TVs (None = any), and the
+    asker's own reminders (a voice satellite has no user, so it sees no reminders)."""
+    found = []
+    for e in entries:
+        k = e.get("kind") if e.get("kind") == "remind" else "tune"
+        if kind and k != kind:
+            continue
+        if players is not None and not players & set(e.get("players") or [e["player"]]):
+            continue
+        if k == "remind" and (user_id is None or e.get("user_id") != user_id):
+            continue
+        found.append(e)
+    return sorted(found, key=lambda e: (e["start"], e.get("kind") == "remind"))
+
+
+def _scheduled_item(voice: Voice, entry: dict, tv_names: dict[str, str]) -> str:
+    """'the Hawks game at 7:00 PM on Living Room TV' / 'a reminder for ... Thursday at 8:00 PM'."""
+    clock, day = _when(voice, entry["start"])
+    when = voice.say("when_day", day=day, time=clock) if day else voice.say("when_today", time=clock)
+    title = speakable(entry["title"])
+    if entry.get("kind") == "remind":
+        return voice.say("scheduled_remind", title=title, when=when)
+    tv = entry.get("target_name") or tv_names.get(entry["player"]) or entry["player"]
+    return voice.say("scheduled_tune", title=title, when=when, tv=tv)
+
+
+def _scheduled_items(voice: Voice, entries: list[dict], tv_names: dict[str, str]) -> str:
+    """The entries read out: at most `scheduled_spoken`, then 'and N more'."""
+    most = int(voice.text("scheduled_spoken"))
+    items = [_scheduled_item(voice, e, tv_names) for e in entries[:most]]
+    if len(entries) > most:
+        return ", ".join(items) + ", " + voice.say("and_more", more=len(entries) - most)
+    return join_names(items, voice.text("and_word"))
+
+
+def _match_scheduled(entries: list[dict], text: str, voice: Voice) -> list[dict]:
+    """Entries whose title (or channel) has every word said: all of them first ("tonight
+    show"), then without a trailing event word ("the Hawks game" -> "Hawks")."""
+    raw = text.split()
+    tries = [title_words(" ".join(voice.strip_leading(raw))), title_words(" ".join(_request_words(text, voice)))]
+    for words in tries:
+        if not words:
+            continue
+        hits = [e for e in entries if title_matches(words, e["title"]) or title_matches(words, e["channel"])]
+        if hits:
+            return hits
+    return []
+
+
+def _one_program(entries: list[dict]) -> bool:
+    """Every entry is the same program (one title at one time, perhaps on several TVs)."""
+    return len({(e["start"], loose_name(e["title"])) for e in entries}) == 1
+
+
+class ListScheduledIntent(intent.IntentHandler):
+    """What's set to come on when it starts (and the asker's reminders)."""
+
+    intent_type = INTENT_LIST_SCHEDULED
+    description = (
+        "Lists the shows and events IPTV Manager is set to put on when they start (tune at "
+        "start), soonest first, and the user's own reminders. Optionally for one room or TV."
+    )
+
+    @property
+    def slot_schema(self) -> dict:
+        return {
+            _schema.Optional("area"): cv.string,
+            _schema.Optional("tvs"): cv.string,
+            _schema.Optional("tv_group"): cv.string,
+            _schema.Optional("kind"): cv.string,
+        }
+
+    async def async_handle(self, intent_obj: intent.Intent) -> intent.IntentResponse:
+        try:
+            return await self._async_handle(intent_obj)
+        except intent.IntentHandleError as err:
+            return _spoken_error(intent_obj, err)
+
+    async def _async_handle(self, intent_obj: intent.Intent) -> intent.IntentResponse:
+        hass = intent_obj.hass
+        voice = Voice(intent_obj.language)
+        slots = self.async_validate_slots(intent_obj.slots)
+        data = _hub_data(hass, voice)
+        _, tvs = _scope_tvs(hass, voice, data, slots, "")
+        scheduler = get_scheduler(hass)
+        user_id = intent_obj.context.user_id if intent_obj.context else None
+        kind = slots.get("kind", {}).get("value") or None
+        players = {tv.player for tv in tvs} if tvs is not None else None
+        entries = _visible_scheduled(scheduler.entries if scheduler else [], players, user_id, kind)
+        response = intent_obj.create_response()
+        response.async_set_speech(_scheduled_speech(voice, entries, tvs, data, kind))
+        return response
+
+
+def _scheduled_speech(voice: Voice, entries: list[dict], tvs: list[TV] | None, data: IPTVData, kind: str | None = None) -> str:
+    if not entries:
+        if kind == KIND_REMIND:
+            return voice.say("reminders_none")
+        if tvs:
+            return voice.say("scheduled_none_tv", tv=join_names([t.name for t in tvs], voice.text("and_word")))
+        return voice.say("scheduled_none")
+    items = _scheduled_items(voice, entries, {p: t.name for p, t in data.tvs.items()})
+    if len(entries) == 1:
+        return voice.say("scheduled_one", items=items)
+    return voice.say("scheduled_many", count=len(entries), items=items)
+
+
+async def _async_cancel_scheduled(
+    intent_obj: intent.Intent, voice: Voice, data: IPTVData, scheduler, tvs: list[TV] | None,
+    query: str, kind: str | None, every: bool,
+) -> str:
+    """Cancel what the request names and say what went. Nothing named ("cancel it", "cancel
+    the tune at start"): the program just asked about, else the only one set. Several
+    different programs match: ask which (nothing cancelled). "all": every one in scope."""
+    hass = intent_obj.hass
+    user_id = intent_obj.context.user_id if intent_obj.context else None
+    players = {tv.player for tv in tvs} if tvs is not None else None
+    scope = _visible_scheduled(scheduler.entries, players, user_id, kind)
+    tv_names = {p: t.name for p, t in data.tvs.items()}
+    if not scope:
+        if kind == KIND_REMIND:
+            raise intent.IntentHandleError(voice.say("reminders_none"))
+        if tvs:
+            raise intent.IntentHandleError(
+                voice.say("scheduled_none_tv", tv=join_names([t.name for t in tvs], voice.text("and_word")))
+            )
+        raise intent.IntentHandleError(voice.say("scheduled_none"))
+    raw = query.split()
+    if raw and raw[-1].casefold() in voice.words("tv_joiners"):
+        raw = raw[:-1]  # "don't put the Hawks game on when it starts"
+    query = " ".join(raw)
+    words = voice.strip_leading(raw)
+    if every:
+        # "cancel all tunes at start", or all of one program's ("cancel all the Hawks games")
+        chosen = scope if not words or {w.casefold() for w in words} <= voice.words("it_words") else _match_scheduled(scope, query, voice)
+        if not chosen:
+            raise intent.IntentHandleError(
+                voice.say("cancel_no_match", title=" ".join(words), items=_scheduled_items(voice, scope, tv_names))
+            )
+    elif not words or {w.casefold() for w in words} <= voice.words("it_words"):
+        known = _recall(hass, intent_obj)
+        chosen = [e for e in scope if known and e["channel"] == known[0] and e["start"] == known[1].get("start")]
+        if not chosen:
+            if not _one_program(scope):
+                raise intent.IntentHandleError(voice.say("cancel_which", items=_scheduled_items(voice, scope, tv_names)))
+            chosen = scope
+    else:
+        chosen = _match_scheduled(scope, query, voice)
+        if not chosen:
+            raise intent.IntentHandleError(
+                voice.say("cancel_no_match", title=" ".join(words), items=_scheduled_items(voice, scope, tv_names))
+            )
+        if not _one_program(chosen):
+            raise intent.IntentHandleError(voice.say("cancel_which", items=_scheduled_items(voice, chosen, tv_names)))
+    # Whoever set it, or an admin (as in the guide); a voice satellite (no user) speaks for
+    # the household, as when it sets one.
+    admin = True
+    if user_id is not None:
+        user = await hass.auth.async_get_user(user_id)
+        admin = user is not None and user.is_admin
+    allowed = [e for e in chosen if admin or e.get("user_id") == user_id]
+    if not allowed:
+        raise intent.IntentHandleError(voice.say("cancel_not_yours", title=speakable(chosen[0]["title"])))
+    for e in allowed:
+        scheduler.remove(e["id"])
+    return voice.say("cancelled", items=_scheduled_items(voice, allowed, tv_names))
+
+
+class CancelScheduledIntent(intent.IntentHandler):
+    """Cancel a tune at start (or the asker's reminder) by voice."""
+
+    intent_type = INTENT_CANCEL_SCHEDULED
+    description = (
+        "Cancels a tune at start set in IPTV Manager (a show or event set to come on when it "
+        "starts), or the user's own reminder. Give the show, event or channel; 'it' means "
+        "the program just asked about; all = every one (optionally in a room or on a TV)."
+    )
+
+    @property
+    def slot_schema(self) -> dict:
+        return {
+            _schema.Optional("program"): cv.string,
+            _schema.Optional("area"): cv.string,
+            _schema.Optional("tvs"): cv.string,
+            _schema.Optional("tv_group"): cv.string,
+            _schema.Optional("kind"): cv.string,
+            _schema.Optional("all"): cv.string,
+        }
+
+    async def async_handle(self, intent_obj: intent.Intent) -> intent.IntentResponse:
+        try:
+            return await self._async_handle(intent_obj)
+        except intent.IntentHandleError as err:
+            return _spoken_error(intent_obj, err)
+
+    async def _async_handle(self, intent_obj: intent.Intent) -> intent.IntentResponse:
+        hass = intent_obj.hass
+        voice = Voice(intent_obj.language)
+        slots = self.async_validate_slots(intent_obj.slots)
+        query, _ = _split_when_starts(str(slots.get("program", {}).get("value") or "").strip(), voice)
+        data = _hub_data(hass, voice)
+        query, tvs = _scope_tvs(hass, voice, data, slots, query)
+        if (scheduler := get_scheduler(hass)) is None:
+            raise intent.IntentHandleError(voice.say("scheduled_none"))
+        kind = slots.get("kind", {}).get("value") or None
+        every = bool(slots.get("all", {}).get("value"))
+        speech = await _async_cancel_scheduled(intent_obj, voice, data, scheduler, tvs, query, kind, every)
+        response = intent_obj.create_response()
+        response.async_set_speech(speech)
+        return response
+
+
+# ------------------------------------------------------------------ following a team
+def _visible_follows(follows: list[dict], user_id: str | None, kind: str | None = None) -> list[dict]:
+    """The follows a person hears about: every tune follow (the household's TVs) and their
+    own reminder follows."""
+    return [
+        f for f in follows
+        if (kind is None or f["kind"] == kind)
+        and (f["kind"] == KIND_TUNE or (user_id is not None and f.get("user_id") == user_id))
+    ]
+
+
+def _follow_items(voice: Voice, follows: list[dict]) -> list[str]:
+    """The asker's reminder follows together ("Hawks and Kings, with reminders for you"),
+    then each TV follow ("Bears on Living Room TV")."""
+    items = []
+    if teams := [f["team"] for f in follows if f["kind"] == KIND_REMIND]:
+        items.append(voice.say("follow_item_remind", team=join_names(teams, voice.text("and_word"))))
+    items += [
+        voice.say("follow_item_tune", team=f["team"], tv=f.get("target_name") or "the TV")
+        for f in follows if f["kind"] != KIND_REMIND
+    ]
+    return items
+
+
+async def _async_follow(
+    intent_obj: intent.Intent, voice: Voice, data: IPTVData, slots: dict, team_said: str, kind: str, before: int | None
+) -> str:
+    """Follow a team: every live game of theirs in the guide becomes a reminder for the
+    person asking (kind remind) or a tune at start on the TV (kind tune). Says the next one."""
+    hass = intent_obj.hass
+    team = team_name(team_said)
+    if not search_word(team):
+        raise intent.IntentHandleError(voice.say("follow_what"))
+    user_id = intent_obj.context.user_id if intent_obj.context else None
+    if kind == KIND_REMIND:
+        if user_id is None:
+            raise intent.IntentHandleError(voice.say("follow_no_user"))
+        _, tv = _remind_tv(hass, voice, intent_obj, data, slots, "")
+        targets = [tv]
+    else:
+        _, tv, many = _voice_tvs(hass, voice, intent_obj, data, slots, "")
+        targets = many or [tv]
+    if (scheduler := get_scheduler(hass)) is None:
+        raise intent.IntentHandleError(voice.say("tune_at_start_refused", reason="IPTV Manager is still starting"))
+    target = join_names([t.name for t in targets], voice.text("and_word"))
+    new = {
+        "team": team,
+        "kind": kind,
+        "player": tv.player,
+        "players": [t.player for t in targets],
+        "tv_group": None,
+        "target_name": target,
+        "user_id": user_id,
+        "live_only": True,
+        "source": SOURCE_VOICE,
+    }
+    minutes = 0
+    if kind == KIND_REMIND:
+        minutes = REMIND_BEFORE if before is None else max(0, min(REMIND_BEFORE_MAX, int(before)))
+        new["before"] = minutes
+    if (same := next((f for f in scheduler.follows if same_follow(f, new)), None)) is not None:
+        raise intent.IntentHandleError(voice.say("follow_already", team=same["team"]))
+    if len(scheduler.follows) >= FOLLOW_MAX:
+        raise intent.IntentHandleError(voice.say("follow_full", max=FOLLOW_MAX))
+    follow = scheduler.add_follow(new)
+    await scheduler.async_scan([follow["id"]])
+    if kind == KIND_REMIND:
+        where = voice.text("remind_where_phone" if scheduler.phones_of(user_id) else "remind_where_ha")
+        key = "follow_remind_at_start" if minutes == 0 else "follow_remind_one" if minutes == 1 else "follow_remind"
+        speech = voice.say(key, where=where, minutes=minutes, team=follow["team"])
+    else:
+        speech = voice.say("follow_tune", team=follow["team"], tv=target)
+    nxt = scheduler.next_of(follow["id"])
+    if nxt is None:
+        return speech + ". " + voice.say("follow_none_yet", team=follow["team"])
+    clock, day = _when(voice, nxt["start"])
+    when = voice.say("when_day", day=day, time=clock) if day else voice.say("when_today", time=clock)
+    return speech + ". " + voice.say("follow_next", title=speakable(nxt["title"]), when=when, channel=speakable(nxt["channel"]))
+
+
+async def _async_unfollow(intent_obj: intent.Intent, voice: Voice, scheduler, team_said: str, kind: str | None) -> str:
+    """Stop following the team said (the asker's own reminders, or a TV's tunes); its
+    waiting tunes and reminders go too."""
+    hass = intent_obj.hass
+    user_id = intent_obj.context.user_id if intent_obj.context else None
+    team = team_name(team_said)
+    if not search_word(team):
+        raise intent.IntentHandleError(voice.say("follow_what"))
+    chosen = find_follows(_visible_follows(scheduler.follows, user_id, kind), team)
+    if not chosen:
+        raise intent.IntentHandleError(voice.say("unfollow_none", team=team))
+    admin = True  # a voice satellite (no user) speaks for the household
+    if user_id is not None:
+        user = await hass.auth.async_get_user(user_id)
+        admin = user is not None and user.is_admin
+    allowed = [f for f in chosen if admin or f.get("user_id") == user_id]
+    if not allowed:
+        raise intent.IntentHandleError(voice.say("unfollow_not_yours", team=chosen[0]["team"]))
+    cancelled = sum(scheduler.remove_follow(f["id"]) or 0 for f in allowed)
+    names = join_names(list(dict.fromkeys(f["team"] for f in allowed)), voice.text("and_word"))
+    if cancelled:
+        return voice.say("unfollowed_cancelled", team=names, count=cancelled)
+    return voice.say("unfollowed", team=names)
+
+
+def _follows_speech(voice: Voice, follows: list[dict]) -> str:
+    if not follows:
+        return voice.say("follows_none")
+    items = join_names(_follow_items(voice, follows), voice.text("and_word"))
+    return voice.say("follows_list", items=items)
+
+
+class _TeamIntent(intent.IntentHandler):
+    async def async_handle(self, intent_obj: intent.Intent) -> intent.IntentResponse:
+        try:
+            return await self._async_handle(intent_obj)
+        except intent.IntentHandleError as err:
+            return _spoken_error(intent_obj, err)
+
+    async def _async_handle(self, intent_obj: intent.Intent) -> intent.IntentResponse:
+        raise NotImplementedError
+
+
+class FollowTeamIntent(_TeamIntent):
+    """Follow a team: remind me / put it on whenever they play live."""
+
+    intent_type = INTENT_FOLLOW_TEAM
+    description = (
+        "Follows a sports team in the IPTV program guide: from now on, every live game of "
+        "theirs gets a reminder for the user (kind remind, optionally minutes before) or is "
+        "put on the TV when it starts (kind tune, optionally a room or TV). Replays are skipped."
+    )
+
+    @property
+    def slot_schema(self) -> dict:
+        return {
+            _schema.Required("team"): intent.non_empty_string,
+            _schema.Optional("kind"): cv.string,
+            _schema.Optional("minutes"): cv.string,
+            _schema.Optional("area"): cv.string,
+            _schema.Optional("tvs"): cv.string,
+            _schema.Optional("tv_group"): cv.string,
+        }
+
+    async def _async_handle(self, intent_obj: intent.Intent) -> intent.IntentResponse:
+        hass = intent_obj.hass
+        voice = Voice(intent_obj.language)
+        slots = self.async_validate_slots(intent_obj.slots)
+        data = _hub_data(hass, voice)
+        kind = KIND_TUNE if slots.get("kind", {}).get("value") == KIND_TUNE else KIND_REMIND
+        spoken = str(slots.get("minutes", {}).get("value") or "").strip()
+        before = int(float(spoken)) if re.fullmatch(r"\d+(\.0+)?", spoken) else None
+        speech = await _async_follow(intent_obj, voice, data, slots, str(slots["team"]["value"]).strip(), kind, before)
+        response = intent_obj.create_response()
+        response.async_set_speech(speech)
+        return response
+
+
+class UnfollowTeamIntent(_TeamIntent):
+    """Stop following a team."""
+
+    intent_type = INTENT_UNFOLLOW_TEAM
+    description = (
+        "Stops following a sports team in IPTV Manager: no more reminders or tunes at start "
+        "for its games (the waiting ones are cancelled)."
+    )
+
+    @property
+    def slot_schema(self) -> dict:
+        return {_schema.Required("team"): intent.non_empty_string, _schema.Optional("kind"): cv.string}
+
+    async def _async_handle(self, intent_obj: intent.Intent) -> intent.IntentResponse:
+        hass = intent_obj.hass
+        voice = Voice(intent_obj.language)
+        slots = self.async_validate_slots(intent_obj.slots)
+        _hub_data(hass, voice)
+        if (scheduler := get_scheduler(hass)) is None:
+            raise intent.IntentHandleError(voice.say("follows_none"))
+        kind = slots.get("kind", {}).get("value") or None
+        speech = await _async_unfollow(intent_obj, voice, scheduler, str(slots["team"]["value"]).strip(), kind)
+        response = intent_obj.create_response()
+        response.async_set_speech(speech)
+        return response
+
+
+class ListFollowsIntent(_TeamIntent):
+    """Which teams are followed."""
+
+    intent_type = INTENT_LIST_FOLLOWS
+    description = "Lists the sports teams IPTV Manager follows (reminders for the user, or tunes at start on a TV)."
+
+    @property
+    def slot_schema(self) -> dict:
+        return {}
+
+    async def _async_handle(self, intent_obj: intent.Intent) -> intent.IntentResponse:
+        voice = Voice(intent_obj.language)
+        scheduler = get_scheduler(intent_obj.hass)
+        user_id = intent_obj.context.user_id if intent_obj.context else None
+        follows = _visible_follows(scheduler.follows if scheduler else [], user_id)
+        response = intent_obj.create_response()
+        response.async_set_speech(_follows_speech(voice, follows))
         return response

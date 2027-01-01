@@ -104,4 +104,48 @@ check(L("24/7: Big Bang Theory") == "Big Bang Theory" and L("24/7 STAR WARS") ==
 check(L("US: 24/7 Seinfeld") == "Seinfeld" and L("## 24/7 SITCOMS") == "SITCOMS" and L("24/7-Friends") == "Friends", "24/7 after a country prefix or marks")
 check(L("CBS News 24/7") is None and L("US: CBS NEWS 24/7 HD") is None, "news channels ending in 24/7 aren't loops")
 check(L("247 Sports") is None and L("24/70 x") is None and L("ESPN") is None, "not 24/7")
+_u = epg.Guide(programmes={"a": [(NOW, NOW + 10, "A"), (NOW + 10, NOW + 100, "B")], "b": [(NOW, NOW + 200, "C")], "c": [(NOW, NOW + 9000, "Long")], "d": []})
+check(_u.until() == NOW + 200 and epg.Guide().until() is None, "until = median last end (one long guide doesn't count; empty = None)")
+# ---------------------------------------------------------------- live and replays
+TAG = "\u1d38\u1da6\u1d5b\u1d49"
+live, game, air = epg.is_live, epg.is_game, epg.airing
+check(live(f"NHL Hockey: Hawks at Kings  {TAG}") and live("Live: Hawks at Kings") and live("Hawks at Kings (Live)")
+      and live("NHL Hockey: Hawks at Kings LIVE"), "live marks: tag, Live: prefix, (Live), LIVE in capitals")
+check(not live("Live with Kelly and Mark") and not live("NFL Live") and not live("HAWKS AT KINGS LIVE") and not live("Alive and Well"),
+      "not live: show names, an all-capitals title, words containing live")
+for t in ("NHL Hockey : Hawks at Kings", "MLS | Harbor FC vs Springfield United", "Boxing : 2018: Ace vs. Bolt",
+          "Lacrosse Championship -- Springfield vs. Harbor City", "Premier League: Harbor v. Springfield"):
+    check(game(t), f"game: {t}")
+for t in ("Channel 2 News at Noon", "KAKE News: First at 3:00", "Local News @ 5pm", "Pro vs. Joe : Canals", "Batman Ninja vs. Yakuza League",
+          "Gnarls Barkley: Live at Roskilde", "NFL | 01 - TNF 8:15pm Ravens at Bengals", "Hawks vs Kings @ Dec 31 3:00 PM :NBA 04",
+          "Live in 3 hours: BOS @ CHI", "Next Game: Hawks @ Kings", "Cooking: Dinner at Eight", "Hawks at Kings"):
+    check(not game(t), f"not a game: {t}")
+check(air(f"NHL Hockey: Hawks at Kings {TAG}", False) == "live", "a live mark is live anywhere")
+check(air("NHL Hockey: Hawks at Kings", True) == "replay", "unmarked game on a channel that marks live airings: replay")
+check(air("NHL Hockey: Hawks at Kings", False) is None, "unmarked game on a channel without live marks: can't tell")
+check(air("Hockey Classic: Hawks at Kings", False) == "replay" and air("Hockey Rewind: Hawks at Kings", False) == "replay", "classic / rewind: replay anywhere")
+check(air("Evening Movie", True) is None and air("NHL Tonight", True) is None, "not a game: nothing")
+_g = epg.Guide(programmes={
+    "metro": [(NOW, NOW + 3600, "NHL Hockey: Hawks at Kings"), (NOW + 3600, NOW + 7200, f"NHL Hockey: Hawks at Bears {TAG}")],
+    "plain": [(NOW, NOW + 3600, "NHL Hockey: Hawks at Kings")],
+})
+check(_g.live_keys == {"metro"}, "channels that mark live airings")
+check(_g.air("metro", "NHL Hockey: Hawks at Kings") == "replay" and _g.air("plain", "NHL Hockey: Hawks at Kings") is None
+      and _g.air(None, "NHL Hockey: Hawks at Kings") is None, "per channel")
+check(_g.programme("metro", NOW, NOW + 3600, "NHL Hockey: Hawks at Kings") == {"title": "NHL Hockey: Hawks at Kings", "start": NOW, "end": NOW + 3600, "air": "replay"}
+      and "air" not in _g.programme("plain", NOW, NOW + 3600, "NHL Hockey: Hawks at Kings"), "programme dicts carry air only when known")
+_g.merge(epg.Guide(programmes={"plain2": [(NOW, NOW + 60, f"x {TAG}")]}))
+check("plain2" in _g.live_keys, "merge forgets the worked-out set")
+check("_live_keys" not in _g.as_dict(), "not saved in the cache")
+gr = epg.game_rank
+check(gr({"title": "NHL Hockey: Hawks at Kings", "air": "live"}) == 0 and gr({"title": "NHL Hockey: Hawks at Kings"}) == 1
+      and gr({"title": "NHL Hockey: Hawks at Kings", "air": "replay"}) == 2 and gr({"title": "Hawks Post Game"}) == 2
+      and gr({"title": "SportsCenter", "air": "live"}) == 2, "search order: live game, unmarked game, the rest")
+lt = epg.live_title
+check(lt(f"College Football : Bowl: Springfield vs. Harbor City {TAG}") == "Live: College Football : Bowl: Springfield vs. Harbor City"
+      and lt(f"{TAG} First Take") == "Live: First Take" and lt("Hawks at Kings [Live]") == "Live: Hawks at Kings"
+      and lt("Live: Hawks at Kings") == "Live: Hawks at Kings" and lt("Live | Hawks at Kings") == "Live | Hawks at Kings"
+      and lt(f"Live Racing! Coast to Coast  {TAG}") == "Live Racing! Coast to Coast"
+      and lt("Hawks at Kings") == "Hawks at Kings" and lt("Live with Kelly") == "Live with Kelly" and lt(TAG) == TAG,
+      "live_title: tag / (Live) / [Live] -> 'Live: ' in front; marked-in-front, unmarked and tag-only titles unchanged")
 print(f"epg: {ok} checks passed")

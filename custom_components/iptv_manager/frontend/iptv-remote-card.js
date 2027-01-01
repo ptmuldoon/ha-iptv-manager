@@ -617,13 +617,20 @@ registerProcessor("iptv-recorder", IptvRecorder);`;
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
+/** Options the card uses when the YAML leaves them out. */
+const REMOTE_DEFAULTS = {
+  show_remote: true, show_now_playing: true, show_favorites: true, favorites_style: "dropdown", show_numpad: false,
+  show_dropdowns: true, show_search: true, show_playlist_picker: true, show_app_picker: true, voice_button: "assist",
+  assist_speak: true, hide_missing_apps: true, transparent: false,
+};
+
 class IPTVRemoteCard extends HTMLElement {
   setConfig(config) {
     if (!config || !config.entity) throw new Error("Set 'entity' to a media player");
     if (config.style && config.style !== "auto" && !SKINS[config.style]) {
       throw new Error(`Unknown style '${config.style}'. Use auto, ${Object.keys(SKINS).join(", ")}`);
     }
-    this._config = { show_remote: true, show_now_playing: true, show_favorites: true, favorites_style: "dropdown", show_numpad: false, show_dropdowns: true, show_search: true, show_playlist_picker: true, show_app_picker: true, voice_button: "assist", assist_speak: true, ...config };
+    this._config = { ...REMOTE_DEFAULTS, ...config };
     this._rendered = false;
     if (this._hass) this._render();
   }
@@ -671,7 +678,10 @@ class IPTVRemoteCard extends HTMLElement {
   getCardSize() { return 9; }
   getGridOptions() { return { columns: 12, min_columns: 6 }; }
 
-  static getConfigForm() {
+  static getConfigElement() { return document.createElement("iptv-remote-card-editor"); }
+
+  /** The editor's form (Home Assistant's ha-form schema, labels and help). */
+  static configForm() {
     return {
       schema: [
         { name: "entity", required: true, selector: { entity: { domain: "media_player" } } },
@@ -1575,6 +1585,62 @@ class IPTVRemoteCard extends HTMLElement {
   }
 }
 
+/** What the editor shows for options the YAML leaves out: the card's defaults, "Auto" style
+ * and "The style's own" app buttons. Values equal to these stay out of the YAML. */
+const REMOTE_EDITOR_DEFAULTS = {
+  ...REMOTE_DEFAULTS, style: "auto",
+  ...Object.fromEntries(Array.from({ length: APP_SLOTS }, (_, i) => [`app_${i + 1}`, "default"])),
+};
+
+/** The remote card's editor: Home Assistant's form, with default-on options shown ticked. */
+class IPTVRemoteCardEditor extends HTMLElement {
+  constructor() {
+    super();
+    this._config = {};
+  }
+
+  setConfig(config) {
+    this._config = { ...(config || {}) };
+    this._render();
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    this._render();
+  }
+
+  get hass() { return this._hass; }
+
+  _render() {
+    if (!this._hass) return;
+    if (!this._form) {
+      const spec = IPTVRemoteCard.configForm();
+      this._form = document.createElement("ha-form");
+      this._form.schema = spec.schema;
+      this._form.computeLabel = spec.computeLabel;
+      this._form.computeHelper = spec.computeHelper;
+      this._form.addEventListener("value-changed", (ev) => this._changed(ev));
+      this.appendChild(this._form);
+    }
+    this._form.hass = this._hass;
+    this._form.data = { ...REMOTE_EDITOR_DEFAULTS, ...this._config };
+  }
+
+  /** The form's values -> the card's YAML: defaults and blanks left out. */
+  _changed(ev) {
+    ev.stopPropagation();
+    const config = { ...this._config, ...((ev.detail && ev.detail.value) || {}) };
+    for (const key of Object.keys(config)) {
+      const v = config[key];
+      const blank = v === undefined || v === null || v === "" || (Array.isArray(v) && !v.length);
+      if (blank || (key in REMOTE_EDITOR_DEFAULTS && v === REMOTE_EDITOR_DEFAULTS[key])) delete config[key];
+    }
+    this._config = config;
+    this.dispatchEvent(new CustomEvent("config-changed", { detail: { config }, bubbles: true, composed: true }));
+  }
+}
+
+customElements.get("iptv-remote-card-editor") || customElements.define("iptv-remote-card-editor", IPTVRemoteCardEditor);
 customElements.get("iptv-remote-card") || customElements.define("iptv-remote-card", IPTVRemoteCard);
 window.customCards = window.customCards || [];
 if (!window.customCards.some((c) => c.type === "iptv-remote-card")) {

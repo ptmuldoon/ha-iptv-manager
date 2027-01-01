@@ -55,11 +55,25 @@ The **IPTV Manager** page in the sidebar (admins only) lists every category of a
 
 ## Guide tab (IPTV Manager page)
 
-The **Guide** tab of the IPTV Manager page in the sidebar (admins only) shows what's on as a timeline: channels down the side, three hours across, with a red line at the current time.
+The **Guide** tab of the IPTV Manager page in the sidebar (admins only) shows what's on as a timeline: channels down the side, three hours across, with a red line at the current time. The timeline **scrolls sideways** (swipe, trackpad, the scrollbar, or Shift + mouse wheel) from 3 hours back to as far as the guide goes, with the channel names pinned on the left; more programs load as you near either end. On a narrow screen such as a phone, an hour is never squeezed below a readable width (less time shows at once) and the channel column narrows.
 
 - **TV, Playlist, Category:** the TV picker also lists your [TV groups](tvs.md#tv-groups-several-tvs-at-once) (2+ TVs). With a group, the guide shows its first TV's channels and **Play on <group>** changes every TV in it, like `play_channel` with `tv_group`: the other TVs get the same channel (by name on another playlist), and the pop-up says what didn't change and why. The TV decides the playlist (its active one; pick another if it has several), its ★ Favorites (listed first) and which channel is marked as playing. Categories are the visible ones, in your [sort order](#sorting-and-hiding-categories-iptv-manager-page).
-- **Earlier / Now / Later** move the timeline in 3-hour steps, from 3 hours back to about 30 hours ahead (as far as the guide goes). 50 channels load at a time; *Show more channels* loads the next 50.
-- **Click a program** (or a channel name, for what's on it now, or a search result): a small pop-up asks *Play this now?* with the title, times, minutes left and channel. **Play on <TV>** runs `play_channel` on that TV (limits and wake-up apply as usual) and the pop-up closes; *Cancel*, Esc or a click outside closes it without changing anything. For a program that starts later it asks *Not on yet. Play its channel now?*. If the TV can't be changed, the error stays in the pop-up.
+- **Earlier / Now / Later** scroll the timeline a screen at a time (3 hours by default), from 3 hours back to as far as the guide goes (up to about 30 hours ahead; it stops where most channels' guide data runs out). **Jump to...** scrolls straight to a time: quick picks (*Now*, *Tonight, 8 PM*, *Tomorrow morning*, *afternoon* and *night*, while they're in the guide) and every hour the guide covers, grouped by day. 50 channels load at a time; *Show more channels* loads the next 50.
+- **Click a program** (or a channel name, for what's on it now, or a search result): a small pop-up asks *Play this now?* with the title, times, minutes left and channel. **Play on <TV>** runs `play_channel` on that TV (limits and wake-up apply as usual) and the pop-up closes; *Cancel*, Esc or a click outside closes it without changing anything. For a program that starts later it asks *Not on yet. Tune to it when it starts?* (see *Tune at start* below), with *Play channel now* next to it. If the TV can't be changed, the error stays in the pop-up.
+- **Remind me:** for a program that hasn't started, **Remind me** sends you a notification 5 minutes before it starts (card option `remind_before`; 0 = at the start). Marked 🔔 with a dotted outline in the timeline and listed under *Coming up* with *Cancel*; open the program again for *Don't remind me*. It doesn't change the TV.
+  - It goes to every phone or tablet with the Home Assistant app that's signed in as you, with a **Play on <TV>** button that changes the TV (or the TV group picked) right away. Without the app, it's a notification in Home Assistant (the bell in the sidebar). The pop-up says which when you set it.
+  - Reminders are yours: other people don't see them in their guide. Tunes at start are shown to everyone using that TV.
+  - Kept across restarts, sent up to 10 minutes late if Home Assistant was down. The phone's *Play* button works until the program ends, but not after a restart.
+  - Each one fires `iptv_manager_reminder` ([automations](automations.md#event-reminder)), for example to also announce it on a speaker.
+- **Program details:** the pop-up also shows what the guide knows about the program: its description, and where the guide has them the episode (*S1 E5*) and episode title, categories and a *New* tag.
+  - With a full guide, Home Assistant keeps the details in `<config>/.cache/iptv_manager/guide/<playlist id>.db` (about 30 MB for a large provider's guide), written with each guide download and looked up only when a pop-up opens, so they take no memory. After updating, they appear with the next guide download (or press the playlist's *Refresh* button).
+  - Without a full guide (Xtream short guide), the description comes from the provider when it sends one.
+- **Tune at start:** for a program that hasn't started, **Tune <TV> at start** sets the TV (or the TV group picked) to change to that channel when the program begins. It's marked ⏰ with a dashed outline in the timeline, and a *Coming up* list above the guide shows what's waiting for that TV, with *Cancel*. Open the program again for *Don't tune at start*.
+  - At the start time Home Assistant runs `play_channel` (by the channel's name, so a renumbered playlist still works), as the person who set it: their [limits](tvs.md#limits-per-user) apply then, and a sleeping TV is woken as usual. It's then taken off the list.
+  - Up to about 30 hours ahead, 100 at a time; one channel per TV per start time (a second program at the same time on the same TV is refused, also through a TV group).
+  - Kept across restarts. If Home Assistant was down at the start time, it still tunes if it's back within 10 minutes and the program is still on; otherwise it's dropped.
+  - Each one fires the `iptv_manager_tune_at_start` event with how it went ([automations](automations.md#event-tune-at-start)), for example to be told when it didn't work.
+  - Anyone can cancel the ones they set; admins can cancel any.
 - **Favorites:** tap the star (☆) by a channel to add it to the TV's favorites for that playlist (★, tap again to remove), or use *Add to favorites* in the Play pop-up. It's the same list as the [Favorites tab](tvs.md#favorites), the remote card's favorites and the *★ Favorites* category (which appears or updates right away). With a TV group picked, the stars are the lead TV's.
 - **All channels and Find a channel:** the category list has *All channels* (every visible channel, after ★ Favorites). *Find a channel* (name or number) shows the matching channels of the category picked as guide rows, best match first (a number: that channel first); pick *All channels* to search them all. Changing the category keeps the search. Click a channel to play it, or star it.
 - **Find a program:** searches titles on now or in the next 26 hours on the channels of the category picked (*All channels*: every visible category; *★ Favorites*: your favorites), 24/7 channels left out, on now first. Changing the category, TV or playlist runs the search again there. Voice ("what channel is the Hawks game on?") always searches every visible category.
@@ -70,11 +84,27 @@ The **Guide** tab of the IPTV Manager page in the sidebar (admins only) shows wh
 - **Which guide:** the whole timeline needs a full guide: Xtream playlists with **Download the full program guide** on, or M3U playlists with a [program guide](#program-guide-for-m3u-playlists). Without it, Xtream playlists show the provider's short guide (now and next) for up to 30 channels per page, and program search is off.
 - Times are shown in your browser's time zone.
 
+### Live and replays
+
+Many providers mark live airings in the program title, usually with a small superscript "ᴸᶦᵛᵉ" (also "Live:" in front, "(Live)", or LIVE in capitals). IPTV Manager reads that mark:
+
+- **Live:** a program with the mark. The guide shows a **LIVE** badge instead of the small tag.
+- **Replay:** a game (a matchup after a label, like "NHL Hockey: Hawks at Kings" or "MLS | Harbor FC vs Springfield") *without* the mark, on a channel that does mark its live airings. Also any game called a classic, replay, encore, rewind or re-air. Replays are dimmed in the guide.
+- **Not marked:** everything else, including games on channels that never mark anything live (there's no way to tell there).
+
+Program descriptions are no help: a replay has the same description as the live airing. The rule is a good guess, not a guarantee; it depends on your provider marking live airings consistently. Voice uses it too (see [Voice](voice.md)).
+
+### Scheduled tab (IPTV Manager page)
+
+The **Scheduled** tab lists everything set to happen later, on every TV and for everyone, by day: each *tune at start* (the TV or TVs it changes, who set it, and whether by voice) and each *reminder* (whose it is, how many minutes before, and the TV its Play button uses), with the channel, its number and playlist, and how soon it is. Filter by *Tunes at start* / *Reminders* and by TV (a TV group's tune shows under each of its TVs). **Cancel** removes one; **Cancel all shown** removes everything the filters show, after asking. The list refreshes every 30 seconds while the tab is open. Like the rest of the page it's for admins; anyone can still see and cancel their own from the guide or by voice ("what's set to come on", "cancel the tune at start for ...").
+
+**Teams followed** (under the list): type a team, pick *Remind me* (you get the reminders; pick the TV for their Play button and the minutes before) or *Put it on a TV* (a TV or TV group), and press **Follow**. Every **live** game of that team in the guide is then set as it shows up (replays skipped; the guide is checked every 30 minutes and covers about a day). Each row shows how the team is followed, who set it, and the next game; games set this way say *following <team>* in the list above. **Stop following** removes the follow and its waiting games, after asking. Also by voice: see [Voice](voice.md) (`IPTVFollowTeam`). Up to 20 teams.
+
 ### Guide card (dashboards)
 
 <p align="center"><img src="../images/guide.png" alt="The guide card on a dashboard: what's playing on the TV above a timeline of ESPN channels found with Find a channel, with channel logos, favorite stars and a red line at the current time" width="100%"></p>
 
-The same guide as a dashboard card: `custom:iptv-guide-card`. IPTV Manager loads it on every dashboard (no resource to add); pick **IPTV guide** in the card picker, or write YAML:
+The same guide as a dashboard card: `custom:iptv-guide-card`. IPTV Manager loads it on every dashboard (no resource to add); pick **IPTV guide** in the card picker and set it up in the card editor (TV, TVs offered, TV group and category to start on, hours, title, height, and *What the card shows*; the TV group and category lists come from IPTV Manager, and you can also type a name), or write YAML:
 
 ```yaml
 type: custom:iptv-guide-card
@@ -88,13 +118,19 @@ title: Guide                              # optional
 | `tvs` | all TVs | List of media players offered in the card's TV picker, in that order, plus the TV groups that have one of them. With one TV and no group the picker is hidden. |
 | `tv_group` | none | A [TV group](tvs.md#tv-groups-several-tvs-at-once) (its name) to start on: *Play* changes all its TVs. With `entity` or `tvs` in the group, that TV leads; otherwise its first TV. |
 | `category` | the TV's category | Category to start on, e.g. `"★ Favorites"`, `"All channels"` or `"USA | News"`. |
-| `hours` | `3` | Hours across, 1 to 6. |
+| `hours` | `3` | Hours on screen at once, 1 to 6 (the timeline scrolls for the rest). On a narrow card an hour is at least 160 pixels wide, so fewer hours may show. |
 | `show_search` | `true` | The *Find a program* box (in the category picked; *All channels* searches them all). |
 | `show_channel_search` | `true` | The *Find a channel* box (name or number, in the category picked; *All channels* searches them all). |
 | `show_pickers` | `true` | `false` hides the TV and category pickers (time buttons stay). |
+| `show_remind` | `true` | *Remind me* for programs that haven't started, the 🔔 marks and your reminders in the *Coming up* list. |
+| `remind_before` | `5` | Minutes before the start that the reminder comes, 0 to 120 (0 = at the start). |
+| `show_details` | `true` | Program details in the pop-up (description, episode, categories, *New*). `false`: title and times only. |
+| `show_live` | `true` | A red **LIVE** badge on programs the guide marks live, and replays of games dimmed ("Replay" in the pop-up and the tooltip, "(replay)" in program search). `false`: titles as the provider writes them. See [Live and replays](#live-and-replays). |
+| `show_jump` | `true` | The *Jump to...* list (tonight, tomorrow, or any hour in the guide). `false` leaves Earlier / Now / Later. |
 | `height` | none | e.g. `520px`: the channel list scrolls inside the card, with the time row kept on top. |
 | `show_logos` | `true` | Channel logos in the channel column (from the playlist: Xtream `stream_icon`, M3U `tvg-logo`); the number is in the hover text and the Play pop-up. A channel without a logo, or whose logo doesn't load, shows its number. `false`: numbers only. |
 | `show_favorites` | `true` | The ☆/★ by each channel and *Add to favorites* in the Play pop-up. `false`: no stars. |
+| `show_tune_at_start` | `true` | *Tune at start* for programs that haven't started, the ⏰ marks and the list of waiting tunes. `false`: none of it (tunes set elsewhere still run). |
 | `title` | none | Card title. |
 
 - **Who can use it:** everyone signed in, not only admins. A person's [limits](tvs.md#limits-per-user) apply: categories and adult channels their limits block on that TV don't appear in the guide or in its search, and *Play* goes through `play_channel`, so time limits and daily minutes still refuse when they should.

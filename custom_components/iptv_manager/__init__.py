@@ -64,10 +64,12 @@ from .const import (
 from .issues import async_remove_stale_issues
 from .groups import TVGroup
 from .limits import Limit
-from .coordinator import IPTVConfigEntry, IPTVData, PlaylistCoordinator, epg_store_key, store_key
+from .coordinator import IPTVConfigEntry, IPTVData, PlaylistCoordinator, details_file, epg_store_key, store_key
+from .guide_details import remove as remove_details
 from .entity import tv_title
 from .services import async_setup_services
 from .logos import async_setup_logos
+from .scheduled import async_setup_scheduler
 from .share import async_setup_share
 from .tv import TV, TVStateStore
 from .websocket import async_setup_websocket
@@ -87,6 +89,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     async_setup_websocket(hass)
     async_setup_share(hass)
     await async_setup_logos(hass)
+    await async_setup_scheduler(hass)  # tune at start (guide), kept across entry reloads
     await _async_register_card(hass)
     await _async_register_panel(hass)
     return True
@@ -227,6 +230,7 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
         if subentry.subentry_type == SUBENTRY_PLAYLIST:
             await Store(hass, STORAGE_VERSION, store_key(subentry.subentry_id)).async_remove()
             await Store(hass, STORAGE_VERSION, epg_store_key(subentry.subentry_id)).async_remove()
+            await hass.async_add_executor_job(remove_details, details_file(hass, subentry.subentry_id))
     await Store(hass, STORAGE_VERSION, TV_STATE_STORE).async_remove()
     async_remove_stale_issues(hass, None)
     if PANEL_PATH in hass.data.get(frontend.DATA_PANELS, {}):
@@ -264,6 +268,25 @@ async def _async_remove_stale_caches(hass: HomeAssistant, entry: IPTVConfigEntry
         key = epg_store_key(match.group(1)) if match.group(2) else store_key(match.group(1))
         await Store(hass, STORAGE_VERSION, key).async_remove()
         _LOGGER.info("Removed the cache of a deleted playlist (%s)", name)
+
+    # Program details files (<cache>/guide/<playlist id>.db) of deleted playlists
+    details = details_file(hass, "x").parent
+
+    def _stale_details() -> list[str]:
+        try:
+            names = os.listdir(details)
+        except OSError:
+            return []
+        gone = []
+        for name in names:
+            pid = name.split(".", 1)[0]
+            if name.endswith((".db", ".db.new")) and _CACHE_FILE_RE.match(f"{DOMAIN}.{pid}") and pid not in keep:
+                remove_details(details / f"{pid}.db")
+                gone.append(name)
+        return gone
+
+    for name in await hass.async_add_executor_job(_stale_details):
+        _LOGGER.info("Removed the program details of a deleted playlist (%s)", name)
 
 
 def _async_remove_stale_devices(hass: HomeAssistant, entry: ConfigEntry, data: IPTVData) -> None:

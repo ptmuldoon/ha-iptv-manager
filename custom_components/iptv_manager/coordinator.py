@@ -9,6 +9,7 @@ from datetime import datetime, timedelta
 import hashlib
 from urllib.parse import urlencode
 import logging
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry
@@ -56,7 +57,8 @@ from .const import (
     SOURCE_XTREAM,
     STORAGE_VERSION,
 )
-from .epg import Guide, XmltvReader, header_epg_urls, loop_channel_title, split_urls, title_words
+from . import guide_details
+from .epg import Guide, XmltvReader, airing, game_rank, header_epg_urls, loop_channel_title, split_urls, title_words
 from .issues import PROBLEM_EXPIRED, PROBLEM_LOGIN, async_update_epg_issue, async_update_issues
 from .groups import TVGroup, find_group
 from .limits import Limit
@@ -111,6 +113,18 @@ def channel_label(channel: Channel) -> str:
 def store_key(playlist_id: str) -> str:
     """Storage key of a playlist's channel cache."""
     return f"{DOMAIN}.{playlist_id}"
+
+
+def _live_keys_of(guide: Guide) -> set[str]:
+    """Work out (and keep) the guide channels that mark live airings."""
+    return guide.live_keys
+
+
+def details_file(hass: HomeAssistant, playlist_id: str) -> Path:
+    """<config>/.cache/iptv_manager/guide/<playlist id>.db: program details."""
+    cache_path = getattr(hass.config, "cache_path", None)
+    folder = cache_path(DOMAIN, "guide") if cache_path else hass.config.path(".cache", DOMAIN, "guide")
+    return Path(folder) / f"{playlist_id}.db"
 
 
 def epg_store_key(playlist_id: str) -> str:
@@ -309,10 +323,14 @@ class PlaylistCoordinator(DataUpdateCoordinator[Playlist]):
         try:
             if data.get("urls") != _urls_key(self.epg_urls):
                 return  # the guide link changed: download the new guide
-            self.guide = Guide.from_dict(data["guide"])
+            guide = Guide.from_dict(data["guide"])
             self.epg_fetched = dt_util.parse_datetime(data.get("fetched_at") or "")
         except (KeyError, TypeError, ValueError) as err:
             _LOGGER.warning("Ignoring corrupt program guide cache of %s: %s", self.title, err)
+            return
+        # which channels mark live airings: a pass over every title (~0.3 s), not in the loop
+        await self.hass.async_add_executor_job(_live_keys_of, guide)
+        self.guide = guide
 
     @callback
     def _epg_tick(self, _now: Any = None) -> None:
@@ -356,8 +374,15 @@ class PlaylistCoordinator(DataUpdateCoordinator[Playlist]):
         guide = Guide()
         error: str | None = None
         size = 0
+        try:
+            writer = await self.hass.async_add_executor_job(guide_details.DetailsWriter, self.details_path)
+        except Exception as err:  # noqa: BLE001 - no details, the guide still loads
+            _LOGGER.warning("%s: can't keep program details: %s", self.title, err)
+            writer = None
         for number, url in enumerate(urls, 1):
-            reader = XmltvReader(ids, names, now - EPG_WINDOW_BEFORE, now + ahead)
+            reader = XmltvReader(
+                ids, names, now - EPG_WINDOW_BEFORE, now + ahead, writer.add if writer else None
+            )
 
             async def feed(chunk: bytes, reader: XmltvReader = reader) -> None:
                 await self.hass.async_add_executor_job(reader.feed, chunk)
@@ -373,7 +398,14 @@ class PlaylistCoordinator(DataUpdateCoordinator[Playlist]):
         if not guide.programmes and error is None:
             error = "the guide has no programs for this playlist's channels (check its tvg-id values)"
         self.epg_error = error
+        if writer is not None:
+            try:
+                await self.hass.async_add_executor_job(writer.close if guide.programmes else writer.abort)
+            except Exception as err:  # noqa: BLE001
+                _LOGGER.warning("%s: can't keep program details: %s", self.title, err)
+                await self.hass.async_add_executor_job(writer.abort)
         if guide.programmes:
+            await self.hass.async_add_executor_job(_live_keys_of, guide)
             self.guide = guide
             self.epg_fetched = dt_util.utcnow()
             await self._epg_store.async_save(
@@ -452,8 +484,9 @@ class PlaylistCoordinator(DataUpdateCoordinator[Playlist]):
 
     def find_programs(self, text: str, ahead: float = 26 * 3600) -> list[tuple[Channel, dict[str, Any]]]:
         """Programs whose title has every word of `text` (on now or starting within `ahead`
-        seconds) on a visible channel other than a 24/7 one, best first: on now, starting
-        soonest, lowest number."""
+        seconds) on a visible channel other than a 24/7 one, best first: live games, then
+        games not marked either way, then the rest (replays, shows); within each, on now,
+        starting soonest, lowest number. Each has `air` when known."""
         words = title_words(text)
         if self.guide is None or not words:
             return []
@@ -462,9 +495,22 @@ class PlaylistCoordinator(DataUpdateCoordinator[Playlist]):
         found = []
         for gkey, start, end, title in self.guide.search(words, now, ahead):
             if (channel := owners.get(gkey)) is not None:
-                found.append((channel, {"title": title, "start": start, "end": end}))
-        found.sort(key=lambda hit: (hit[1]["start"] > now, max(hit[1]["start"], now), hit[0].number or 0))
+                found.append((channel, self.guide.programme(gkey, start, end, title)))
+        found.sort(key=lambda hit: (game_rank(hit[1]), hit[1]["start"] > now, max(hit[1]["start"], now), hit[0].number or 0))
         return found
+
+    @property
+    def details_path(self) -> Path:
+        """The SQLite file with this playlist's program details (guide_details.py)."""
+        return details_file(self.hass, self.playlist_id)
+
+    async def async_details(self, channel: Channel, start: float) -> dict[str, Any] | None:
+        """Description, episode, categories and "new" of a channel's programme starting at
+        `start`, from the full guide's details file (None: not known)."""
+        guide = self.guide
+        if guide is None or (key := guide.channel_key(channel.tvg_id, channel.name)) is None:
+            return None
+        return await self.hass.async_add_executor_job(guide_details.lookup, self.details_path, key, start)
 
     async def async_programmes(self, channel: Channel) -> list[dict[str, Any]]:
         """Current and next programmes of a channel ([] when unknown). Cached until the
@@ -493,6 +539,10 @@ class PlaylistCoordinator(DataUpdateCoordinator[Playlist]):
             _LOGGER.debug("%s: no program info for %s (%s)", self.title, channel.name, scrub(str(err)))
             programmes = []
         current = [p for p in programmes if p["end"] > now]
+        key = self.guide.channel_key(channel.tvg_id, channel.name) if self.guide is not None else None
+        for p in current:  # live / replay, as in the full guide
+            if (air := self.guide.air(key, p["title"]) if self.guide is not None else airing(p["title"], False)) is not None:
+                p["air"] = air
         # Ask again when the current programme ends, or in 30 minutes if there's none.
         self._epg[stream_id] = (current[0]["end"] if current else now + 1800, current)
         if len(self._epg) > 200:

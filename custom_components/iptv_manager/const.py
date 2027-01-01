@@ -91,6 +91,8 @@ VOLUME_KEYS = ("VOLUME_UP", "VOLUME_DOWN", "VOLUME_MUTE")
 
 ALL_GROUPS = "All channels"
 EVENT_CHANNEL_CHANGED = "iptv_manager_channel_changed"
+EVENT_TUNE_AT_START = "iptv_manager_tune_at_start"  # scheduled.py: a tune at start ran (ok / error)
+EVENT_REMINDER = "iptv_manager_reminder"  # scheduled.py: a Remind me was sent (sent_to / error)
 # How a channel change was started (the event's "source").
 SOURCE_ACTION = "action"  # play_channel (remote card, scripts, automations)
 SOURCE_DROPDOWN = "dropdown"  # the TV's IPTV channel select
