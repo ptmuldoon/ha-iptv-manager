@@ -13,7 +13,7 @@ from typing import Any
 from homeassistant.components.media_player import MediaPlayerEntityFeature
 from homeassistant.config_entries import ConfigSubentry
 from homeassistant.core import CALLBACK_TYPE, Context, HomeAssistant, callback
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers.event import (
     async_track_point_in_utc_time,
     async_track_state_change_event,
@@ -41,6 +41,7 @@ from .const import (
     CONF_WAKE_VOLUME,
     DEFAULT_APP_LAUNCH_DELAY,
     EVENT_CHANNEL_CHANGED,
+    EVENT_CHANNEL_DOWN,
     SOURCE_ACTION,
     SOURCE_APP,
     SOURCE_STEP,
@@ -51,6 +52,7 @@ from .const import (
     STORAGE_VERSION,
     TV_STATE_STORE,
 )
+from . import streamcheck
 from .app_watch import AppChannelWatcher, can_follow
 from .coordinator import IPTVData, PlaylistCoordinator, channel_label
 from .discovery import (
@@ -88,12 +90,17 @@ INPUT_SETTLE = 3  # then this long for the TV to finish starting up
 # A request for the channel just tuned, this soon after, is a repeat (a double tap, or
 # the card, a voice request and an automation at once): it's dropped, not typed again.
 REPEAT_WINDOW = 5
+STEP_DOWN_TRIES = 5  # next/previous: channels found down are passed over, at most this many
 # After typing a number in an app that logs its tunes (TvLok), IPTV Manager waits this long
 # for the app to show a channel and checks it's the one asked for. If not, the playlist is
 # refreshed (at most every SYNC_REFRESH_GAP seconds) in case the provider renumbered
 # channels, and the channel is tuned once more by its new number.
 TUNE_CHECK_WAIT = 20
 SYNC_REFRESH_GAP = 600
+
+
+class ChannelDown(ServiceValidationError):
+    """The channel isn't working at the provider: the tune was stopped (the message says why)."""
 
 
 class TVStateStore:
@@ -684,6 +691,7 @@ class TV:
         context: Context | None = None,
         retry: bool = False,
         recall: bool = False,
+        check: bool = True,
     ) -> None:
         """Tune the TV. A channel from another of its playlists makes that one active.
         `recall`: it's the channel watched before (apps with a previous-channel key use it).
@@ -693,11 +701,15 @@ class TV:
 
         Tunes of one TV run one at a time; a repeat of the channel just tuned (within
         REPEAT_WINDOW seconds of that tune finishing) is dropped.
+
+        With the playlist's *Check channels* setting on (and `check`), the channel's stream is
+        tried at the provider first; a channel that isn't working raises ChannelDown (with
+        similar channels to try) and the TV isn't touched.
         """
         await async_check(self, self._data.limits, channel, source, context)
         async with self._tune_lock:
             await self._async_play_locked(
-                channel, playlist, method, app_package, source, context, retry, recall
+                channel, playlist, method, app_package, source, context, retry, recall, check
             )
 
     @staticmethod
@@ -724,19 +736,26 @@ class TV:
         context: Context | None,
         retry: bool = False,
         recall: bool = False,
+        check: bool = True,
     ) -> None:
         if self._is_repeat(channel):
             _LOGGER.debug("%s: %s was just tuned, repeat request dropped", self.name, channel.number)
             return
-        try:
-            await self.async_wake()
-        except HomeAssistantError as err:
-            _LOGGER.warning("%s: wake before tuning failed: %s", self.name, err)
         previous, previous_pool = self.now_playing, self.active
         package = self.default_app if app_package is None else app_package
         app = None if package in (None, "", APP_NONE) else get_app(package)
         play_method = method or self.settings.get(CONF_PLAY_METHOD, METHOD_AUTO)
         channel, playlist = self._for_app_playlist(channel, playlist, app, play_method)
+        # Before waking the TV: a channel that isn't working at the provider isn't tuned.
+        # (Not for the app's own previous channel or a retune: that channel just played.)
+        if check and not recall and not retry:
+            pool = playlist or self.active
+            if (reason := await self._async_down_reason(channel, pool, source, context)) is not None:
+                raise ChannelDown(self._down_message(channel, pool, reason))
+        try:
+            await self.async_wake()
+        except HomeAssistantError as err:
+            _LOGGER.warning("%s: wake before tuning failed: %s", self.name, err)
         self._tune_gen += 1
         since = self.app_watch.own_tune()
         await async_play_on_player(
@@ -765,6 +784,51 @@ class TV:
                 self._async_check_link_tune(channel, playlist, self._tune_gen),
                 f"iptv_manager check tune {self.player}",
             )
+
+    async def _async_down_reason(
+        self,
+        channel: Channel,
+        pool: PlaylistCoordinator | None,
+        source: str,
+        context: Context | None,
+    ) -> str | None:
+        """Why the channel isn't working at the provider, or None (it works, or the check is
+        off or couldn't tell). A channel found down fires iptv_manager_channel_down."""
+        if pool is None or not pool.checks_channels or not channel.url:
+            return None
+        probe = await pool.async_check_channel(channel)
+        if probe.state != streamcheck.DOWN:
+            return None
+        _LOGGER.info(
+            "%s: not tuning %s (%s): it isn't working at the provider: %s",
+            self.name, channel.number, channel.name, probe.reason,
+        )
+        user_id = context.user_id if context else None
+        self.hass.bus.async_fire(
+            EVENT_CHANNEL_DOWN,
+            {
+                "entity_id": self.player,
+                "tv": self.name,
+                "channel": channel.name,
+                "number": channel.number,
+                "group": channel.group,
+                "playlist": pool.title,
+                "playlist_id": pool.playlist_id,
+                "reason": probe.reason,
+                "similar": [ch.name for ch in pool.similar_channels(channel)],
+                "source": source,
+                "user_id": user_id,
+            },
+            context=context,
+        )
+        return probe.reason
+
+    @staticmethod
+    def _down_message(channel: Channel, pool: PlaylistCoordinator | None, reason: str) -> str:
+        text = f"{channel.name} isn't working at the provider right now: {reason}."
+        if pool is not None and (others := pool.similar_channels(channel)):
+            text += " Try " + " or ".join(ch.name for ch in others) + "."
+        return text
 
     def _with_app_number(self, channel: Channel, app: IPTVApp | None) -> Channel:
         """The channel with the app's own number, when the TV's settings give it one."""
@@ -1236,17 +1300,38 @@ class TV:
             (i for i, ch in enumerate(pool) if current and ch.url == current.url),
             -1 if delta > 0 else 0,
         )
-        # Skip channels in groups a limit blocks for this user (e.g. adult in "All channels").
+        # Skip channels in groups a limit blocks for this user (e.g. adult in "All channels"),
+        # and channels found down at the provider in the last half hour.
         limits = self._data.limits
+        active = self.active
         channel = pool[(pos + delta) % len(pool)]
+        tried = 0
+        down: tuple[Channel, str] | None = None
         for step in range(1, len(pool) + 1):
             candidate = pool[(pos + delta * step) % len(pool)]
-            if not channel_blocked(self, limits, candidate, SOURCE_STEP, context):
-                channel = candidate
+            if channel_blocked(self, limits, candidate, SOURCE_STEP, context):
+                continue
+            if active is not None and active.checks_channels and active.is_down(candidate):
+                continue
+            channel = candidate
+            # Time and daily limits (or nothing allowed at all) are refused here, with the reason.
+            await async_check(self, limits, channel, SOURCE_STEP, context)
+            reason = await self._async_down_reason(channel, active, SOURCE_STEP, context)
+            if reason is None:
+                down = None
                 break
-        # Time and daily limits (or nothing allowed at all) are refused here, with the reason.
-        await async_check(self, self._data.limits, channel, SOURCE_STEP, context)
+            down, tried = (channel, reason), tried + 1
+            if tried >= STEP_DOWN_TRIES:
+                break
+        else:
+            # Every channel is blocked or was found down lately: a limit's reason if there is
+            # one, else the channel's own problem.
+            await async_check(self, limits, channel, SOURCE_STEP, context)
+            if down is None and active is not None and (why := active.down_reason(channel)):
+                down = (channel, why)
+        if down is not None:
+            raise ChannelDown(self._down_message(down[0], active, down[1]))
         if on_channel is not None:
             on_channel(channel)
-        await self._async_play_locked(channel, None, None, None, SOURCE_STEP, context)
+        await self._async_play_locked(channel, None, None, None, SOURCE_STEP, context, check=False)
         return channel

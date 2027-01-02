@@ -30,6 +30,7 @@ from .scheduled import (
     schedule_rows,
 )
 from .follows import FOLLOW_MAX
+from .guide_filter import FILTER_NOW, FILTERS, filter_channels, mark_matches, program_test
 from .models import category_rows, checklist_update, search_channels
 
 
@@ -481,6 +482,10 @@ def guide_window(
         vol.Optional("hours", default=3): vol.All(int, vol.Range(min=1, max=6)),
         vol.Optional("offset", default=0): vol.All(int, vol.Range(min=0)),
         vol.Optional("limit", default=50): vol.All(int, vol.Range(min=1, max=GUIDE_PAGE_MAX)),
+        # On now / Live / Sports (guide_filter.py). `filter_at` = the first answer's, so that
+        # further pages and stretches of time keep the same channels in the same order
+        vol.Optional("filters", default=list): [vol.In(FILTERS)],
+        vol.Optional("filter_at"): vol.Coerce(float),
     }
 )
 @websocket_api.async_response
@@ -521,6 +526,8 @@ async def ws_guide(
         "channels": [],
         "favorites": [],
         "query": "",
+        "filters": [],
+        "filter_at": None,
         "scheduled": _scheduled_for(hass, tv, connection.user.id),
     }
     if tv is None or pool is None or pool.data is None:
@@ -545,9 +552,17 @@ async def ws_guide(
     query = " ".join((msg.get("query") or "").split())
     if query:  # find a channel in the category shown (All channels = every one)
         channels = guide_search(channels, query)
+    # the filters need the downloaded guide
+    filters = [f for f in FILTERS if f in msg["filters"]] if pool.guide is not None else []
+    if filters:
+        at = min(max(msg.get("filter_at", now), now - GUIDE_BACK), now)
+        channels = await hass.async_add_executor_job(filter_channels, pool.guide, list(channels), filters, at)
+        result.update(filters=filters, filter_at=at)
     page = channels[msg["offset"] : msg["offset"] + msg["limit"]]
     rows = guide_rows(pool, page, start, end)
-    if rows is None:
+    if rows is not None:
+        mark_matches(rows, filters)
+    else:
         # No downloaded guide: ask the provider (cached per channel), near now only.
         visible = set(pool.visible_groups)
         page = page[:GUIDE_FETCH_MAX]
@@ -581,6 +596,7 @@ async def ws_guide(
         vol.Required("query"): str,
         vol.Optional("group"): str,
         vol.Optional("limit", default=30): vol.All(int, vol.Range(min=1, max=100)),
+        vol.Optional("filters", default=list): [vol.In(FILTERS)],
     }
 )
 @callback
@@ -590,7 +606,8 @@ def ws_guide_search(
     """Programs whose title has every word of the query, on now or within 26 h, on visible
     channels (24/7 channels left out), on now first: the same search voice uses. Any user;
     channels their limits block are left out. With `group`: only that category's channels
-    (★ Favorites = the TV's favorites; All channels or none = every visible one)."""
+    (★ Favorites = the TV's favorites; All channels or none = every visible one). With
+    `filters`: only programs the guide's filters let through."""
     found = _tv_and_pool(hass, connection, msg)
     if found is None:
         return
@@ -604,10 +621,14 @@ def ws_guide_search(
     visible = set(pool.visible_groups)
     allowed = user_filter(entry.runtime_data.limits, tv, connection.user.id) if tv else None
     in_group = program_group_filter(msg.get("group"), tv.favorite_names(pool) if tv else [])
+    test, now = program_test(msg["filters"]), time.time()
     hits = [
         (ch, p)
         for ch, p in pool.find_programs(query)
-        if (allowed is None or allowed(ch)) and (in_group is None or in_group(ch))
+        if (allowed is None or allowed(ch))
+        and (in_group is None or in_group(ch))
+        and (test is None or test(p["title"]))
+        and (FILTER_NOW not in msg["filters"] or p["start"] <= now)
     ]
     programs = [
         {**_channel_row(ch, visible), "title": p["title"], "start": p["start"], "end": p["end"], **({"air": p["air"]} if p.get("air") else {})}

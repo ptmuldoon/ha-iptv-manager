@@ -13,6 +13,7 @@ Where the channels come from: adding an M3U link or Xtream login, the program gu
    - **Download the full program guide (for voice search)** (Xtream playlists only, off by default): also downloads the provider's whole guide (`xmltv.php`), keeping only your visible categories, so voice can find shows and games by name. It can be big: about 190 MB per download for a provider with 41,000 channels, stored as a 27 MB cache.
    - **Update the program guide every** (M3U playlists, and Xtream with the full guide): hours between guide downloads (default 12; see [Program guide for M3U playlists](#program-guide-for-m3u-playlists))
    - **Live TV only**: skip `/movie/` and `/series/` entries (M3U only; Xtream always loads live streams)
+   - **Check channels before tuning** (on by default): see [Channels that are down](#channels-that-are-down).
    - **App identity (User-Agent)**: what the plugin calls itself when it talks to the provider (default `IPTVSmartersPlayer`, also on the first page). Many providers only answer IPTV apps; others get a redirect or a web page. If a login you know is good is refused, try another, e.g. `okhttp/4.12.0` or `TiviMate/5.1.6`.
 3. **Channel filter**: which channels show up in the channel dropdowns, the card's search, next/previous, `play_channel` by name and the media browser. The filter belongs to the playlist, so every TV using it sees the same categories.
    - **Start from**: *All channels*, *US only* (categories starting with `USA` or `US`) or *US + 24/7 channels* (adds `24/7 | ...` categories). The default for new setups is US + 24/7. Once you've saved a checklist, *Keep my current category selection* is offered first so your own ticks aren't replaced.
@@ -58,6 +59,7 @@ The **IPTV Manager** page in the sidebar (admins only) lists every category of a
 The **Guide** tab of the IPTV Manager page in the sidebar (admins only) shows what's on as a timeline: channels down the side, three hours across, with a red line at the current time. The timeline **scrolls sideways** (swipe, trackpad, the scrollbar, or Shift + mouse wheel) from 3 hours back to as far as the guide goes, with the channel names pinned on the left; more programs load as you near either end. On a narrow screen such as a phone, an hour is never squeezed below a readable width (less time shows at once) and the channel column narrows.
 
 - **TV, Playlist, Category:** the TV picker also lists your [TV groups](tvs.md#tv-groups-several-tvs-at-once) (2+ TVs). With a group, the guide shows its first TV's channels and **Play on <group>** changes every TV in it, like `play_channel` with `tv_group`: the other TVs get the same channel (by name on another playlist), and the pop-up says what didn't change and why. The TV decides the playlist (its active one; pick another if it has several), its ★ Favorites (listed first) and which channel is marked as playing. Categories are the visible ones, in your [sort order](#sorting-and-hiding-categories-iptv-manager-page).
+- **Filters: On now, Live, Sports.** Press one or more to keep only the channels that match; press again to turn it off. *On now* keeps channels with a program on now. *Live* keeps channels with a program the guide marks live, and *Sports* those with a game or sports show (recognised by title), on now or in the next 26 hours. Together they narrow down: *Live* + *Sports* + *On now* = live sports on now. With *Live* or *Sports*, channels are listed by when their first match starts, other programs are faded, and 24/7 channels are left out. They work within the category shown (pick *All channels* for everything) and also apply to *Find a program*. They need the full guide.
 - **Earlier / Now / Later** scroll the timeline a screen at a time (3 hours by default), from 3 hours back to as far as the guide goes (up to about 30 hours ahead; it stops where most channels' guide data runs out). **Jump to...** scrolls straight to a time: quick picks (*Now*, *Tonight, 8 PM*, *Tomorrow morning*, *afternoon* and *night*, while they're in the guide) and every hour the guide covers, grouped by day. 50 channels load at a time; *Show more channels* loads the next 50.
 - **Click a program** (or a channel name, for what's on it now, or a search result): a small pop-up asks *Play this now?* with the title, times, minutes left and channel. **Play on <TV>** runs `play_channel` on that TV (limits and wake-up apply as usual) and the pop-up closes; *Cancel*, Esc or a click outside closes it without changing anything. For a program that starts later it asks *Not on yet. Tune to it when it starts?* (see *Tune at start* below), with *Play channel now* next to it. If the TV can't be changed, the error stays in the pop-up.
 - **Remind me:** for a program that hasn't started, **Remind me** sends you a notification 5 minutes before it starts (card option `remind_before`; 0 = at the start). Marked 🔔 with a dotted outline in the timeline and listed under *Coming up* with *Cancel*; open the program again for *Don't remind me*. It doesn't change the TV.
@@ -127,6 +129,8 @@ title: Guide                              # optional
 | `show_details` | `true` | Program details in the pop-up (description, episode, categories, *New*). `false`: title and times only. |
 | `show_live` | `true` | A red **LIVE** badge on programs the guide marks live, and replays of games dimmed ("Replay" in the pop-up and the tooltip, "(replay)" in program search). `false`: titles as the provider writes them. See [Live and replays](#live-and-replays). |
 | `show_jump` | `true` | The *Jump to...* list (tonight, tomorrow, or any hour in the guide). `false` leaves Earlier / Now / Later. |
+| `show_filters` | `true` | The *On now*, *Live* and *Sports* filter buttons. |
+| `filter` | none | Filters on at the start: `now`, `live`, `sports`, or a list such as `[live, sports]`. |
 | `height` | none | e.g. `520px`: the channel list scrolls inside the card, with the time row kept on top. |
 | `show_logos` | `true` | Channel logos in the channel column (from the playlist: Xtream `stream_icon`, M3U `tvg-logo`); the number is in the hover text and the Play pop-up. A channel without a logo, or whose logo doesn't load, shows its number. `false`: numbers only. |
 | `show_favorites` | `true` | The ☆/★ by each channel and *Add to favorites* in the Play pop-up. `false`: no stars. |
@@ -198,6 +202,23 @@ In the app, add a playlist by **M3U link** with the `m3u` link (and the `guide` 
 - The whole playlist is in the file, not just the groups shown in Home Assistant: apps count groups that way.
 - Video still comes straight from the provider; only the channel list comes from Home Assistant. If Home Assistant is down, the app keeps the copy it has.
 - The guide has what IPTV Manager keeps: titles and times for the channels Home Assistant shows, about 30 hours ahead. Without a guide (an Xtream playlist without *Full guide*, or an M3U playlist without a guide link) the guide link answers "404".
+
+## Channels that are down
+
+Some channels don't work at the provider: event feeds between events (*ESPN+ 03: Marist vs. Canisius*), channels the provider has dropped or that are broken for a while. Tuned to one, the IPTV app shows an error or a black screen. With **Check channels before tuning** on (the default; in the playlist's settings), IPTV Manager asks the provider for the channel's stream just before tuning:
+
+- **It works** (video starts): the TV is tuned as usual. Working channels answer in about 0.2-2 seconds, so that's the delay the check adds.
+- **It's down**: the provider says the channel isn't there (404), its server fails, it sends a web page instead of video, or no video comes within 8 seconds. The TV **isn't tuned or woken**, and you're told why, with similar channels to try when the playlist has them ("US: ESPN isn't working at the provider right now: not found (HTTP 404). Try US: ESPN FHD."): on the remote card, as Assist's reply, or as the action's error. It also fires [`iptv_manager_channel_down`](automations.md#event-channel-down).
+- **Next/previous** pass over a channel that's down and tune the next one that works; channels found down are skipped for half an hour without asking again.
+- **Can't tell** (the server can't be reached, it refuses this client, too many connections): the TV is tuned anyway.
+
+Notes:
+
+- The check is one short connection to your provider, closed after about a second. If your account allows only one connection, a TV still playing another channel from it may briefly hold it; the check then can't tell, and the TV is tuned anyway.
+- A channel that worked in the last minute isn't asked again, and several TVs tuning the same channel together share one check.
+- Some providers send a "this event has ended" video instead of nothing. That's video, so it counts as working.
+- A channel picked inside the IPTV app, and the app's own previous channel (*last channel* in apps that have one), aren't checked.
+- **Check a channel yourself** without tuning anything: Developer tools → Actions → **Check channel** (`iptv_manager.check_channel`, with `channel` and an optional `playlist`). It answers `ok`, `down` or `unknown`, with the reason, the time it took and similar channels.
 
 ## Changing provider or login
 

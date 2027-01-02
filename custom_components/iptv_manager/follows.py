@@ -12,7 +12,9 @@ import re
 import unicodedata
 from typing import Any
 
-from .epg import AIR_LIVE, AIR_REPLAY, is_game, is_sport_word, matchup, title_words
+from .epg import (
+    AIR_LIVE, AIR_REPLAY, has_matchup, is_game, is_live, is_sport_word, matchup, title_label, title_matches, title_words,
+)
 
 FOLLOW_MAX = 20           # follows kept at once
 FOLLOW_SCAN = 1800        # s between guide scans
@@ -76,6 +78,75 @@ def team_match(team: str, title: str) -> bool:
     return all(any(_same(w, s) or w.startswith(s) for w in title_all) for s in words if is_sport_word(s))
 
 
+# Shows about games, not games: "Kings: On This Day: ... Hawks at Kings", "World Series Film: ...",
+# an old game ("Game of the Week : 2019: Hawks vs. Kings")
+_ABOUT_RE = re.compile(
+    r"\bon this day\b|\b(?:film|documentary|highlights?|recap|countdown|wrap[ -]?up|pre-?game|post-?game|in-game live)\b"
+    r"|:\s*(?:19|20)\d\d\s*:", re.IGNORECASE
+)
+# Another team with the same name: "Harbor Jr. Hawks", a G League side (unless that was said).
+# A country at the World Juniors is that country.
+_JUNIOR_RE = re.compile(r"\bjr\b|(?<!\bworld )\bjunior\b|\bg[ -]league\b", re.IGNORECASE)
+_NOTE_RE = re.compile(r"\s[-\u2013\u2014|]\s.*|\((?=\s*(?:\d|game\b|week\b)).*", re.IGNORECASE)  # "... - Week 16", "(Game 5)"
+GAME = 2     # a game of the team or competition asked about
+LISTING = 1  # an event channel's listing of one ("NFL | 06 - 1pm Hawks at Kings"): its guide times aren't the game's
+
+
+def asked_game(asked: str, title: str) -> int:
+    """Whether a title is the game asked about ("Hawks", "Harbor City Hawks", "Hawks Kings",
+    "college football"): GAME, LISTING or 0 (a show about the team, another team's game)."""
+    words = [w for w in team_words(asked) if w not in _JOIN]
+    if not words or _ABOUT_RE.search(title):
+        return 0
+    # the side's own full name ("Westport Hawks") also says which one is meant
+    full = len(words) > 1 and f" {' '.join(words)} " in f" {' '.join(title_words(matchup(title)))} "
+    if _JUNIOR_RE.search(title) and not full and not _JUNIOR_RE.search(asked):
+        return 0
+    sports = [w for w in words if is_sport_word(w)]
+    if title_matches(words, title) and (is_game(title) or (is_live(title) and is_game("Game: " + title))):
+        return GAME  # also a live "Hawks vs Kings" without a league label
+    if is_game(title):
+        # "Hawks at Kings" for the Harbor City Hawks, but not "... vs. United States" for a United
+        game, name = title_words(_NOTE_RE.sub("", matchup(title))), search_word(asked)
+        alone = any(
+            _same(w, name) and (i + 1 == len(game) or game[i + 1] in _JOIN or game[i + 1] in words or game[i + 1] == "live")
+            for i, w in enumerate(game)
+        )
+        return GAME if alone and team_match(asked, title) else 0
+    shown = [w for w in title_words(game_key(title)) if w not in _DROP]
+    if len(sports) < len(words) and all(any(_same(w, s) for w in shown) for s in words):
+        # "Hawks Hockey": the team and its sport, nothing else
+        rest = [w for w in shown if not any(_same(w, s) for s in words)]
+        if rest and all(is_sport_word(w) for w in rest):
+            return GAME
+    if not has_matchup(title):
+        return 0
+    found, name = title_words(title), search_word(asked)
+    one = len(words) - len(sports) == 1  # "Hawks"; with the city said, the word before must fit
+    return LISTING if title_matches(words, title) or any(
+        _same(w, name) and (one or i == 0 or found[i - 1] in _JOIN or re.fullmatch(r"\d+[ap]?m?", found[i - 1]))
+        for i, w in enumerate(found)
+    ) else 0
+
+
+def followed_game(team: str, title: str) -> bool:
+    """A game a follow may set by itself: it passes both checks, so never a show about the
+    team, a listing, a junior or G League side, or "... vs. United States" for a United."""
+    return team_match(team, title) and asked_game(team, title) == GAME
+
+
+def named_show(asked: str, title: str) -> bool:
+    """The title, or its part before a label's ":", is exactly what was asked ("Squid Game",
+    "The Simpsons"), so it's a show and not a game that's meant."""
+    def plain(text: str) -> list[str]:
+        return [w for w in title_words(game_key(text)) if w not in _DROP]
+
+    want = plain(asked)
+    if not want:
+        return False
+    return plain(title) == want or (not has_matchup(title) and not _ABOUT_RE.search(title) and plain(title_label(title)) == want)
+
+
 def game_key(title: str) -> str:
     """The same game whatever the airing: marks, tags and "live" dropped, lower case."""
     plain = "".join(c for c in title if unicodedata.category(c) not in ("Lm", "Sk", "So", "Cf"))
@@ -99,7 +170,7 @@ def pick_games(follow: dict, hits: list[tuple[str, Any, dict]], now: float) -> l
     games: dict[str, list[tuple[str, Any, dict]]] = {}
     for hit in hits:
         program = hit[2]
-        if program["end"] <= now or not team_match(follow["team"], program["title"]):
+        if program["end"] <= now or not followed_game(follow["team"], program["title"]):
             continue
         games.setdefault(game_key(program["title"]), []).append(hit)
     seen = follow.get("seen") or {}

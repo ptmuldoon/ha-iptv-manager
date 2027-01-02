@@ -52,6 +52,7 @@ CONF_APP_LAUNCH_DELAY = "app_launch_delay"
 CONF_APP_NAMES = "app_names"  # {package: name shown on the remote card}
 CONF_APP_DISPLAY_NAME = "app_display_name"  # form field only
 CONF_LIVE_ONLY = "live_only"
+CONF_CHECK_CHANNELS = "check_channels"  # playlist: check a channel works at the provider before tuning
 CONF_USER_AGENT = "user_agent"  # sent to the provider; some only answer known IPTV apps
 DEFAULT_USER_AGENT = "IPTVSmartersPlayer"
 CONF_VOLUME_PLAYERS = "volume_players"  # older layout (before sub-entries) only: {player: volume media_player}
@@ -77,6 +78,7 @@ DEFAULT_APP_LAUNCH_DELAY = 6  # seconds
 DEFAULT_UPDATE_INTERVAL = 24  # hours
 CONF_EPG_INTERVAL = "epg_update_interval"  # M3U: hours between programme guide downloads
 DEFAULT_EPG_INTERVAL = 12  # hours
+DEFAULT_CHECK_CHANNELS = True
 DEFAULT_OUTPUT_FORMAT = "ts"
 
 # How a channel is sent to a player.
@@ -92,6 +94,7 @@ VOLUME_KEYS = ("VOLUME_UP", "VOLUME_DOWN", "VOLUME_MUTE")
 ALL_GROUPS = "All channels"
 EVENT_CHANNEL_CHANGED = "iptv_manager_channel_changed"
 EVENT_TUNE_AT_START = "iptv_manager_tune_at_start"  # scheduled.py: a tune at start ran (ok / error)
+EVENT_CHANNEL_DOWN = "iptv_manager_channel_down"  # a tune was stopped: the channel isn't working at the provider
 EVENT_REMINDER = "iptv_manager_reminder"  # scheduled.py: a Remind me was sent (sent_to / error)
 # How a channel change was started (the event's "source").
 SOURCE_ACTION = "action"  # play_channel (remote card, scripts, automations)
@@ -122,4 +125,4 @@ GUIDE_CARD_URL = "/iptv_manager/iptv-guide-card.js"  # custom:iptv-guide-card (+
 PANEL_URL = "/iptv_manager/iptv-manager-panel.js"  # sidebar page: category order and shown
 PANEL_PATH = "iptv-manager"  # its address: /iptv-manager
 CONF_SHOW_PANEL = "show_panel"  # hub option: the page in the sidebar (default on; off = address only)
-CARD_VERSION = "0.8.0"  # keep in step with manifest.json and the CARD_VERSION / GUIDE_VERSION / PANEL_VERSION in frontend/
+CARD_VERSION = "0.8.1"  # keep in step with manifest.json and the CARD_VERSION / GUIDE_VERSION / PANEL_VERSION in frontend/

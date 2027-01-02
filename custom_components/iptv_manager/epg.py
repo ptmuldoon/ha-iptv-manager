@@ -135,10 +135,25 @@ def is_game(title: str) -> bool:
     return bool(_VERSUS_RE.search(rest) or (_SPORT_RE.search(label) and _AT_RE.search(rest)))
 
 
+def is_not_airing(title: str) -> bool:
+    """News, a listing with its start time, or a countdown ("Live in 3 hours: ..."), not the event itself."""
+    return bool(_NOT_GAME_RE.search(title))
+
+
 def matchup(title: str) -> str:
     """The part after the label ("NHL Hockey: Hawks at Kings" -> "Hawks at Kings"), "" without one."""
     parts = _SPLIT_RE.split(title, maxsplit=1)
     return parts[1] if len(parts) == 2 else ""
+
+
+def title_label(title: str) -> str:
+    """The part before the label's separator ("NHL Hockey: Hawks at Kings" -> "NHL Hockey"), else the title."""
+    return _SPLIT_RE.split(title, maxsplit=1)[0]
+
+
+def has_matchup(title: str) -> bool:
+    """"A vs B", "A @ B" or "A at B" anywhere in the title, a game or not."""
+    return bool(_VERSUS_RE.search(title) or _AT_RE.search(title))
 
 
 def is_sport_word(word: str) -> bool:
@@ -269,6 +284,8 @@ class Guide:
     by_name: dict[str, str] = field(default_factory=dict)  # norm_name(display name) -> id
     by_loose: dict[str, str] = field(default_factory=dict)  # loose_name(display name) -> id
     _live_keys: set[str] | None = field(default=None, repr=False, compare=False)
+    # the guide filters' programs, per combination (guide_filter.py); not saved
+    filtered: dict[tuple[str, ...], dict] = field(default_factory=dict, repr=False, compare=False)
 
     @property
     def live_keys(self) -> set[str]:
@@ -334,6 +351,7 @@ class Guide:
     def merge(self, other: Guide) -> None:
         """Add another file's channels (the first file wins for a channel both have)."""
         self._live_keys = None
+        self.filtered.clear()
         for key, items in other.programmes.items():
             self.programmes.setdefault(key, items)
         for k, v in other.by_id.items():

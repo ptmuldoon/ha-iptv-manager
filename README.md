@@ -24,6 +24,7 @@ Change IPTV channels on your TVs from Home Assistant: from a dashboard remote, b
 - **Per-user limits** for chosen Home Assistant users (not profiles on the TV or in the IPTV app): blocked groups, allowed hours or a daily time limit
 - **Watch time** sensors, a **channel changed** event, and actions for scripts
 - **Several providers** per TV, each switchable from the card, a select or voice
+- **Channels that are down** at the provider (off-air event feeds, broken channels) aren't tuned: you're told why, with a similar channel to try, and next/previous skip them
 - **Saved channel list**: dropdowns, search and voice keep working after a restart or a failed refresh (the video itself always comes from your provider)
 - **Subscription and login warnings** in Repairs
 - **Media browser**: *Media → IPTV → playlist → group → channel* plays on any player that accepts stream links
@@ -117,7 +118,7 @@ data:
   channel: ESPN
 ```
 
-Also available: `next_channel`, `previous_channel`, `last_channel`, `search_channels`, `get_programs`, `refresh_playlist`, `set_active_playlist`, `add_favorite`, `send_key` and `launch_app`. See [Entities, actions and events](docs/automations.md).
+Also available: `next_channel`, `previous_channel`, `last_channel`, `search_channels`, `get_programs`, `check_channel`, `refresh_playlist`, `set_active_playlist`, `add_favorite`, `send_key` and `launch_app`. See [Entities, actions and events](docs/automations.md).
 
 ## Documentation
 

@@ -15,7 +15,7 @@ def load(name):
     spec = importlib.util.spec_from_file_location(f"iptv.{name}", PKG / f"{name}.py")
     m = importlib.util.module_from_spec(spec); sys.modules[f"iptv.{name}"] = m; spec.loader.exec_module(m)
     return m
-vt = load("voice_text"); epg = load("epg"); groups = load("groups")
+vt = load("voice_text"); epg = load("epg"); follows = load("follows"); groups = load("groups")
 
 def pull(path, wanted, g):
     src = (PKG / path).read_text()
@@ -58,7 +58,8 @@ g["_async_tune_many"] = tune_many
 g["_speech_many"] = lambda voice, outcomes, ch, ok, some: voice.say(ok, tv=groups.join_names([o.name for o in outcomes]), channel=ch)
 g.update({"KIND_REMIND": "remind", "REMIND_BEFORE": 5, "REMIND_BEFORE_MAX": 120})
 g.update({"AIR_LIVE": "live", "AIR_REPLAY": "replay"})
-pull("intent.py", ["_request_words", "_split_when_starts", "_remember", "_recall", "_future_program", "_async_tune_at_start",
+g.update({k: getattr(follows, k) for k in ("GAME", "LISTING", "asked_game", "named_show", "search_word", "team_name")})
+pull("intent.py", ["_said_game", "_find_games", "_find_named", "_request_words", "_split_when_starts", "_remember", "_recall", "_future_program", "_async_tune_at_start",
                    "_async_remind_me", "_remind_tv", "_air"], g)
 
 ok = 0
@@ -228,6 +229,24 @@ check(added[-1]["title"] == "Hawks Hockey ᴸᶦᵛᵉ", "that = the program jus
 BLOCKED.add("US: Sports Net Metro")
 check(remind_fails("hawks hockey") == "US: Sports Net Metro isn't allowed on Living Room TV", "limits checked")
 BLOCKED.clear()
+# a game asked about: never a show about the team, and a replay isn't set by itself
+ABOUT = (NEWS, {"title": "Kings: On This Day: Springfield Bears at Kings", "start": NOW + 1800, "end": NOW + 5400})
+HOME.programs.append(ABOUT); n = len(added)
+check(remind_fails("the Bears game") == "I couldn't find a Bears game in the program guide for the next day" and len(added) == n, "a show about an old game: nothing set")
+check(fails("the Bears game") == "I couldn't find a Bears game in the program guide for the next day" and len(added) == n, "nor a tune at start")
+AGAIN = (NEWS, {"title": "NHL Hockey: Bears at Kings", "start": NOW + 4000, "end": NOW + 8000, "air": "replay"})
+HOME.programs.append(AGAIN)
+check(remind_fails("the Bears game", obj=io(device="porch")) == "There's no live Bears game in the program guide for the next day, only a replay: "
+      "NHL Hockey: Bears at Kings on US: News 1, at 8:00 PM. For that one, say remind me to watch it" and len(added) == n, "only a replay: says so")
+remind("it", obj=io(device="porch")); SCHED.entries.clear()
+check(len(added) == n + 1 and added[-1]["title"] == "NHL Hockey: Bears at Kings", "remind me to watch it: the replay is set")
+TRUE = (SNM, {"title": "NHL Hockey: Bears at Kings ᴸᶦᵛᵉ", "start": NOW + 9000, "end": NOW + 12000, "air": "live"})
+BACKUP.programs.append(TRUE)
+remind("the Bears game"); SCHED.entries.clear()
+check(added[-1]["start"] == NOW + 9000 and added[-1]["playlist_id"] == "pl2", "the live game in another playlist wins over a replay")
+TRUE[1]["start"] = NOW - 60
+check(remind_fails("the Bears game").endswith("is already on, on US: Sports Net Metro"), "the live game is on now: said, not its later replay")
+HOME.programs.remove(ABOUT); HOME.programs.remove(AGAIN); BACKUP.programs.remove(TRUE)
 # which TV gets the Play button
 def voice_tvs_fail(*a):
     raise HandleError("Which TV?")
@@ -248,7 +267,7 @@ check(g["_remind_tv"](HASS, en, io(), DATA, {}, "x")[1] is LOUNGE, "a TV picked 
 src = (PKG / "intent.py").read_text()
 check("intent.async_register(hass, TuneAtStartIntent())" in src and "intent.async_register(hass, RemindMeIntent())" in src, "intents registered")
 check("query, at_start = _split_when_starts(query, voice)" in src and "return await _async_tune_at_start(intent_obj, voice, data, tv, many, query)" in src, "play intent hands over '... when it starts'")
-check(src.count("_remember(hass, intent_obj,") == 2, "remembered after both 'when is X on' answers")
+check(src.count("_remember(hass, intent_obj,") == 3, "remembered after both 'when is X on' answers and a replay not set")
 sched = (PKG / "scheduled.py").read_text()
 check('"entity_id": entry_players(entry) if many else entry["player"]' in sched, "scheduler plays several TVs named by voice")
 sentences = (PKG.parents[1] / "examples" / "custom_sentences" / "en" / "iptv_manager.yaml") if (PKG.parents[1] / "examples").exists() else None

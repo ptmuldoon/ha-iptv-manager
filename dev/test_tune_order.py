@@ -14,7 +14,8 @@ tree = ast.parse(src)
 cls = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "TV")
 wanted = {"async_play", "_follow_group", "screen", "_tune_key", "_is_repeat", "_async_play_locked", "async_step", "_async_step_locked",
           "_async_check_tune", "async_app_changed", "_with_app_number",
-          "_remember_last", "_saved_channel", "_find_saved", "last_channel", "async_play_last"}
+          "_remember_last", "_saved_channel", "_find_saved", "last_channel", "async_play_last",
+          "_async_down_reason", "_down_message"}
 methods = [f for f in cls.body if getattr(f, "name", None) in wanted]
 assert {f.name for f in methods} == wanted, {f.name for f in methods}
 lines = src.splitlines()
@@ -30,7 +31,7 @@ def check(cond, msg):
 
 @dataclass(frozen=True)
 class Channel:
-    number: int; name: str; url: str
+    number: int; name: str; url: str; group: str = "G"
 
 clock = [1000.0]
 typed, busy = [], [0]
@@ -55,6 +56,8 @@ g = {"asyncio": asyncio, "time": types.SimpleNamespace(monotonic=lambda: clock[0
      "replace": lambda ch, **kw: Channel(**{**ch.__dict__, **kw}), "CONF_APP_NUMBERS": "app_numbers",
      "NUMBERS_PLAYLIST": "playlist", "IPTVApp": object,
      "app_number": lambda nums, ch: (nums or {}).get(ch.name, (nums or {}).get(str(ch.number))),
+     "ChannelDown": type("ChannelDown", (Exception,), {}), "EVENT_CHANNEL_DOWN": "iptv_manager_channel_down",
+     "streamcheck": types.SimpleNamespace(DOWN="down", OK="ok", UNKNOWN="unknown"), "STEP_DOWN_TRIES": 5,
      "TUNE_CHECK_WAIT": 20, "SYNC_REFRESH_GAP": 600, "SOURCE_APP": "app",
      "xtream_stream_id": lambda url: url.rsplit("/", 1)[-1].split(".")[0] if "/live/" in url else None,
      "_LOGGER": types.SimpleNamespace(debug=lambda *a: None, warning=lambda *a: LOG.append(("warning", a)),
@@ -130,7 +133,7 @@ def xc(n, sid, name=None):
     return Channel(n, name or f"Ch {n}", f"http://x/live/u/p/{sid}.ts")
 class Pool:
     """A playlist coordinator: renumber=True makes a refresh give the channels new numbers."""
-    title = "Playlist"; data = None; playlist_id = "p"
+    title = "Playlist"; data = None; playlist_id = "p"; checks_channels = False
     def __init__(s, chans, renumbered=None, fails=False):
         s.chans = list(chans); s.renumbered = renumbered; s.fails = fails; s.refreshes = 0; s.problem = None
     def channel_by_stream_id(s, sid):
@@ -267,6 +270,7 @@ check(ScreenTV("unavailable").screen == ("iptv", None), "unreachable: falls back
 check(ScreenTV(None).screen == ("iptv", None), "no state")
 # --- "go back to the last channel"
 class LastPool:
+    checks_channels = False
     def __init__(s, pid, chans):
         s.playlist_id = pid; s.chans = list(chans); s.data = types.SimpleNamespace(channels=s.chans)
     def channel_by_name(s, name):
@@ -315,5 +319,74 @@ async def last_channel():
     tv._store["media_player.adb"]["last"] = {"playlist": "gone", "name": "x", "number": 1}
     check(tv.last_channel is None, "playlist removed: nothing")
 asyncio.run(last_channel())
+
+# ---- Channels that aren't working at the provider (streamcheck via the playlist)
+class FakePool:
+    title = "P"; playlist_id = "p"; data = None
+    def __init__(s, down=(), checks=True):
+        s.down = {u: "not found (HTTP 404)" for u in down}; s.checks_channels = checks; s.asked = []; s.known = set()
+    async def async_check_channel(s, ch, fresh=False):
+        s.asked.append(ch.number); s.known.add(ch.url)
+        return types.SimpleNamespace(state="down" if ch.url in s.down else "ok", reason=s.down.get(ch.url, "video"))
+    def is_down(s, ch): return ch.url in s.down and ch.url in s.known
+    def down_reason(s, ch): return s.down[ch.url] if s.is_down(ch) else None
+    def similar_channels(s, ch): return [c for c in POOL if c.name.startswith(ch.name) and c is not ch][:2]
+
+class DownTV(FakeTV):
+    def __init__(s, pool):
+        super().__init__(); s.active = pool; s.woken = 0; s.events = []
+        s.hass = types.SimpleNamespace(bus=types.SimpleNamespace(async_fire=lambda ev, data, context=None: s.events.append((ev, data))))
+    async def async_wake(s):
+        s.woken += 1; return False
+    def _for_app_playlist(s, ch, pl, app, method): return ch, pl
+
+async def down_channels():
+    typed.clear()
+    pool = FakePool(down={"u102"})
+    tv = DownTV(pool)
+    try:
+        await tv.async_play(POOL[1])
+        check(False, "a channel that's down was tuned")
+    except g["ChannelDown"] as err:
+        check("Ch 102 isn't working at the provider right now: not found (HTTP 404)." in str(err), str(err))
+    check(typed == [] and tv.woken == 0, "down: the TV isn't woken or tuned")
+    check(tv.events and tv.events[0][0] == "iptv_manager_channel_down" and tv.events[0][1]["number"] == 102
+          and tv.events[0][1]["reason"].startswith("not found") and "url" not in tv.events[0][1], tv.events)
+    await tv.async_play(POOL[0])
+    check(typed == [101] and tv.woken == 1 and pool.asked == [102, 101], (typed, pool.asked))
+    # next: 102 is down (known), so 101 -> 103 without asking about 102 again
+    typed.clear(); pool.asked.clear()
+    tv.now_playing = POOL[0]; tv._last_tune = None
+    ch = await tv.async_step(1)
+    check(ch.number == 103 and typed == [103] and pool.asked == [103], (ch, typed, pool.asked))
+    # a channel found down during the step is passed over: 103 -> 104 down (new) -> 101
+    pool.down["u104"] = "no video within 8 s"
+    typed.clear(); pool.asked.clear(); tv.now_playing = POOL[2]; tv._last_tune = None
+    ch = await tv.async_step(1)
+    check(ch.number == 101 and typed == [101] and pool.asked == [104, 101], (ch, typed, pool.asked))
+    # every channel down: refused with the channel's own reason, nothing tuned
+    pool.down = {c.url: "not found (HTTP 404)" for c in POOL}; pool.known = {c.url for c in POOL}
+    typed.clear(); tv._last_tune = None
+    try:
+        await tv.async_step(1)
+        check(False, "tuned with every channel down")
+    except g["ChannelDown"] as err:
+        check("isn't working at the provider" in str(err) and typed == [], str(err))
+    # the app's own previous channel (recall) and retunes aren't checked
+    pool2 = FakePool(down={"u103"}); tv2 = DownTV(pool2); typed.clear()
+    await tv2.async_play(POOL[2], recall=True)
+    check(typed == [103] and pool2.asked == [], "recall: not checked")
+    # setting off: nothing asked, channel tuned
+    pool3 = FakePool(down={"u103"}, checks=False); tv3 = DownTV(pool3); typed.clear()
+    await tv3.async_play(POOL[2])
+    check(typed == [103] and pool3.asked == [], "check off: tuned without asking")
+    # unknown answers (server unreachable etc.) don't stop a tune
+    class Unsure(FakePool):
+        async def async_check_channel(s, ch, fresh=False):
+            s.asked.append(ch.number); return types.SimpleNamespace(state="unknown", reason="the provider's server can't be reached")
+    tv4 = DownTV(Unsure()); typed.clear()
+    await tv4.async_play(POOL[3])
+    check(typed == [104], "unknown: tuned anyway")
+asyncio.run(down_channels())
 
 print(f"tune order: {ok} checks passed")

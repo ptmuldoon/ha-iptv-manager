@@ -124,6 +124,32 @@ actions:
         for {{ trigger.event.data.title }}: {{ trigger.event.data.error }}
 ```
 
+## Event: channel down
+
+When a tune is stopped because the channel isn't working at the provider ([Channels that are down](playlists.md#channels-that-are-down)), IPTV Manager fires **`iptv_manager_channel_down`**.
+
+| Field | Example | Meaning |
+|---|---|---|
+| `entity_id`, `tv` | `media_player.living_room_tv`, `Living Room TV` | The TV that wasn't tuned |
+| `channel`, `number`, `group` | `US: ESPN`, `206`, `USA \| Sports` | The channel |
+| `playlist`, `playlist_id` | `My IPTV`, `01JX...` | Its playlist |
+| `reason` | `not found (HTTP 404)` | What the provider answered |
+| `similar` | `["US: ESPN FHD"]` | Similar channels that weren't found down lately |
+| `source`, `user_id` | `voice`, `a1b2...` | What started the change, and the Home Assistant user |
+
+```yaml
+# Tell me when a channel was down
+triggers:
+  - trigger: event
+    event_type: iptv_manager_channel_down
+actions:
+  - action: notify.mobile_app_your_phone
+    data:
+      message: >-
+        {{ trigger.event.data.channel }} isn't working ({{ trigger.event.data.reason }}).
+        {% if trigger.event.data.similar %}Try {{ trigger.event.data.similar | join(' or ') }}.{% endif %}
+```
+
 ## Event: reminder
 
 When a [Remind me](playlists.md#guide-tab-iptv-manager-page) set in the guide comes due, IPTV Manager sends the notification and fires **`iptv_manager_reminder`**.

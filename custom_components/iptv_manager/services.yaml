@@ -338,6 +338,27 @@ remove_favorite:
       selector:
         text:
 
+check_channel:
+  name: Check channel
+  description: >-
+    Does a channel work at the provider right now? Asks the provider for the channel's
+    stream for about a second (one connection) and answers ok, down or unknown, with the
+    reason and, for a channel that's down, similar channels to try. Nothing is tuned.
+  fields:
+    channel:
+      name: Channel
+      description: Channel name or number.
+      required: true
+      example: "ESPN"
+      selector:
+        text:
+    playlist:
+      name: Playlist
+      description: Name of the playlist to look in. Leave empty to search every playlist.
+      example: "Your playlist name"
+      selector:
+        text:
+
 get_programs:
   name: Get programs
   description: >-

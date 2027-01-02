@@ -79,6 +79,7 @@ from .const import (
     CONF_APP_NUMBERS,
     CONF_CATEGORIES,
     CONF_CHANNEL_FILTER,
+    CONF_CHECK_CHANNELS,
     CONF_HIDDEN_GROUPS,
     CONF_HIDE_ADULT,
     CONF_FOLLOW_APP,
@@ -103,6 +104,7 @@ from .const import (
     CONF_UPDATE_INTERVAL,
     CONF_USER_AGENT,
     CONF_VOLUME_PLAYER,
+    DEFAULT_CHECK_CHANNELS,
     DEFAULT_APP_LAUNCH_DELAY,
     DEFAULT_CHANNEL_FILTER,
     DEFAULT_OUTPUT_FORMAT,
@@ -356,6 +358,7 @@ class _PlaylistSteps:
                 vol.Optional(CONF_REFRESH_TIME): TimeSelector(),
                 **epg_field,
                 vol.Required(CONF_LIVE_ONLY, default=True): BooleanSelector(),
+                vol.Required(CONF_CHECK_CHANNELS, default=DEFAULT_CHECK_CHANNELS): BooleanSelector(),
                 vol.Required(CONF_USER_AGENT, default=DEFAULT_USER_AGENT): str,
             }
         )

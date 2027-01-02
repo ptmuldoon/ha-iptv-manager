@@ -10,6 +10,7 @@ import hashlib
 from urllib.parse import urlencode
 import logging
 from pathlib import Path
+import time
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry
@@ -33,6 +34,7 @@ from .api import (
 from .const import (
     ALL_GROUPS,
     CONF_CHANNEL_FILTER,
+    CONF_CHECK_CHANNELS,
     CONF_EPG_INTERVAL,
     CONF_EPG_URL,
     CONF_FULL_GUIDE,
@@ -49,6 +51,7 @@ from .const import (
     CONF_REFRESH_TIME,
     CONF_UPDATE_INTERVAL,
     CONF_USER_AGENT,
+    DEFAULT_CHECK_CHANNELS,
     DEFAULT_OUTPUT_FORMAT,
     DEFAULT_EPG_INTERVAL,
     DEFAULT_UPDATE_INTERVAL,
@@ -57,8 +60,8 @@ from .const import (
     SOURCE_XTREAM,
     STORAGE_VERSION,
 )
-from . import guide_details
-from .epg import Guide, XmltvReader, airing, game_rank, header_epg_urls, loop_channel_title, split_urls, title_words
+from . import guide_details, streamcheck
+from .epg import Guide, XmltvReader, loose_name, airing, game_rank, header_epg_urls, loop_channel_title, split_urls, title_words
 from .issues import PROBLEM_EXPIRED, PROBLEM_LOGIN, async_update_epg_issue, async_update_issues
 from .groups import TVGroup, find_group
 from .limits import Limit
@@ -77,6 +80,9 @@ if TYPE_CHECKING:
     from .tv import TV
 
 _LOGGER = logging.getLogger(__name__)
+
+DOWN_MEMORY = 1800  # seconds a channel found down is skipped by next/previous
+WORKED_MEMORY = 60  # seconds a channel that worked isn't checked again
 
 
 @dataclass
@@ -201,6 +207,11 @@ class PlaylistCoordinator(DataUpdateCoordinator[Playlist]):
         self._epg_task: asyncio.Task | None = None
         self._owners: tuple[Any, dict[str, Channel]] | None = None
         self.header_epg: list[str] = []
+        # Channel checks (streamcheck.py), by stream link: when a channel was last found down
+        # and why, when it last worked, and checks running now (TVs tuning it together share one).
+        self._down: dict[str, tuple[float, str]] = {}
+        self._worked: dict[str, float] = {}
+        self._checks: dict[str, asyncio.Task[streamcheck.Probe]] = {}
 
     # ----------------------------------------------------------------- config
     @property
@@ -620,6 +631,71 @@ class PlaylistCoordinator(DataUpdateCoordinator[Playlist]):
             self.title,
         )
         return playlist
+
+    # --------------------------------------------------------- channel checks
+    @property
+    def checks_channels(self) -> bool:
+        """Check each channel works at the provider before a TV is tuned to it."""
+        return bool(self.settings.get(CONF_CHECK_CHANNELS, DEFAULT_CHECK_CHANNELS))
+
+    def is_down(self, channel: Channel) -> bool:
+        """The channel was found down in the last DOWN_MEMORY seconds (next/previous skip it)."""
+        seen = self._down.get(channel.url)
+        return seen is not None and time.monotonic() - seen[0] < DOWN_MEMORY
+
+    def down_reason(self, channel: Channel) -> str | None:
+        """Why the channel was found down lately (None: it wasn't)."""
+        return self._down[channel.url][1] if self.is_down(channel) else None
+
+    @property
+    def down_count(self) -> int:
+        now = time.monotonic()
+        return sum(1 for when, _ in self._down.values() if now - when < DOWN_MEMORY)
+
+    async def async_check_channel(self, channel: Channel, fresh: bool = False) -> streamcheck.Probe:
+        """Does the channel's stream work at the provider? One short request (see streamcheck).
+
+        A channel that worked in the last WORKED_MEMORY seconds isn't asked again (unless
+        `fresh`), and TVs checking the same channel at once share one request (one provider
+        connection).
+        """
+        url = channel.url
+        worked = None if fresh else self._worked.get(url)
+        if worked is not None and time.monotonic() - worked < WORKED_MEMORY:
+            return streamcheck.Probe(streamcheck.OK, "worked a moment ago", 0.0)
+        if (task := self._checks.get(url)) is None:
+            task = self.hass.async_create_task(
+                streamcheck.async_probe(
+                    async_get_clientsession(self.hass), url, self.settings.get(CONF_USER_AGENT)
+                ),
+                f"{DOMAIN} check channel",
+            )
+            self._checks[url] = task
+            task.add_done_callback(lambda _t: self._checks.pop(url, None))
+        probe = await asyncio.shield(task)
+        now = time.monotonic()
+        if probe.state == streamcheck.OK:
+            self._worked[url] = now
+            self._down.pop(url, None)
+        elif probe.state == streamcheck.DOWN:
+            self._down[url] = (now, probe.reason)
+            self._worked.pop(url, None)
+        # Old entries: keep the memory small on a long-running instance.
+        for memory, keep in ((self._worked, WORKED_MEMORY), (self._down, DOWN_MEMORY)):
+            for key in [k for k, v in memory.items() if now - (v if isinstance(v, float) else v[0]) > keep]:
+                memory.pop(key, None)
+        _LOGGER.debug(
+            "%s: channel %s (%s) checked: %s, %s (%.2f s)",
+            self.title, channel.number, channel.name, probe.state, probe.reason, probe.seconds,
+        )
+        return probe
+
+    def similar_channels(self, channel: Channel, limit: int = 2) -> list[Channel]:
+        """Shown channels with the same name apart from country prefix, quality and brackets,
+        not found down lately (suggested when a channel is down)."""
+        return streamcheck.similar_channels(
+            channel, self.visible_channels, loose_name, skip=self.is_down, limit=limit
+        )
 
     # ----------------------------------------------------------------- filter
     @property

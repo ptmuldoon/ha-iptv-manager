@@ -114,17 +114,32 @@ intents:
           - "where can i watch {iptv_channel:program}"
           - "is {iptv_channel:program} on (tonight|today|now)"
       - sentences:
-          - "when (do|does) [the] {iptv_channel:program} play [next] [(today|tonight|tomorrow)] (in|on) [the] {area} [tv]"
-          - "when (do|does) [the] {iptv_channel:program} play [next] [(today|tonight|tomorrow)]"
-          - "when (are|is) [the] {iptv_channel:program} playing [next] [(today|tonight|tomorrow)] (in|on) [the] {area} [tv]"
-          - "when (are|is) [the] {iptv_channel:program} playing [next] [(today|tonight|tomorrow)]"
-          - "what time (do|does) [the] {iptv_channel:program} play [(today|tonight|tomorrow)]"
-          - "what time (are|is) [the] {iptv_channel:program} playing [(today|tonight|tomorrow)]"
-          - "(are|is) [the] {iptv_channel:program} playing (today|tonight|tomorrow|now)"
-          - "(do|does) [the] {iptv_channel:program} play (today|tonight|tomorrow)"
-          - "(what|which) channel (are|is) [the] {iptv_channel:program} (on|playing on)"
-          - "where (are|is) [the] {iptv_channel:program} playing"
-          - "is there [a|an] {iptv_channel:program} (game|match|race|fight) (today|tonight|tomorrow|on)"
+          - "when does [the] {iptv_channel:program} play [next] [(today|tonight|tomorrow)] (in|on) [the] {area} [tv]"
+          - "when does [the] {iptv_channel:program} play [next] [(today|tonight|tomorrow)]"
+          - "when is [the] {iptv_channel:program} playing [next] [(today|tonight|tomorrow)] (in|on) [the] {area} [tv]"
+          - "when is [the] {iptv_channel:program} playing [next] [(today|tonight|tomorrow)]"
+          - "what time does [the] {iptv_channel:program} play [(today|tonight|tomorrow)]"
+          - "what time is [the] {iptv_channel:program} playing [(today|tonight|tomorrow)]"
+          - "is [the] {iptv_channel:program} playing (today|tonight|tomorrow|now)"
+          - "does [the] {iptv_channel:program} play (today|tonight|tomorrow)"
+          - "(what|which) channel is [the] {iptv_channel:program} (on|playing on)"
+          - "where is [the] {iptv_channel:program} playing"
+          - "is there [a|an] {iptv_channel:program} (race|fight) (today|tonight|tomorrow|on)"
+      # "do the ... play", "are the ... playing", "a ... game": a team, so a game is meant
+      - sentences:
+          - "when do [the] {iptv_channel:program} play [next] [(today|tonight|tomorrow)] (in|on) [the] {area} [tv]"
+          - "when do [the] {iptv_channel:program} play [next] [(today|tonight|tomorrow)]"
+          - "when are [the] {iptv_channel:program} playing [next] [(today|tonight|tomorrow)] (in|on) [the] {area} [tv]"
+          - "when are [the] {iptv_channel:program} playing [next] [(today|tonight|tomorrow)]"
+          - "what time do [the] {iptv_channel:program} play [(today|tonight|tomorrow)]"
+          - "what time are [the] {iptv_channel:program} playing [(today|tonight|tomorrow)]"
+          - "are [the] {iptv_channel:program} playing (today|tonight|tomorrow|now)"
+          - "do [the] {iptv_channel:program} play (today|tonight|tomorrow)"
+          - "(what|which) channel are [the] {iptv_channel:program} (on|playing on)"
+          - "where are [the] {iptv_channel:program} playing"
+          - "is there [a|an] {iptv_channel:program} (game|match) (today|tonight|tomorrow|on)"
+        slots:
+          team: "yes"
   IPTVTuneAtStart:
     data:
       - sentences:

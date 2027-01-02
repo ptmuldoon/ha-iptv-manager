@@ -22,6 +22,9 @@
  *   show_live: true                       # LIVE badge on games the guide marks live, and
  *                                         # replays of games dimmed (from the provider's
  *                                         # live marks in titles)
+ *   show_filters: true                    # On now / Live / Sports buttons (they combine; need
+ *                                         # the full guide)
+ *   filter: [live, sports]                # filters on at the start: now, live, sports
  *   show_jump: true                       # "Jump to" list: tonight, tomorrow, or any hour the
  *                                         # guide has data for (3 hours back to ~30 ahead)
  *   height: 520px                         # scroll the channel list inside the card
@@ -34,7 +37,7 @@
  *   title: Guide
  * Plain JS, no build step; keep it ASCII.
  */
-const GUIDE_VERSION = "0.8.0";
+const GUIDE_VERSION = "0.8.1";
 const GUIDE_PAGE = 50;
 const GUIDE_TICK_MS = 60000;       // move the "now" line
 const GUIDE_RELOAD_MS = 300000;    // reload the programs while "now" is in view
@@ -69,6 +72,8 @@ button { font: inherit; font-size: 14px; padding: 6px 12px; border-radius: 18px;
   border: 1px solid var(--divider-color, #ccc); background: transparent; color: var(--primary-text-color); }
 button.primary { background: var(--primary-color); color: var(--text-primary-color, #fff); border-color: transparent; }
 button:disabled { opacity: .45; cursor: default; }
+.gfilters { display: inline-flex; gap: 6px; flex-wrap: wrap; }
+.gflt[aria-pressed="true"] { background: var(--primary-color); color: var(--text-primary-color, #fff); border-color: transparent; }
 .ggrid.scrolls { overflow-y: auto; }
 .ggrid.scrolls .ghead { position: sticky; top: 0; z-index: 3; }
 .gtools label { display: inline-flex; align-items: center; gap: 6px; }
@@ -97,7 +102,8 @@ button:disabled { opacity: .45; cursor: default; }
 .gprog .glive { display: inline-block; margin-right: 4px; padding: 0 4px; border-radius: 4px; font-size: 10px; font-weight: 700;
   letter-spacing: .03em; line-height: 15px; vertical-align: 1px; background: var(--error-color, #db4437); color: #fff; }
 .gprog.replay { opacity: .6; }
-.gprog.replay.sel { opacity: 1; }
+.gprog.off { opacity: .35; }
+.gprog.replay.sel, .gprog.off.sel, .gprog.off:hover { opacity: 1; }
 .gres .glive { display: inline-block; margin-right: 4px; padding: 0 4px; border-radius: 4px; font-size: 10px; font-weight: 700;
   line-height: 15px; vertical-align: 1px; background: var(--error-color, #db4437); color: #fff; }
 .gres .greplay { color: var(--secondary-text-color); font-size: 12px; }
@@ -165,6 +171,11 @@ const GUIDE_HTML = `
     <label class="gtvw">TV: <select class="gtv"></select></label>
     <label class="gplw" hidden>Playlist: <select class="gpl"></select></label>
     <label class="ggw">Category: <select class="ggroup"></select></label>
+    <span class="gfilters" role="group" aria-label="Show only">
+      <button class="gflt" data-f="now" aria-pressed="false" title="Only channels with a program on now">On now</button>
+      <button class="gflt" data-f="live" aria-pressed="false" title="Only channels with a live program (as the guide marks it), now or in the next 26 hours">Live</button>
+      <button class="gflt" data-f="sports" aria-pressed="false" title="Only channels with a game or sports show, now or in the next 26 hours">Sports</button>
+    </span>
     <input type="search" class="gchq" placeholder="Find a channel (name or number)" aria-label="Find a channel">
     <button class="gprev" title="Earlier">&lsaquo; Earlier</button>
     <button class="gnow" title="Back to now">Now</button>
@@ -193,6 +204,12 @@ function dayClock(t, now) {
   return day + clock(t);
 }
 
+/** The card's `filter` option (one or a list) as filter names. */
+function guideFilters(value) {
+  const list = value === undefined || value === null ? [] : [].concat(value);
+  return ["now", "live", "sports"].filter((f) => list.includes(f));
+}
+
 class GuideView {
   constructor(host, root, cfg) {
     this.host = host;
@@ -204,6 +221,7 @@ class GuideView {
     this.playlistId = this.cfg.playlist || null;
     this.group = this.cfg.category || null;
     this.tvGroup = null;     // a TV group's id: Play tunes all its TVs
+    this.filters = new Set(guideFilters(this.cfg.filter));  // "now", "live", "sports"
     this.query = "";         // "Find a channel": filters the category's rows
     this.wantGroup = typeof this.cfg.tv_group === "string" ? this.cfg.tv_group.trim() : "";
     this.start = null;       // null = now
@@ -233,6 +251,14 @@ class GuideView {
       clearTimeout(this.chTimer);
       const q = ev.target.value.trim();
       this.chTimer = setTimeout(() => { if (q !== this.query) { this.query = q; this.load(); } }, 350);
+    });
+    $(".gfilters").addEventListener("click", (ev) => {
+      const b = ev.target.closest(".gflt");
+      if (!b) return;
+      const f = b.dataset.f;
+      if (!this.filters.delete(f)) this.filters.add(f);
+      this._paintFilters();
+      this.load();
     });
     $(".gprev").addEventListener("click", () => this.shift(-1));
     $(".gnext").addEventListener("click", () => this.shift(1));
@@ -448,7 +474,40 @@ class GuideView {
     if (this.playlistId) msg.playlist_id = this.playlistId;
     if (this.group) msg.group = this.group;
     if (this.query) msg.query = this.query;
+    if (this.filters.size) msg.filters = [...this.filters];
     return msg;
+  }
+
+  /** With filters: the moment they were worked out for, so that more channels and more
+   * time come from the same list. */
+  _filterAt() {
+    const at = this.data && this.data.filter_at;
+    return this.filters.size && at != null ? { filter_at: at } : {};
+  }
+
+  _paintFilters() {
+    const d = this.data;
+    this.root.querySelectorAll(".gflt").forEach((b) => {
+      b.setAttribute("aria-pressed", String(this.filters.has(b.dataset.f)));
+      b.disabled = !!d && !d.full_guide;  // the short guide can't be filtered
+    });
+  }
+
+  /** What the filters leave, in words: "live sports on now". */
+  _filterText() {
+    const f = new Set((this.data && this.data.filters) || []);
+    const what = f.has("live") ? (f.has("sports") ? "live sports" : "live programs") : f.has("sports") ? "sports" : "programs";
+    return f.size ? `${what}${f.has("now") ? " on now" : " now or in the next 26 hours"}` : "";
+  }
+
+  /** Why the list is empty. */
+  _emptyText() {
+    const d = this.data;
+    const all = d.group !== "All channels" ? " Pick All channels to search them all." : "";
+    const filt = this._filterText();
+    if (d.query) return `No channel in ${d.group} matches "${d.query}"${filt ? ` with ${filt}` : ""}.${all}`;
+    if (filt) return `No ${filt} in ${d.group}.${all}`;
+    return "No channels here.";
   }
 
   /** Load the next stretch of time for the channels shown and add it to their rows. */
@@ -465,7 +524,7 @@ class GuideView {
       const rows = [];
       const count = Math.max(this.channels.length, 1);
       for (let off = 0; off < count; off += GUIDE_PAGE_MAX) {
-        const res = await this.hass.callWS(this._msg({ start: lo, end: hi, offset: off, limit: Math.min(GUIDE_PAGE_MAX, count - off) }));
+        const res = await this.hass.callWS(this._msg({ start: lo, end: hi, offset: off, limit: Math.min(GUIDE_PAGE_MAX, count - off), ...this._filterAt() }));
         if (seq !== this.seq) return;  // the TV, category or time changed meanwhile
         if (!got) got = { lo: res.start, hi: res.end };
         rows.push(...res.channels);
@@ -503,6 +562,7 @@ class GuideView {
     this.extending = false;
     const view = this.start !== null ? this.start : this._nowStart();
     const msg = this._msg({ limit: GUIDE_PAGE, offset: more ? this.channels.length : 0 });
+    if (more) Object.assign(msg, this._filterAt());
     if ((more || keep) && this.range) {
       msg.start = this.range.lo;
       msg.end = this.range.hi;
@@ -572,6 +632,7 @@ class GuideView {
     $(".gpl").value = d.playlist_id || "";
     $(".ggroup").innerHTML = d.groups.map((g) => `<option>${esc(g)}</option>`).join("");
     $(".ggroup").value = d.group || "";
+    this._paintFilters();
     $(".gjump").innerHTML = this._jumpOptions(d);
     $(".gjump").value = "";
     const notes = [];
@@ -581,7 +642,8 @@ class GuideView {
     else if (!d.full_guide) notes.push("Showing the provider's short guide (now and next) for up to 30 channels. Turn on the full guide in the playlist's Settings for the whole timeline.");
     const shown = this.channels.length;
     const what = d.query ? `${d.group}: ${d.total} channel${d.total === 1 ? "" : "s"} matching "${d.query}"` : `${d.group}: ${d.total} channel${d.total === 1 ? "" : "s"}`;
-    if (d.total) notes.push(`${what}${shown < d.total ? `, showing ${shown}` : ""}.`);
+    const filt = this._filterText();
+    if (d.total) notes.push(`${what}${filt ? ` with ${filt}` : ""}${shown < d.total ? `, showing ${shown}` : ""}.`);
     this.noteBase = notes.join(" ");
     this.note.textContent = this.noteBase;
     this._paintNav();
@@ -626,6 +688,7 @@ class GuideView {
     }
     const nowIn = d.now >= t0 && d.now < t1;
     const nowLine = nowIn ? `<div class="gnowline" style="left:${px(d.now).toFixed(1)}px"></div>` : "";
+    const fade = (d.filters || []).some((f) => f !== "now");  // Live / Sports: the others fade
     const rows = this.channels.map((ch, i) => {
       const progs = ch.programmes.map((p, j) => {
         const left = px(p.start);
@@ -642,6 +705,7 @@ class GuideView {
         if (rem) cls.push("remind");
         const air = this._air(p);
         if (air) cls.push(air);
+        if (fade && !p.match) cls.push("off");
         const tip = `${p.title}, ${clock(p.start)} - ${clock(p.end)}${air === "replay" ? " (replay)" : ""}${at ? " (tunes at start on " + at.target_name + ")" : ""}${rem ? " (reminder set)" : ""}`;
         return `<div class="${cls.join(" ")}" data-i="${i}" data-j="${j}" title="${esc(tip)}" style="left:${left.toFixed(1)}px;width:${width.toFixed(1)}px">${air === "live" ? '<b class="glive">LIVE</b>' : ""}${esc(this._title(p))}<span>${esc(clock(p.start))} - ${esc(clock(p.end))}</span></div>`;
       }).join("");
@@ -655,7 +719,7 @@ class GuideView {
       const tip = `${num ? num + " " : ""}${ch.name}${ch.group ? " (" + ch.group + ")" : ""}`;
       return `<div class="grow${playing}"><div class="gch${logo ? " haslogo" : ""}" data-i="${i}" title="${esc(tip)}">${this._star(ch.name, i)}${mark}<span class="gname">${esc(ch.name)}</span></div><div class="glane">${progs}${none}${nowLine}</div></div>`;
     }).join("");
-    const empty = this.channels.length ? "" : `<div class="grow"><div class="gch"></div><div class="glane"><div class="gnone">${esc(this.data && this.data.query ? `No channel in ${this.data.group} matches "${this.data.query}".${this.data.group !== "All channels" ? " Pick All channels to search them all." : ""}` : "No channels here.")}</div></div></div>`;
+    const empty = this.channels.length ? "" : `<div class="grow"><div class="gch"></div><div class="glane"><div class="gnone">${esc(this._emptyText())}</div></div></div>`;
     // keep where the list is scrolled (both ways) across the repaint
     const x = this.grid.scrollLeft, y = this.grid.scrollTop;
     this.grid.style.setProperty("--gchw", this.chw + "px");
@@ -1009,7 +1073,7 @@ class GuideView {
   }
 
   /** Where Find a program looks: category, TV and playlist. */
-  _where() { return [this.group, this.player, this.playlistId].join("|"); }
+  _where() { return [this.group, this.player, this.playlistId, [...this.filters].sort()].join("|"); }
 
   async find(query) {
     const q = query.trim();
@@ -1020,6 +1084,7 @@ class GuideView {
     if (this.group) msg.group = this.group;  // the category shown (All channels = every one)
     if (this.player) msg.player = this.player;
     if (this.playlistId) msg.playlist_id = this.playlistId;
+    if (this.filters.size) msg.filters = [...this.filters];
     let res;
     try { res = await this.hass.callWS(msg); } catch (err) {
       this.results.hidden = false;
@@ -1032,7 +1097,7 @@ class GuideView {
     if (!res.full_guide) { this.results.textContent = "Program search needs the playlist's full guide (turn it on under the playlist's Settings)."; return; }
     const where = res.group && res.group !== "All channels" ? `in ${res.group}` : "in the visible categories";
     const hint = res.group && res.group !== "All channels" ? " Pick All channels to search them all." : "";
-    if (!this.found.length) { this.results.textContent = `No program ${where} matches "${q}" on now or in the next 26 hours (24/7 channels left out).${hint}`; return; }
+    if (!this.found.length) { this.results.textContent = `No program ${where} matches "${q}" on now or in the next 26 hours (24/7 channels left out).${this.filters.size ? " The filters above apply here too." : ""}${hint}`; return; }
     const now = Date.now() / 1000;
     this.results.innerHTML = this.found.map((p, i) => {
       const on = p.start <= now && now < p.end;
@@ -1059,7 +1124,7 @@ class IPTVGuideView extends HTMLElement {
 
   get hass() { return this._hass; }
 
-  /** Card options (entity, tvs, category, hours, show_search, show_pickers, intro, height). */
+  /** Card options (entity, tvs, category, filter, hours, show_search, show_pickers, intro, height). */
   setConfig(cfg) {
     this._cfg = { ...(cfg || {}) };
     if (this._view) { this._view.hide(); this._view = null; this._build(); }
@@ -1075,6 +1140,7 @@ class IPTVGuideView extends HTMLElement {
     r.querySelector(".intro").hidden = !cfg.intro;
     r.querySelector(".gfind").hidden = cfg.show_search === false;
     r.querySelector(".gchq").hidden = cfg.show_channel_search === false;
+    r.querySelector(".gfilters").hidden = cfg.show_filters === false;
     r.querySelector(".gjump").hidden = cfg.show_jump === false;
     if (cfg.show_pickers === false) r.querySelectorAll(".gtvw, .ggw").forEach((el) => { el.hidden = true; el.dataset.off = "1"; });
     if (cfg.height) {
@@ -1110,6 +1176,7 @@ class IPTVGuideCard extends HTMLElement {
     if (!config || typeof config !== "object") throw new Error("Invalid configuration");
     if (config.tvs !== undefined && !Array.isArray(config.tvs)) throw new Error("tvs must be a list of media players");
     if (config.tv_group !== undefined && typeof config.tv_group !== "string") throw new Error("tv_group must be a TV group's name");
+    if (config.filter !== undefined && guideFilters(config.filter).length !== [].concat(config.filter).length) throw new Error("filter must be now, live or sports (or a list of them)");
     if (config.hours !== undefined && !(Number(config.hours) >= 1 && Number(config.hours) <= 6)) throw new Error("hours must be 1 to 6");
     if (config.remind_before !== undefined && !(Number(config.remind_before) >= 0 && Number(config.remind_before) <= 120)) throw new Error("remind_before must be 0 to 120 minutes");
     this._config = config;
@@ -1150,7 +1217,7 @@ class IPTVGuideCard extends HTMLElement {
 /** Options that are on (or set) unless the YAML says otherwise: the editor shows them
  * filled in and leaves them out of the YAML while they keep their default. */
 const GUIDE_DEFAULTS = {
-  hours: 3, show_pickers: true, show_search: true, show_channel_search: true, show_jump: true,
+  hours: 3, show_pickers: true, show_search: true, show_channel_search: true, show_filters: true, show_jump: true,
   show_logos: true, show_favorites: true, show_tune_at_start: true, show_remind: true, remind_before: 5, show_details: true,
   show_live: true,
 };
@@ -1158,6 +1225,7 @@ const GUIDE_SWITCHES = [
   ["show_pickers", "TV and category pickers"],
   ["show_channel_search", "Find a channel box"],
   ["show_search", "Find a program box"],
+  ["show_filters", "Filter buttons: On now, Live, Sports"],
   ["show_jump", "Jump to a day or time"],
   ["show_logos", "Channel logos (off: channel numbers)"],
   ["show_favorites", "Favorite stars"],
@@ -1216,6 +1284,8 @@ class IPTVGuideCardEditor extends HTMLElement {
       { name: "tvs", selector: { entity: { domain: "media_player", multiple: true } } },
       { name: "tv_group", selector: { select: { mode: "dropdown", custom_value: true, options: pick(this._lists.tvGroups) } } },
       { name: "category", selector: { select: { mode: "dropdown", custom_value: true, options: pick(this._lists.groups) } } },
+      { name: "filter", selector: { select: { mode: "list", multiple: true, options: [
+        { value: "now", label: "On now" }, { value: "live", label: "Live" }, { value: "sports", label: "Sports" }] } } },
       { name: "hours", selector: { number: { min: 1, max: 6, step: 1, mode: "slider" } } },
       { name: "title", selector: { text: {} } },
       { name: "height", selector: { text: {} } },
@@ -1237,6 +1307,7 @@ class IPTVGuideCardEditor extends HTMLElement {
         tvs: "TVs offered in the TV picker (empty: all)",
         tv_group: "Start on this TV group (Play tunes all its TVs)",
         category: "Start on this category (empty: the TV's own)",
+        filter: "Start with these filters on",
         hours: "Hours on screen",
         title: "Title",
         height: "Height (e.g. 520px: the list scrolls inside the card)",
@@ -1250,7 +1321,7 @@ class IPTVGuideCardEditor extends HTMLElement {
     }
     this._form.hass = this._hass;
     this._form.schema = this._schema();
-    this._form.data = { ...GUIDE_DEFAULTS, ...this._config };
+    this._form.data = { ...GUIDE_DEFAULTS, ...this._config, filter: guideFilters(this._config.filter) };
   }
 
   /** The form's values -> the card's YAML: defaults and blanks left out. */

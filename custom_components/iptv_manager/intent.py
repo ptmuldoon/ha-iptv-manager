@@ -44,7 +44,9 @@ from .groups import Outcome, async_last_together, channel_for, find_group, join_
 from .limits import channel_blocked
 from .models import search_channels
 from .scheduled import KIND_REMIND, KIND_TUNE, REMIND_BEFORE, REMIND_BEFORE_MAX, check_new, clash, get_scheduler
-from .follows import FOLLOW_MAX, find_follows, same_follow, search_word, team_name
+from .follows import (
+    FOLLOW_MAX, GAME, LISTING, asked_game, find_follows, named_show, same_follow, search_word, team_name,
+)
 from .voice_text import Voice, speakable
 
 if TYPE_CHECKING:
@@ -158,6 +160,29 @@ def _one_tv(voice: Voice, tvs: list[TV], area: str) -> TV:
     raise intent.IntentHandleError(
         voice.say("which_tv_in_area", area=area, tvs=", ".join(tv.name for tv in (awake or tvs)))
     )
+
+
+def _ask_tvs(
+    hass: HomeAssistant, voice: Voice, tvs: list[TV], area_name: str | None, device_id: str | None
+) -> list[TV]:
+    """The TVs whose guides answer a question. Like _pick_tv, but where that would ask which
+    TV, all of them (the area's, else every TV), the ones that are on first: an answer
+    doesn't change any TV."""
+    try:
+        return [_pick_tv(hass, voice, tvs, area_name, device_id)]
+    except intent.IntentHandleError:
+        found = tvs
+        if area_name:
+            found = _area_tvs(hass, voice, tvs, area_name)  # an unknown area still says so
+        elif device_id and (device := dr.async_get(hass).async_get(device_id)) and device.area_id:
+            found = [tv for tv in tvs if _player_area(hass, tv.player) == device.area_id] or tvs
+        return sorted(found, key=lambda tv: tv.is_asleep)
+
+
+def _playlists_of(tvs: list[TV]) -> list[PlaylistCoordinator]:
+    """The TVs' loaded playlists, each once: the active ones first."""
+    pools = [tv.active for tv in tvs] + [p for tv in tvs for p in tv.playlists]
+    return [p for p in dict.fromkeys(pools) if p is not None and p.data is not None]
 
 
 def _name_words(text: str, voice: Voice) -> list[str]:
@@ -284,6 +309,36 @@ def _loop_channel(playlist, text: str):
     return best[1] if best else None
 
 
+def _said_game(query: str, voice: Voice) -> bool:
+    """"the Hawks game", "Hawks match": a game is meant, not any show with that name."""
+    words = voice.strip_leading(query.split())
+    while len(words) > 1 and words[-1].casefold() in voice.words("event_words") | voice.words("game_words"):
+        if words[-1].casefold() in voice.words("game_words"):
+            return True
+        words = words[:-1]
+    return False
+
+
+def _find_games(playlists: list, asked: str, listings: bool) -> tuple[PlaylistCoordinator | None, list]:
+    """(playlist, games of the team or competition asked about, best first) from the first
+    playlist that has one, a live (or unmarked) one in any playlist before a replay; with
+    `listings`, else an event channel's listing of it."""
+    found = [(p, p.find_programs(search_word(asked))) for p in playlists]
+    for kind in (GAME, LISTING) if listings else (GAME,):
+        games = [(p, hits) for p, all_hits in found if (hits := [h for h in all_hits if asked_game(asked, h[1]["title"]) == kind])]
+        if games:
+            return next((g for g in games if any(h[1].get("air") != AIR_REPLAY for h in g[1])), games[0])
+    return None, []
+
+
+def _find_named(playlists: list, asked: str) -> tuple[PlaylistCoordinator | None, list]:
+    """(playlist, airings) of the show called exactly that ("Squid Game")."""
+    for playlist in playlists:
+        if hits := [h for h in playlist.find_programs(asked) if named_show(asked, h[1]["title"])]:
+            return playlist, hits
+    return None, []
+
+
 def _when(voice: Voice, timestamp: float) -> tuple[str, str | None]:
     """(local time, day name or None when it's today) for a reply."""
     local = dt_util.as_local(dt_util.utc_from_timestamp(timestamp))
@@ -332,6 +387,33 @@ def _spoken_error(intent_obj: intent.Intent, err: intent.IntentHandleError) -> i
     response = intent_obj.create_response()
     response.async_set_error(intent.IntentResponseErrorCode.FAILED_TO_HANDLE, str(err))
     return response
+
+
+def _asked_playlists(
+    tvs: list[TV], query: str, spoken: str | None, voice: Voice, active_only: bool = False
+) -> tuple[str, list[PlaylistCoordinator]]:
+    """(query without "on <playlist>", the loaded playlists to answer from): the one named,
+    else the TVs' active ones, then their others (not with `active_only`)."""
+    named = None
+    for tv in tvs:
+        if spoken:
+            named = _tv_playlist(tv, spoken, voice)
+        else:
+            rest, named = _split_on_playlist(tv, query, voice)
+            query = rest if named is not None else query
+        if named is not None:
+            break
+    if spoken and named is None:
+        raise intent.IntentHandleError(voice.say("no_such_playlist", tv=tvs[0].name, playlist=spoken))
+    if named is not None:
+        playlists = [named] if named.data is not None else []
+    else:
+        playlists = _playlists_of(tvs)
+        if active_only:
+            playlists = [p for p in playlists if any(p is tv.active for tv in tvs)]
+    if not playlists:
+        raise intent.IntentHandleError(voice.say("no_playlist_loaded", tv=tvs[0].name))
+    return query, playlists
 
 
 def _hub_data(hass: HomeAssistant, voice: Voice) -> IPTVData:
@@ -591,7 +673,12 @@ class PlayChannelIntent(intent.IntentHandler):
             if channel is None and said_loop and (channel := _loop_channel(playlist, show)) is None:
                 show = " ".join(words)  # no such 24/7 channel ("247 Sports"): search it all
             if channel is None:
-                hits = playlist.find_programs(show)
+                if _said_game(query, voice):
+                    # A show called that ("Squid Game"), else the game; no game: the name search.
+                    full = " ".join(voice.strip_leading(query.split()))
+                    hits = _find_named([playlist], full)[1] or _find_games([playlist], show, True)[1]
+                else:
+                    hits = playlist.find_programs(show)
                 now = dt_util.utcnow().timestamp()
                 if hits and hits[0][1]["start"] <= now + GUIDE_SOON:
                     channel, program = hits[0]
@@ -781,11 +868,10 @@ class WhatsOnIntent(intent.IntentHandler):
         named_tv = _tv_by_name(tvs, query, voice) if query and not area_name else None
         if named_tv is not None and not _said_tv(query, voice) and _channel_named(named_tv, query, voice):
             named_tv = None
-        tv = named_tv or _pick_tv(hass, voice, tvs, area_name, intent_obj.device_id)
-
         # "what's on the TV" / no channel: the channel playing now.
         bare = " ".join(voice.strip_leading(query.split())).casefold()
         if named_tv is not None or not bare or bare in voice.words("now_words"):
+            tv = named_tv or _pick_tv(hass, voice, tvs, area_name, intent_obj.device_id)
             screen, app = tv.screen
             if screen != "iptv":
                 # Off, or watching another app: say so instead of an old IPTV channel.
@@ -800,18 +886,13 @@ class WhatsOnIntent(intent.IntentHandler):
             if channel is None:
                 raise intent.IntentHandleError(voice.say("nothing_playing", tv=tv.name))
         else:
-            playlist = tv.active
-            if spoken_playlist:
-                if (playlist := _tv_playlist(tv, spoken_playlist, voice)) is None:
-                    raise intent.IntentHandleError(
-                        voice.say("no_such_playlist", tv=tv.name, playlist=spoken_playlist)
-                    )
-            else:
-                query, named = _split_on_playlist(tv, query, voice)
-                playlist = named or playlist
-            if playlist is None or playlist.data is None:
-                raise intent.IntentHandleError(voice.say("no_playlist_loaded", tv=tv.name))
-            if (channel := _find(playlist, query, voice)) is None:
+            # A channel was named: which TV doesn't matter, so never ask.
+            asked = _ask_tvs(hass, voice, tvs, area_name, intent_obj.device_id)
+            query, playlists = _asked_playlists(asked, query, spoken_playlist, voice, active_only=True)
+            playlist, channel = next(
+                ((p, ch) for p in playlists if (ch := _find(p, query, voice)) is not None), (playlists[0], None)
+            )
+            if channel is None:
                 raise intent.IntentHandleError(
                     voice.say("channel_not_found", channel=query, playlist=playlist.title)
                 )
@@ -858,6 +939,7 @@ class FindProgramIntent(intent.IntentHandler):
             _schema.Required("program"): intent.non_empty_string,
             _schema.Optional("area"): cv.string,
             _schema.Optional("playlist"): cv.string,
+            _schema.Optional("team"): cv.string,  # set by "when do the ... play"
         }
 
     async def async_handle(self, intent_obj: intent.Intent) -> intent.IntentResponse:
@@ -873,19 +955,8 @@ class FindProgramIntent(intent.IntentHandler):
         query = str(slots["program"]["value"]).strip()
         area_name = slots.get("area", {}).get("value")
         spoken_playlist = slots.get("playlist", {}).get("value")
-        tv = _pick_tv(hass, voice, _hub_tvs(hass, voice), area_name, intent_obj.device_id)
-
-        if spoken_playlist:
-            if (playlist := _tv_playlist(tv, spoken_playlist, voice)) is None:
-                raise intent.IntentHandleError(voice.say("no_such_playlist", tv=tv.name, playlist=spoken_playlist))
-            playlists = [playlist]
-        else:
-            query, named = _split_on_playlist(tv, query, voice)
-            # The named playlist, else the active one first, then the TV's other playlists.
-            playlists = [named] if named else [tv.active, *(p for p in tv.playlists if p is not tv.active)]
-        playlists = [p for p in playlists if p is not None and p.data is not None]
-        if not playlists:
-            raise intent.IntentHandleError(voice.say("no_playlist_loaded", tv=tv.name))
+        tvs = _ask_tvs(hass, voice, _hub_tvs(hass, voice), area_name, intent_obj.device_id)
+        query, playlists = _asked_playlists(tvs, query, spoken_playlist, voice)
         words, said_loop = _spoken_loop(_request_words(query, voice), voice)
         spoken = " ".join(_request_words(" ".join(words), voice)) or query
         # "what channel is 24/7 Seinfeld on": the 24/7 channel, no guide needed.
@@ -901,14 +972,36 @@ class FindProgramIntent(intent.IntentHandler):
         if not with_guide:
             raise intent.IntentHandleError(voice.say("no_guide", playlist=playlists[0].title))
 
-        found_in, hits = next(((p, h) for p in with_guide if (h := p.find_programs(spoken))), (None, []))
+        # "the Hawks game" and "when do the Hawks play" mean a game: a show about the team
+        # isn't the answer. A show called exactly that is ("Squid Game", "the Simpsons").
+        said_game = _said_game(query, voice)
+        game = said_game or bool(slots.get("team", {}).get("value"))
+        if game:
+            full = " ".join(voice.strip_leading(query.split()))
+            found_in, hits = _find_named(with_guide, full)
+            if hits:
+                game = False
+            else:
+                found_in, hits = _find_games(with_guide, spoken, True)
+        else:
+            found_in, hits = next(((p, h) for p in with_guide if (h := p.find_programs(spoken))), (None, []))
         response = intent_obj.create_response()
         response.response_type = intent.IntentResponseType.QUERY_ANSWER
         if not hits:
             # Not in the guide, but maybe a 24/7 channel shows it ("Big Bang Theory").
-            loop = next((ch for p in playlists if (ch := _loop_channel(p, spoken)) is not None), None)
+            show = full if said_game else spoken
+            loop = next((ch for p in playlists if (ch := _loop_channel(p, show)) is not None), None)
             if loop is not None:
                 response.async_set_speech(voice.say("program_channel", channel=speakable(loop.name)))
+            elif game:
+                speech = voice.say("game_not_found", team=team_name(spoken))
+                # "when do the Golden Globes play": no game, but say what there is.
+                near = None if said_game else next((h[0] for p in with_guide if (h := p.find_programs(spoken))), None)
+                if near is not None:
+                    speech = voice.say(
+                        "game_closest", text=speech, title=speakable(near[1]["title"]), channel=speakable(near[0].name)
+                    )
+                response.async_set_speech(speech)
             else:
                 response.async_set_speech(voice.say("program_not_found", title=spoken))
             return response
@@ -934,6 +1027,8 @@ class FindProgramIntent(intent.IntentHandler):
             time, day = _when(voice, program["start"])
             key = "guide_later_day" if day else "guide_later"
             speech = _replay_now(voice, _air(voice, voice.say(key, title=title, time=time, day=day, channel=name), program), hits, program, now)
+        if game and all(h[1].get("air") == AIR_REPLAY for h in hits):
+            speech = voice.say("game_no_live", team=team_name(spoken), text=speech)
         response.async_set_speech(speech)
         return response
 
@@ -991,7 +1086,8 @@ def _future_program(
     intent_obj: intent.Intent, voice: Voice, tv: TV, query: str, what_key: str, on_now_key: str
 ) -> tuple[PlaylistCoordinator, Channel, dict]:
     """(playlist, channel, program) of the program's next airing in the TV's guides, or the
-    program just asked about for "it". A program only on now is answered (on_now_key)."""
+    program just asked about for "it". A program only on now is answered (on_now_key), and
+    so is a game ("the Hawks game") the guide doesn't have, or has only as a replay."""
     hass = intent_obj.hass
     raw = query.split()
     if raw and raw[-1].casefold() in voice.words("tv_joiners"):
@@ -1016,22 +1112,44 @@ def _future_program(
         now = dt_util.utcnow().timestamp()
         real = lambda h: loose_name(h[1]["title"]) != loose_name(h[0].name)  # not a team channel's placeholder
         pool = hit = on_now = None
-        # every word said first ("tonight show"), then without a trailing event word ("tonight")
-        for text in dict.fromkeys(t for t in (" ".join(full), " ".join(words)) if t):
-            for p in with_guide:
-                hits = p.find_programs(text)
-                later = [h for h in hits if h[1]["start"] > now]
-                if later:
-                    pool, hit = p, next((h for h in later if real(h)), later[0])
-                    break
-                on_now = on_now or next((h for h in hits if real(h)), hits[0] if hits else None)
-            if hit is not None:
+        replay = lambda h: h[1].get("air") == AIR_REPLAY
+        asked = " ".join(words)
+        game = _said_game(" ".join(raw), voice) and not _find_named(with_guide, " ".join(full))[1]
+        if game:
+            games = [(p, _find_games([p], asked, False)[1]) for p in with_guide]
+            # every playlist's live (or unmarked) airings before any replay
+            searches = [(p, [h for h in hits if replay(h) is again]) for again in (False, True) for p, hits in games]
+        elif _said_game(" ".join(raw), voice):  # a show called that ("Squid Game")
+            searches = [(p, _find_named([p], " ".join(full))[1]) for p in with_guide]
+        else:
+            # every word said first ("tonight show"), then without a trailing event word ("tonight")
+            texts = dict.fromkeys(t for t in (" ".join(full), asked) if t)
+            searches = ((p, p.find_programs(text)) for text in texts for p in with_guide)
+        for p, hits in searches:
+            later = [h for h in hits if h[1]["start"] > now]
+            if later:
+                pool, hit = p, next((h for h in later if real(h)), later[0])
                 break
+            on_now = on_now or next((h for h in hits if real(h)), hits[0] if hits else None)
+        if game and hit is not None and replay(hit):
+            if on_now is not None and not replay(on_now):
+                hit = None  # the game itself is on now
+            else:
+                # Not what was meant, but there: "remind me to watch it" still sets it.
+                _remember(hass, intent_obj, hit[0], hit[1], pool)
+                clock, day = _when(voice, hit[1]["start"])
+                raise intent.IntentHandleError(voice.say(
+                    "game_only_replay", team=team_name(asked), title=speakable(hit[1]["title"]), channel=speakable(hit[0].name),
+                    when=voice.say("when_day", day=day, time=clock) if day else voice.say("when_today", time=clock),
+                    say_it=voice.text("say_remind_it" if what_key == "remind_what" else "say_put_it_on"),
+                ))
         if hit is None:
             if on_now is not None:
                 raise intent.IntentHandleError(
                     voice.say(on_now_key, title=speakable(on_now[1]["title"]), channel=speakable(on_now[0].name))
                 )
+            if game:
+                raise intent.IntentHandleError(voice.say("game_not_found", team=team_name(asked)))
             raise intent.IntentHandleError(voice.say("program_not_found", title=" ".join(full or words)))
         channel, program = hit
     if program["start"] <= dt_util.utcnow().timestamp():  # "it" = a program that's on

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.1 (2027-01-02)
+
+- **Channels that are down aren't tuned**: before a TV is tuned, IPTV Manager asks the provider for the channel's stream (about a second, one connection). A channel that isn't working (not found, server error, a web page instead of video, no video within 8 s) isn't tuned and the TV isn't woken; the card, Assist or the action says why, with similar channels to try ("US: ESPN FHD"). Next/previous pass over such channels. New playlist setting *Check channels before tuning* (on), new action `check_channel`, new event `iptv_manager_channel_down`.
+- **Guide filters**: *On now*, *Live* and *Sports* buttons in the guide (card and Guide tab) keep only the matching channels; they combine, and *Find a program* follows them. Card options `show_filters` (default on) and `filter` (filters on at the start), both in the visual editor. They need the full guide. See [Guide tab](docs/playlists.md#guide-tab-iptv-manager-page).
+- **Asking for a game finds a game**: "the Hawks game" and "when do the Hawks play" no longer match a show about the team ("Hawks Weekly", "On This Day: Hawks at Kings"). With no game in the guide, the answer says so. Reminders and tunes at start by voice aren't set for a replay when a game was asked for; the answer names the replay, and "remind me to watch it" still sets it. Shows with "game" in their name ("Squid Game") still work. Update your copy of `custom_sentences/en/iptv_manager.yaml` from `examples/`.
+- **Questions don't ask "Which TV?"**: "when is ... on", "what channel is ... on" and "what's on <channel>", asked from a phone or a room without one clear TV, answer from every TV's guide. "What's on the TV" still needs to know which.
+- **Followed teams pick only the team's own games**: a follow no longer sets a G League or junior side with the same name, "... vs. United States" for a team called United, or a film, highlights or old game.
+
 ## 0.8.0 (2027-01-01)
 
 - **Now playing survives a restart**: the channel playing (name, number and playlist, never its link) is saved per TV and shown again after a Home Assistant restart, once the TV is on with the IPTV app in front. Before, the card stayed empty until the next channel change, unless the app still reported its last one.

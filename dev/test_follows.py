@@ -107,4 +107,30 @@ check(not m("Springfield Kings", "NBA G League Basketball: Osceola Magic at Harb
 check(m("Springfield Kings", "NBA Basketball: Hawks at Springfield Kings") and m("Springfield Kings", "NBA Basketball: Kings vs. Hawks")
       and m("Springfield Kings", "NBA Basketball: Hawks at Kings") and m("Springfield Kings", "College Basketball: No. 5 Kings vs. Hawks"),
       "the city, nothing, or a joining word before the name: fine")
+# ------------------------------------------------------------------ what a follow may set by itself
+for team, title, want in [
+    ("Harbor City Hawks", f"NHL Hockey : Harbor City Hawks at Springfield Kings {TAG}", True),
+    ("Harbor City Hawks", "NHL Hockey: Hawks at Kings", True),
+    ("Harbor City Hawks", "NFL Football: Kings at Hawks - Week 16", True),
+    ("Harbor City Hawks", "NBA Basketball: Kings at Hawks (Game 5)", True),
+    ("Hawks", f"NBA G League Basketball : Springfield Magic at Westport Hawks {TAG}", False),
+    ("Westport Hawks", f"NBA G League Basketball : Springfield Magic at Westport Hawks {TAG}", True),
+    ("Hawks", "Hockey: Springfield Dukes vs Harbor Jr. Hawks", False),
+    ("Harbor Hawks", "Hockey: Springfield Dukes vs Harbor Jr. Hawks", False),
+    ("Harbor United", "World Baseball Classic : Final: Venezuela vs. United States", False),
+    ("Harbor United", "Premier League: Springfield vs Harbor United", True),
+    ("Harbor United", "Premier League: Springfield vs United", True),
+    ("Inter Harbor", f"College Basketball : Springfield at Harbor (Ohio) {TAG}", False),
+    ("Canada", "2027 IIHF World Junior Championship : Canada U20 vs. Latvia U20", True),
+    ("Hawks", "Hockey Highlights : Hawks vs Kings", False),
+    ("Hawks", "World Series Film : 1989: Kings vs. Hawks", False),
+    ("Hawks", "Game of the Week : 2019: Kings vs. Hawks - Week 16", False),
+    ("Hawks", f"Hawks vs. Kings College Football Playoff In-Game Live Gameday {TAG}", False),
+    ("Hawks", f"Hawks Hockey {TAG}", False),
+    ("Hawks", "Hawks Hockey: Kings at Bears", False),
+]:
+    check(F.followed_game(team, title) == want, (team, title))
+farm = [("pl1", metro, prog("NBA G League Basketball: Magic at Westport Hawks", NOW + 3600, "live"))]
+check(F.pick_games({**follow, "team": "Hawks"}, farm, NOW) == [], "a follow never sets another side's game")
+
 print(f"test_follows: {ok} checks passed")

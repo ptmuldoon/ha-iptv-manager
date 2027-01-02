@@ -127,6 +127,7 @@ FAVORITE_SCHEMA = vol.Schema(
     }
 )
 PROGRAMS_SCHEMA = vol.Schema({vol.Required(ATTR_CHANNEL): cv.string, **_PLAYLIST_FIELDS})
+CHECK_SCHEMA = PROGRAMS_SCHEMA
 SEARCH_SCHEMA = vol.Schema(
     {
         vol.Required(ATTR_QUERY): cv.string,
@@ -475,6 +476,27 @@ def async_setup_services(hass: HomeAssistant) -> None:
             ],
         }
 
+    async def check_channel(call: ServiceCall) -> ServiceResponse:
+        """Does a channel work at the provider right now? One short request, nothing is tuned."""
+        playlist = _playlist(hass, call)
+        pools = [playlist] if playlist else list(_hub(hass).runtime_data.playlists.values())
+        query = call.data[ATTR_CHANNEL]
+        for pool in pools:
+            if (channel := pool.best_channel(query)) is not None:
+                break
+        else:
+            raise ServiceValidationError(f"No channel matching '{query}'")
+        probe = await pool.async_check_channel(channel, fresh=True)
+        return {
+            "playlist": pool.title,
+            "channel": channel.name,
+            "number": channel.number,
+            "state": probe.state,
+            "reason": probe.reason,
+            "seconds": probe.seconds,
+            "similar": [ch.name for ch in pool.similar_channels(channel)] if probe.state == "down" else [],
+        }
+
     async def add_favorite(call: ServiceCall) -> None:
         await favorite(call, True)
 
@@ -503,6 +525,13 @@ def async_setup_services(hass: HomeAssistant) -> None:
     )
     hass.services.async_register(
         DOMAIN, "remove_favorite", remove_favorite, schema=FAVORITE_SCHEMA
+    )
+    hass.services.async_register(
+        DOMAIN,
+        "check_channel",
+        check_channel,
+        schema=CHECK_SCHEMA,
+        supports_response=SupportsResponse.ONLY,
     )
     hass.services.async_register(
         DOMAIN,

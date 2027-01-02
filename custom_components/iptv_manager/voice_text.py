@@ -28,6 +28,7 @@ VOICE: dict[str, dict[str, Any]] = {
         # Words between a channel and a playlist name ("ESPN on <playlist name>", "205 from <playlist name>").
         "from_words": ["on", "from"],
         # Words dropped from the end of a request for a show or event ("the Hawks game").
+        "game_words": ["game", "games", "match", "matches"],
         "event_words": ["game", "match", "fight", "race", "event", "show", "live"],
         # Spoken forms of "24/7" before a show ("put on twenty four seven Seinfeld"): only that
         # show's 24/7 channel. Digit forms (24/7, 24-7, 24 7, 247) are understood in any language.
@@ -54,6 +55,8 @@ VOICE: dict[str, dict[str, Any]] = {
         "it_words": ["it", "that", "this", "that one", "this one", "the show", "show", "the game", "game"],
         # Where a reminder goes, in "I'll remind you {where} ...".
         "remind_where_phone": "on your phone",
+        "say_remind_it": "say remind me to watch it",
+        "say_put_it_on": "say put it on when it starts",
         "remind_where_ha": "in Home Assistant",
         # Items read out before "and N more" when listing what's set to come on.
         "scheduled_spoken": 4,
@@ -98,6 +101,10 @@ VOICE: dict[str, dict[str, Any]] = {
             "title_replay": "a replay of {title}",
             "replay_on_now": "A replay is on {channel} now",
             "program_not_found": "I couldn't find {title} in the program guide for the next day",
+            "game_not_found": "I couldn't find a {team} game in the program guide for the next day",
+            "game_closest": "{text}. The closest is {title} on {channel}",
+            "game_no_live": "There's no live {team} game in the program guide for the next day. {text}",
+            "game_only_replay": "There's no live {team} game in the program guide for the next day, only a replay: {title} on {channel}, {when}. For that one, {say_it}",
             "no_guide": "{playlist} has no program guide to search",
             "whats_on": "{channel} is showing {title} until {end}, then {next}",
             "whats_on_no_next": "{channel} is showing {title} until {end}",
